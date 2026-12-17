@@ -23,6 +23,7 @@ constexpr float kHalfDegToRad = 0.0087266462f;
 
 constexpr uint32_t kCgFov = 0x82A11360;  // a 4:3 screen's width in degrees; battle actions zoom by writing it
 constexpr uint32_t kSceneFov = 0x134;    // scene view
+constexpr uint32_t kDetailScale = 0x825CE5F8;  // distances times this pick a model's detail
 
 // cgame, a struct per client
 constexpr uint32_t kCgame = 0x82A98D90;
@@ -41,6 +42,10 @@ bool g_fov_set = false;    // cg_fov holds the player's
 float g_gun_scale = 1.0f;  // how much larger the view weapon is drawn than the world's fov would
 
 void StoreFloat(uint32_t at, float v) { W32(at, std::bit_cast<uint32_t>(v)); }
+
+// cutscenes keep the console's view, they show what is past its edges
+int WorldFov() { return Scripted() ? kStockFov : Get().field_of_view; }
+int GunFov() { return Scripted() ? kStockFov : Get().viewmodel_field_of_view; }
 
 float HalfTan(float fov) { return std::tan(fov * kHalfDegToRad); }
 
@@ -105,18 +110,19 @@ void MoveWithGun(uint32_t origin) {
 
 // the view's fov in f1
 PPC_FUNC(sub_8243A198) {
-    int setting = Get().field_of_view;
+    int setting = WorldFov();
     if (g_fov_set) ViewFov(setting, ctx, base);
     else ViewFovWith(setting, ctx, base);
 }
 
 // the frame's fov, look speed and model detail, all from cg_fov
 PPC_FUNC(sub_82443A98) {
-    float gun = ViewFovWith(Get().viewmodel_field_of_view, ctx, base);
-    int setting = Get().field_of_view;
+    float gun = ViewFovWith(GunFov(), ctx, base);
+    int setting = WorldFov();
     FovScope scope(setting);
     g_gun_scale = HalfTan(ViewFov(setting, ctx, base)) / HalfTan(gun);
     __imp__sub_82443A98(ctx, base);
+    StoreFloat(kDetailScale, GF(kDetailScale) / float(Get().draw_distance));
 }
 
 // (scene view): draws the view weapon, a scene of its own

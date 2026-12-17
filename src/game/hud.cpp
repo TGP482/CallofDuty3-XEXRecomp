@@ -1,9 +1,11 @@
 // The HUD scale option's PC layout: places and sizes from Call of Duty 2's ui/hud.menu on PC.
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 
 #include "common/settings.h"
 #include "common/widescreen.h"
+#include "kernel/memory.h"
 #include "xdk/hle.h"
 
 using cod3::Narrow;
@@ -23,8 +25,13 @@ PPC_EXTERN_FUNC(__imp__sub_824C1E38);
 PPC_EXTERN_FUNC(__imp__sub_824C2088);
 PPC_EXTERN_FUNC(__imp__sub_824C9D28);
 PPC_EXTERN_FUNC(__imp__sub_824D0038);
+PPC_EXTERN_FUNC(__imp__sub_8252CB98);
 
 namespace {
+
+constexpr uint32_t kCheckpointReached = 0x8207714C;  // its name, INGAME_CHECKPOINT_REACHED
+constexpr uint32_t kLanguage = 0x829C91E8;  // cl_language, 0 is English
+constexpr uint32_t kCvarValue = 32;
 
 constexpr uint32_t kWidgetShown = 4;
 constexpr uint32_t kGrenadesHidden = 36;
@@ -180,3 +187,17 @@ PPC_FUNC(sub_824C1430) {
 
 // subtitles
 PPC_FUNC(sub_824D0038) { DrawAt({320, 418, 320, 418, 0.75}, __imp__sub_824D0038, ctx, base); }
+
+// (texts, name): a text in the player's language; a save reads as in Call of Duty 2 on PC, EXE_GAMESAVED in its English
+PPC_FUNC(sub_8252CB98) {
+    bool saved = uint32_t(ctx.r[4]) == kCheckpointReached && cod3::Get().pc_hud;
+    __imp__sub_8252CB98(ctx, base);
+    if (!saved || R32(R32(kLanguage) + kCvarValue)) return;
+    static const uint32_t text = [] {
+        constexpr char kText[] = "Game Saved";
+        uint32_t at = mem::AllocSystem(sizeof(kText));
+        std::memcpy(kernel::HostPtr(at), kText, sizeof(kText));
+        return at;
+    }();
+    ctx.r[3] = text;
+}

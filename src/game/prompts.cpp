@@ -1,4 +1,5 @@
 // Prompts name their commands in brackets and their buttons as pictures, on the keyboard both become keys.
+// The menus' rows of buttons are left out there, as Call of Duty 2 has none.
 #include <algorithm>
 #include <cstring>
 #include <string>
@@ -36,7 +37,7 @@ uint32_t Store(uint32_t at, const std::string& text) {
 PPC_FUNC(sub_824DE290) {
     uint32_t text = uint32_t(ctx.r[3]);
     if (!text || !keys::KbmActive()) return __imp__sub_824DE290(ctx, base);
-    std::string prompt = Text(text);
+    std::string prompt = IsButtonRow(Text(text)) ? "" : Text(text);
     size_t action = prompt.find(kBattleToken);
     if (action != std::string::npos) prompt.replace(action, std::strlen(kBattleToken), BattleButton());
     prompt = KeyIcons(KeyPrompts(prompt), InBattleAction(), BothTriggers());
@@ -50,7 +51,7 @@ PPC_FUNC(sub_824D8108) {
     if (!text || !keys::KbmActive() || !std::strchr(Text(text), '~')) return __imp__sub_824D8108(ctx, base);
     uint64_t stack = ctx.r[1];
     uint32_t scratch = uint32_t(stack) - kScratch;
-    std::string line = KeyIcons(Text(text), InBattleAction(), BothTriggers());
+    std::string line = IsButtonRow(Text(text)) ? "" : KeyIcons(Text(text), InBattleAction(), BothTriggers());
     Store(scratch, line);
     ctx.r[1] = scratch - kLinkArea;
     kernel::W32(scratch - kLinkArea, uint32_t(stack));

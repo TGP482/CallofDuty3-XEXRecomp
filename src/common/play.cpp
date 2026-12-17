@@ -110,6 +110,10 @@ bool InBattleAction() {
     return state && R32(R32(state) + kStateKeyDown) != kKeyDownNone;
 }
 
+bool Scripted() {
+    return R32(kState) == kStateLevel && (R32(Client() + kClientCutscene) || InBattleAction());
+}
+
 const char* BattleButton() {
     uint32_t button = ActionButton();
     if (!button || R32(button + kButtonKind) != kSingleButton) return "";

@@ -12,6 +12,7 @@ bool Playing();
 bool Paused();
 bool InCinematic();
 bool AtTitle();  // the press start screen
+bool Scripted();  // a cutscene or struggle moves the view, also while a menu is over it
 
 // a scripted struggle, rowing or mortar, which reads the controller itself
 bool InBattleAction();

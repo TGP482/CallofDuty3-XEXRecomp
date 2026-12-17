@@ -1,18 +1,24 @@
 // Keeps the crosshair's and the text's proportions on a wide screen. hud.cpp narrows the text as it is drawn.
 #include <bit>
 
+#include "common/settings.h"
 #include "common/widescreen.h"
 #include "xdk/hle.h"
 
 PPC_EXTERN_FUNC(__imp__sub_8212AC58);
 PPC_EXTERN_FUNC(__imp__sub_82134B90);
 PPC_EXTERN_FUNC(__imp__sub_82431BD8);
+PPC_EXTERN_FUNC(__imp__sub_8243D390);
 PPC_EXTERN_FUNC(__imp__sub_8243FD70);
 PPC_EXTERN_FUNC(__imp__sub_8243FF80);
 PPC_EXTERN_FUNC(__imp__sub_82440128);
 PPC_EXTERN_FUNC(__imp__sub_82442BB0);
 PPC_EXTERN_FUNC(__imp__sub_824447C8);
+PPC_EXTERN_FUNC(__imp__sub_824BEEF8);
 PPC_EXTERN_FUNC(__imp__sub_824CFBE8);
+PPC_EXTERN_FUNC(__imp__sub_824DD290);
+PPC_EXTERN_FUNC(__imp__sub_824DD790);
+PPC_EXTERN_FUNC(__imp__sub_824E8180);
 
 namespace {
 
@@ -31,7 +37,20 @@ enum class Around { Nothing, Themselves, ScreenCentre };
 Around g_around = Around::Nothing;
 float g_narrow = 1;
 
+constexpr uint32_t kBinocularFlags = 0x82A578F4;
+constexpr uint32_t kBinocularsUp = 2;
+
 bool g_text_narrowed = false;
+bool g_lines_narrowed = false;
+
+// some of the menus' text has been narrowed by the game, by its x scale alone
+bool Narrowed(uint32_t text) { return GF(text + kTextScaleX) < GF(text + kTextScaleY); }
+
+void LayOutLines(PPCFunc* lay_out, PPCContext& ctx, uint8_t* base) {
+    g_lines_narrowed = Narrowed(uint32_t(ctx.r[3]));
+    lay_out(ctx, base);
+    g_lines_narrowed = false;
+}
 
 void DrawAround(Around around, PPCFunc* draw, PPCContext& ctx, uint8_t* base) {
     Around before = g_around;
@@ -87,7 +106,19 @@ PPC_FUNC(sub_82431BD8) { DrawAround(Around::ScreenCentre, __imp__sub_82431BD8, c
 PPC_FUNC(sub_8243FF80) { DrawAround(Around::Themselves, __imp__sub_8243FF80, ctx, base); }
 
 // where damage came from, around the crosshair
-PPC_FUNC(sub_8243FD70) { DrawAround(Around::ScreenCentre, __imp__sub_8243FD70, ctx, base); }
+PPC_FUNC(sub_8243FD70) {
+    if (Get().hit_indicator) DrawAround(Around::ScreenCentre, __imp__sub_8243FD70, ctx, base);
+}
+
+// (out x, out y): how far the weapon's sway is off the middle; binoculars stay there, as in Call of Duty 2
+PPC_FUNC(sub_8243D390) {
+    uint32_t x = uint32_t(ctx.r[3]);
+    uint32_t y = uint32_t(ctx.r[4]);
+    __imp__sub_8243D390(ctx, base);
+    if (!(kernel::R32(kBinocularFlags) & kBinocularsUp)) return;
+    W32(x, 0);
+    W32(y, 0);
+}
 
 // nglGetStringDimensions (font, text, out width, out height, x scale, y scale)
 PPC_FUNC(sub_82134B90) {
@@ -97,8 +128,19 @@ PPC_FUNC(sub_82134B90) {
 
 // (FEText): its width, measured with the x scale for both
 PPC_FUNC(sub_824CFBE8) {
-    uint32_t text = uint32_t(ctx.r[3]);
-    g_text_narrowed = GF(text + kTextScaleX) < GF(text + kTextScaleY);
+    g_text_narrowed = Narrowed(uint32_t(ctx.r[3]));
     __imp__sub_824CFBE8(ctx, base);
     g_text_narrowed = false;
 }
+
+// (text, _, font, scale): a piece of a line, measured with the x scale for both
+PPC_FUNC(sub_824BEEF8) {
+    g_text_narrowed = g_lines_narrowed;
+    __imp__sub_824BEEF8(ctx, base);
+    g_text_narrowed = false;
+}
+
+// (text): the texts that lay out lines
+PPC_FUNC(sub_824DD290) { LayOutLines(__imp__sub_824DD290, ctx, base); }
+PPC_FUNC(sub_824DD790) { LayOutLines(__imp__sub_824DD790, ctx, base); }
+PPC_FUNC(sub_824E8180) { LayOutLines(__imp__sub_824E8180, ctx, base); }

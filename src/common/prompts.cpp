@@ -1,5 +1,6 @@
 #include "common/prompts.h"
 
+#include <cstring>
 #include <iterator>
 #include <regex>
 #include <string_view>
@@ -193,5 +194,7 @@ std::string KeyIcons(std::string text, bool battle, bool both_triggers) {
     }
     return out + text.substr(at);
 }
+
+bool IsButtonRow(const char* text) { return text[0] == '~' && std::strchr(text, ' '); }
 
 }  // namespace cod3
