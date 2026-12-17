@@ -17,6 +17,8 @@ bool AtTitle();  // the press start screen
 bool InBattleAction();
 // the picture of the button it waits for, "~cross", "" for none; texts name it by the token
 const char* BattleButton();
+// it waits for the left and right triggers in turn, their pictures on their own sides
+bool BothTriggers();
 inline constexpr const char* kBattleToken = "[BATTLE_ACTION_BUTTON]";
 // the game bound attack to the left trigger, as its swapped controller layouts do
 bool AttackOnLeft();

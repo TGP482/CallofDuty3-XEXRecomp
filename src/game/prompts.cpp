@@ -39,7 +39,7 @@ PPC_FUNC(sub_824DE290) {
     std::string prompt = Text(text);
     size_t action = prompt.find(kBattleToken);
     if (action != std::string::npos) prompt.replace(action, std::strlen(kBattleToken), BattleButton());
-    prompt = KeyIcons(KeyPrompts(prompt), InBattleAction());
+    prompt = KeyIcons(KeyPrompts(prompt), InBattleAction(), BothTriggers());
     kernel::W16(kPrompt + kPromptLength, uint16_t(Store(kPrompt, prompt)));
     ctx.r[3] = kPrompt;
 }
@@ -50,7 +50,7 @@ PPC_FUNC(sub_824D8108) {
     if (!text || !keys::KbmActive() || !std::strchr(Text(text), '~')) return __imp__sub_824D8108(ctx, base);
     uint64_t stack = ctx.r[1];
     uint32_t scratch = uint32_t(stack) - kScratch;
-    std::string line = KeyIcons(Text(text), InBattleAction());
+    std::string line = KeyIcons(Text(text), InBattleAction(), BothTriggers());
     Store(scratch, line);
     ctx.r[1] = scratch - kLinkArea;
     kernel::W32(scratch - kLinkArea, uint32_t(stack));

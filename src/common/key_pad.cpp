@@ -154,8 +154,9 @@ void BattleSticks(input::Pad& pad) {
 
 void BattlePad(input::Pad& pad) {
     pad.buttons |= HeldButtons(kBattleButtons);
-    uint8_t& attack = AttackOnLeft() ? pad.left_trigger : pad.right_trigger;
-    uint8_t& aim = AttackOnLeft() ? pad.right_trigger : pad.left_trigger;
+    bool attack_left = BothTriggers() || AttackOnLeft();  // in turn, each mouse button is the trigger on its side
+    uint8_t& attack = attack_left ? pad.left_trigger : pad.right_trigger;
+    uint8_t& aim = attack_left ? pad.right_trigger : pad.left_trigger;
     if (keys::Held(keys::kAttack)) attack = 255;
     if (keys::Held(keys::kToggleAim) || keys::Held(keys::kAim)) aim = 255;
     BattleSticks(pad);

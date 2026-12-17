@@ -59,25 +59,25 @@ constexpr Phrase kPhrases[] = {
 // what a controller picture is on the keyboard
 struct Icon {
     const char* name;
-    const char* menu;     // keys that work the menus (key_pad.cpp), null where only battle has one
-    keys::Action battle;  // the action that presses the button there
+    const char* menu;        // keys that work the menus (key_pad.cpp), null where only battle has one
+    keys::Action battle[3];  // actions that press the button there; the first with a key is shown, the last repeats
 };
 constexpr Icon kIcons[] = {
-    {"cross", "[Enter]", keys::kStandJump},
-    {"circle", "[Escape]", keys::kGoToCrouch},
-    {"square", "[Del]", keys::kUse},
-    {"triangle", "[Tab]", keys::kSwitchWeapon},
-    {"r1", nullptr, keys::kAttack},
-    {"l1", nullptr, keys::kToggleAim},
-    {"r2", nullptr, keys::kFrag},
-    {"l2", nullptr, keys::kSmoke},
-    {"r3", nullptr, keys::kMeleeBreath},
-    {"l3", nullptr, keys::kBinoculars},
-    {"forward", "[Up Arrow]", keys::kForward},
-    {"back", "[Down Arrow]", keys::kBackpedal},
-    {"left", "[Left Arrow]", keys::kMoveLeft},
-    {"right", "[Right Arrow]", keys::kMoveRight},
-    {"select", nullptr, keys::kScores},
+    {"cross", "[Enter]", {keys::kStandJump, keys::kJumpStanceUp, keys::kJumpStanceUp}},
+    {"circle", "[Escape]", {keys::kGoToCrouch, keys::kToggleCrouch, keys::kCrouch}},
+    {"square", "[Del]", {keys::kUse, keys::kReload, keys::kReload}},
+    {"triangle", "[Tab]", {keys::kSwitchWeapon, keys::kSwitchWeapon, keys::kSwitchWeapon}},
+    {"r1", nullptr, {keys::kAttack, keys::kAttack, keys::kAttack}},
+    {"l1", nullptr, {keys::kToggleAim, keys::kAim, keys::kAim}},
+    {"r2", nullptr, {keys::kFrag, keys::kFrag, keys::kFrag}},
+    {"l2", nullptr, {keys::kSmoke, keys::kSmoke, keys::kSmoke}},
+    {"r3", nullptr, {keys::kMeleeBreath, keys::kMelee, keys::kMelee}},
+    {"l3", nullptr, {keys::kBinoculars, keys::kBinoculars, keys::kBinoculars}},
+    {"forward", "[Up Arrow]", {keys::kForward, keys::kForward, keys::kForward}},
+    {"back", "[Down Arrow]", {keys::kBackpedal, keys::kBackpedal, keys::kBackpedal}},
+    {"left", "[Left Arrow]", {keys::kMoveLeft, keys::kMoveLeft, keys::kMoveLeft}},
+    {"right", "[Right Arrow]", {keys::kMoveRight, keys::kMoveRight, keys::kMoveRight}},
+    {"select", nullptr, {keys::kScores, keys::kScores, keys::kScores}},
 };
 constexpr Phrase kMenuIcons[] = {
     {"start", "[Space]"},
@@ -101,10 +101,10 @@ std::string Keys(keys::Action action) {
     return second.empty() ? "[" + first + "]" : "[" + first + " or " + second + "]";
 }
 
-std::string Keys(const Command& command) {
-    for (keys::Action action : command.actions)
+std::string Keys(const keys::Action (&actions)[3]) {
+    for (keys::Action action : actions)
         if (Bound(action)) return Keys(action);
-    return Keys(command.actions[0]);
+    return Keys(actions[0]);
 }
 
 std::string MoveKeys() {
@@ -137,7 +137,7 @@ std::string KeyCommand(std::string_view name) {
         bool aim_held = c.actions[0] == keys::kToggleAim && !Bound(keys::kToggleAim);
         std::string out = !verb ? "" : (hold && c.held) || aim_held ? "Hold " : "Press ";
         if (verb && c.actions[0] == keys::kUse) out += "USE ";
-        return out + Keys(c);
+        return out + Keys(c.actions);
     }
     return {};
 }
@@ -173,7 +173,7 @@ std::string KeyPrompts(std::string text) {
     return out + text.substr(at);
 }
 
-std::string KeyIcons(std::string text, bool battle) {
+std::string KeyIcons(std::string text, bool battle, bool both_triggers) {
     Replace(text, "Pull ~", "Press ~");
     std::string out;
     size_t at = 0;
@@ -182,6 +182,8 @@ std::string KeyIcons(std::string text, bool battle) {
         if (end == std::string::npos) end = text.size();
         std::string_view name = std::string_view(text).substr(tilde + 1, end - tilde - 1);
         std::string key = text.substr(tilde, end - tilde);
+        if (both_triggers && name == "l1") name = "r1";
+        else if (both_triggers && name == "r1") name = "l1";
         for (const Icon& i : kIcons)
             if (name == i.name) key = battle || !i.menu ? Keys(i.battle) : i.menu;
         for (const Phrase& i : kMenuIcons)

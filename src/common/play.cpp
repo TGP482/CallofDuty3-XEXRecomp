@@ -44,6 +44,12 @@ constexpr uint32_t kButtonKind = 0x04;
 constexpr uint32_t kSingleButton = 1;
 constexpr uint32_t kButtonIndex = 0x5C;
 constexpr uint32_t kButtonNames = 0x825D1268;
+constexpr uint32_t kButtonsInTurn = 0x8206C9B8;  // vtable
+constexpr uint32_t kButtonScript = 0x10;
+constexpr uint32_t kScriptFirst = 1004;
+constexpr uint32_t kScriptSecond = 1008;
+constexpr uint32_t kRightTrigger = 8;
+constexpr uint32_t kLeftTrigger = 9;
 
 constexpr uint32_t kKeyTable = 0x82A59570;
 constexpr uint32_t kKeyTableBytes = 2052;
@@ -63,6 +69,11 @@ uint64_t NowMs() {
 uint32_t ActionState() {
     uint32_t actions = R32(kActions + ClientIndex() * 4);
     return actions ? R32(actions + kActionState) : 0;
+}
+
+uint32_t ActionButton() {
+    uint32_t state = ActionState();
+    return state ? R32(state + kStateButton) : 0;
 }
 
 bool MenuOnScreen() {
@@ -100,11 +111,19 @@ bool InBattleAction() {
 }
 
 const char* BattleButton() {
-    uint32_t state = ActionState();
-    uint32_t button = state ? R32(state + kStateButton) : 0;
+    uint32_t button = ActionButton();
     if (!button || R32(button + kButtonKind) != kSingleButton) return "";
     uint32_t name = R32(kButtonNames + R32(button + kButtonIndex) * 4);
     return name ? reinterpret_cast<const char*>(kernel::HostPtr(name)) : "";
+}
+
+bool BothTriggers() {
+    uint32_t button = ActionButton();
+    if (!button || R32(button) != kButtonsInTurn) return false;
+    uint32_t script = R32(button + kButtonScript);
+    uint32_t first = R32(script + kScriptFirst);
+    uint32_t second = R32(script + kScriptSecond);
+    return (first == kLeftTrigger && second == kRightTrigger) || (first == kRightTrigger && second == kLeftTrigger);
 }
 
 bool AttackOnLeft() {
