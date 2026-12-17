@@ -23,18 +23,19 @@ This port was created using the [Xbox 360 XEX Recomp](https://github.com/TGP482/
 - **V-Sync** - Reduces screen tearing.
 - **Max Frame Rate** - Caps the frame rate to your monitor's refresh rate or a custom value, or removes the cap entirely.
 - **FPS Counter** - Displays the frame rate on screen.
-- **HUD Scale** - PC for the Call of Duty 2 PC HUD layout, or Console for the original one.
-- **Hit Indicator** - Shows or hides the red marker pointing toward whoever hit you.
+- **HUD Scale** - Switch between the Call of Duty 2 PC HUD and the original console one.
+- **Hit Indicator** - Shows the red marker pointing at whoever hit you.
 
 ### Graphics
 - **Renderer** - Choose between DirectX 12, DirectX 11 and Vulkan, which can be switched while the game is running.
 - **Multisample Antialiasing (MSAA)** - Enables 2x, 4x or 8x MSAA to smooth jagged edges while preserving a sharp image.
 - **Anisotropic Filtering** - Forces the selected anisotropic filtering level on all textures.
-- **Draw Distance** - Increases how far characters, props and static objects keep their full detail, from the default up to 2x, 4x, 6x or 8x.
-- **Objective Glow** - Toggles the pulsing gold glow on objective items such as weapons to pick up, explosives and radios.
+- **Draw Distance** - Keeps characters, props and objects at full detail from further away, by up to 8x.
+- **Objective Glow** - Shows the pulsing gold glow on objectives such as weapons, explosives and radios.
 - **Shadows** - Toggles the shadows cast by characters and objects.
-- **Number of Dynamic Lights** - Sets how many lights from muzzle flashes, explosions and fires show at once: Off, Low (2), Normal (4) or High (8).
-- **Number of Corpses** - Sets how many bodies stay before the farthest one disappears: Tiny (3), Small (5), Medium (10), Large (20) or Insane (64).
+- **Number of Dynamic Lights** - Limits how many muzzle flashes, explosions and fires can light up the scene at once.
+- **Soften Smoke Edges** - Smooths out the hard lines where smoke meets walls, characters and weapons.
+- **Number of Corpses** - Sets how many bodies stay on the ground, from 3 up to 64.
 
 ### Field of View
 - **Field of View** - Adjusts the base gameplay field of view.
@@ -45,7 +46,7 @@ This port was created using the [Xbox 360 XEX Recomp](https://github.com/TGP482/
 - **Controller** - Supports Xbox, PlayStation and Switch controllers, with hot plugging and rumble.
 
 ### General
-- **Show Blood** - Toggles the blood when someone is hit, leaving only dust when off.
+- **Show Blood** - Shows blood when someone gets hit.
 - **Skip Intros** - Skips the legal screen, the logos and the intro movie.
 - **Pause On Focus Loss** - Pauses the game and its sound while the window is in the background or minimized.
 - **Audio Output** - Choose between Automatic, which follows the speakers set up in Windows, Mono, 2.0 Stereo and 5.1 Surround.

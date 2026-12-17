@@ -129,6 +129,7 @@ enum RowId {
     kObjectiveGlow,
     kShadows,
     kDynamicLights,
+    kSmokeEdges,
     kCorpses,
     kFieldOfView,
     kViewmodelFieldOfView,
@@ -167,6 +168,7 @@ constexpr Row kSettingsRows[] = {
     {Kind::Value, kObjectiveGlow, "OBJECTIVE GLOW"},
     {Kind::Value, kShadows, "SHADOWS"},
     {Kind::Value, kDynamicLights, "NUMBER OF DYNAMIC LIGHTS"},
+    {Kind::Value, kSmokeEdges, "SOFTEN SMOKE EDGES"},
     {Kind::Value, kCorpses, "NUMBER OF CORPSES"},
     {Kind::Heading, -1, "FIELD OF VIEW"},
     {Kind::Value, kFieldOfView, "FIELD OF VIEW"},
@@ -456,6 +458,10 @@ void StepRow(int id, int step, app::Settings& s, char (&text)[64]) {
             std::snprintf(text, sizeof(text), "%s", kDynamicLightCountNames[i]);
             break;
         }
+        case kSmokeEdges:
+            Flip(Get().soften_smoke_edges, step);
+            std::snprintf(text, sizeof(text), "%s", Get().soften_smoke_edges ? "EVERYTHING" : "OFF");
+            break;
         case kCorpses: {
             int i = StepTable(kCorpseCounts, Get().corpses, step);
             std::snprintf(text, sizeof(text), "%s", kCorpseCountNames[i]);
@@ -557,6 +563,7 @@ void RestoreDefaults() {
     Get().objective_glow = Settings{}.objective_glow;
     Get().shadows = Settings{}.shadows;
     Get().dynamic_lights = Settings{}.dynamic_lights;
+    Get().soften_smoke_edges = Settings{}.soften_smoke_edges;
     Get().corpses = Settings{}.corpses;
     Get().field_of_view = Settings{}.field_of_view;
     Get().viewmodel_field_of_view = Settings{}.viewmodel_field_of_view;

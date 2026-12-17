@@ -21,6 +21,7 @@ struct Settings {
     bool objective_glow = true;
     bool shadows = true;
     uint32_t dynamic_lights = kMaxDynamicLights;
+    bool soften_smoke_edges = true;
     uint32_t corpses = 20;
     int field_of_view = kStockFov;
     int viewmodel_field_of_view = kStockFov;
