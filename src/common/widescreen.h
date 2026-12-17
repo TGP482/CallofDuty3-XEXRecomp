@@ -1,0 +1,18 @@
+// widescreen stretches the game's 640x480 screen sideways, so a shape is drawn narrower to keep its proportions
+#pragma once
+
+#include <algorithm>
+
+#include "kernel/kernel.h"
+
+namespace cod3 {
+
+inline constexpr uint32_t kWidescreen = 0x82A0DEDC;
+
+// how much narrower
+inline double Narrow() { return kernel::R32(kWidescreen) ? 0.75 : 1; }
+
+// text's x scale; some of the game's text is narrowed already
+inline double NarrowText(double x_scale, double y_scale) { return std::min(x_scale, y_scale * Narrow()); }
+
+}  // namespace cod3

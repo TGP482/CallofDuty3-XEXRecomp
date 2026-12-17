@@ -1,7 +1,12 @@
 // The HUD scale option's PC layout: places and sizes from Call of Duty 2's ui/hud.menu on PC.
+#include <algorithm>
+#include <cmath>
+
 #include "common/settings.h"
+#include "common/widescreen.h"
 #include "xdk/hle.h"
 
+using cod3::Narrow;
 using kernel::CallGuest;
 using kernel::R32;
 using kernel::R8;
@@ -21,9 +26,20 @@ PPC_EXTERN_FUNC(__imp__sub_824D0038);
 
 namespace {
 
-constexpr uint32_t kWidescreen = 0x82A0DEDC;
 constexpr uint32_t kWidgetShown = 4;
 constexpr uint32_t kGrenadesHidden = 36;
+
+// use hint
+constexpr uint32_t kHintIcons = 8;
+constexpr uint32_t kHintIconCount = 133;
+constexpr uint32_t kHintIcon = 544;  // the one shown
+
+// PanelQuad
+constexpr uint32_t kNarrowQuad = 0x824C7AE0;  // (quad, narrower or wider, around x)
+constexpr uint32_t kQuadParts = 32;
+constexpr uint32_t kQuadPartCount = 40;
+constexpr uint32_t kPartCorners = 16;
+constexpr uint32_t kCornerBytes = 20;
 
 // where a point of the console HUD goes on the 640x480 screen, and the scale around it
 struct Place {
@@ -49,9 +65,6 @@ void Move(const Place& place, PPCContext& ctx) {
     ctx.f[2] = place.to_y + (ctx.f[2] - place.y) * place.scale;
 }
 
-// widescreen stretches the 640 wide screen, so the game draws its HUD this much narrower
-double Narrow() { return R32(kWidescreen) ? 0.75 : 1; }
-
 // the game narrows its left side about 50 and its right side about 590
 double ConsoleLeft(double x) { return 50 + (x - 50) * Narrow(); }
 double ConsoleRight(double x) { return 590 + (x - 590) * Narrow(); }
@@ -67,6 +80,31 @@ void DrawAt(const Place& pictures, const Place& text, PPCFunc* draw, PPCContext&
 
 void DrawAt(const Place& place, PPCFunc* draw, PPCContext& ctx, uint8_t* base) {
     DrawAt(place, place, draw, ctx, base);
+}
+
+// icons are 1:1, 2:1 or 1:2 until narrowed
+bool IsStretchedIcon(uint32_t quad) {
+    if (!quad || !R32(quad + kQuadPartCount)) return false;
+    uint32_t corners = R32(R32(quad + kQuadParts)) + kPartCorners;
+    float x[4], y[4];
+    for (uint32_t i = 0; i < 4; i++) {
+        x[i] = GF(corners + i * kCornerBytes);
+        y[i] = GF(corners + i * kCornerBytes + 4);
+    }
+    auto [left, right] = std::minmax_element(x, x + 4);
+    auto [top, bottom] = std::minmax_element(y, y + 4);
+    float shape = (*right - *left) / (*bottom - *top);
+    return std::abs(shape - 1) < 0.01f || std::abs(shape - 2) < 0.01f || std::abs(shape - 0.5f) < 0.01f;
+}
+
+// the game narrows the HUD as it starts, before it adds the weapons' icons
+void NarrowHintIcon(PPCContext& ctx, uint32_t widget) {
+    uint32_t shown = R32(widget + kHintIcon);
+    if (Narrow() == 1 || shown >= kHintIconCount) return;
+    uint32_t quad = R32(widget + kHintIcons + shown * 4);
+    if (!IsStretchedIcon(quad)) return;
+    ctx.f[1] = 320;
+    CallGuest(ctx, kNarrowQuad, {quad, 1});
 }
 
 Place Compass() { return {ConsoleLeft(102), 388, FromLeft(60), 420, 0.84}; }
@@ -93,6 +131,7 @@ PPC_FUNC(sub_8212A8C8) {
 
 // nglListAddString (font, text, x, y, z, colour, x scale, y scale)
 PPC_FUNC(sub_82134F70) {
+    ctx.f[4] = cod3::NarrowText(ctx.f[4], ctx.f[5]);
     if (g_text) {
         Move(*g_text, ctx);
         ctx.f[4] *= g_text->scale;
@@ -135,6 +174,7 @@ PPC_FUNC(sub_824C1D90) {
 
 // use hint
 PPC_FUNC(sub_824C1430) {
+    NarrowHintIcon(ctx, uint32_t(ctx.r[3]));
     DrawAt({320, 360, 320, 370}, {320, 310, 320, 324, 0.6}, __imp__sub_824C1430, ctx, base);
 }
 
