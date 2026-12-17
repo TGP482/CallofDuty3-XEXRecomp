@@ -9,6 +9,7 @@ inline constexpr int kStockFov = 65;
 inline constexpr int kMinFov = 1;
 inline constexpr int kMaxFov = 160;
 inline constexpr uint32_t kMaxDrawDistance = 8;
+inline constexpr uint32_t kMaxCorpses = 64;
 
 struct Settings {
     std::string monitor;  // its device name, \\.\DISPLAY2; empty the primary
@@ -17,8 +18,10 @@ struct Settings {
     bool hit_indicator = true;
     uint32_t draw_distance = 1;  // times the game's own
     bool objective_glow = true;
+    uint32_t corpses = 20;
     int field_of_view = kStockFov;
     int viewmodel_field_of_view = kStockFov;
+    bool show_blood = true;
     bool skip_intros = false;
     // Call of Duty 2's mouse options and their defaults
     bool invert_mouse = false;

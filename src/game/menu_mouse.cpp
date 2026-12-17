@@ -16,6 +16,7 @@
 #include <unordered_map>
 
 #include "common/mouse.h"
+#include "common/options_menu.h"
 #include "common/play.h"
 #include "kernel/memory.h"
 #include "xdk/hle.h"
@@ -136,7 +137,8 @@ std::optional<Target> FindValue(uint32_t menu, ScreenPoint at) {
         uint32_t button = at.x < (box.left + box.right) / 2 ? kButtonLeft : kButtonRight;
         for (int i = 0; i < count; i++) {
             if (RowAt(box.menu, i) != row) continue;
-            return Target{i, controls && i < kLayoutRows ? kButtonA : button};
+            bool opens = controls && i < kLayoutRows && !RecompPageShown();
+            return Target{i, opens ? kButtonA : button};
         }
     }
     return std::nullopt;

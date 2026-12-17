@@ -11,7 +11,7 @@ This port was created using the [Xbox 360 XEX Recomp](https://github.com/TGP482/
 
 - Put your game files in the `assets` folder. This can be an ISO, or the extracted data files.
 - Run `CallofDuty3.exe`. The first start compiles the game's code for your PC, this only happens once.
-- Recomp settings can be adjusted through the Settings overlay, which is opened with F10 by default.
+- Recomp settings can be adjusted in the main menu's options menu, or through the Settings overlay, which is opened with F10 by default.
 
 ## Features
 
@@ -32,6 +32,7 @@ This port was created using the [Xbox 360 XEX Recomp](https://github.com/TGP482/
 - **Anisotropic Filtering** - Forces the selected anisotropic filtering level on all textures.
 - **Draw Distance** - Increases how far characters, props and static objects keep their full detail, from the default up to 2x, 4x, 6x or 8x.
 - **Objective Glow** - Toggles the pulsing gold glow on objective items such as weapons to pick up, explosives and radios.
+- **Number of Corpses** - Sets how many bodies stay before the farthest one disappears: Tiny (3), Small (5), Medium (10), Large (20) or Insane (64).
 
 ### Field of View
 - **Field of View** - Adjusts the base gameplay field of view.

@@ -23,9 +23,11 @@ void LoadSettings(const void* table) {
     s.hit_indicator = t["hit_indicator"].value_or(s.hit_indicator);
     s.draw_distance = std::clamp(t["draw_distance"].value_or(s.draw_distance), 1u, kMaxDrawDistance);
     s.objective_glow = t["objective_glow"].value_or(s.objective_glow);
+    s.corpses = std::clamp(t["number_of_corpses"].value_or(s.corpses), 1u, kMaxCorpses);
     s.field_of_view = std::clamp(t["field_of_view"].value_or(s.field_of_view), kMinFov, kMaxFov);
     int viewmodel_fov = t["viewmodel_field_of_view"].value_or(s.viewmodel_field_of_view);
     s.viewmodel_field_of_view = std::clamp(viewmodel_fov, kMinFov, kMaxFov);
+    s.show_blood = t["show_blood"].value_or(s.show_blood);
     s.skip_intros = t["skip_intros"].value_or(s.skip_intros);
     s.invert_mouse = t["invert_mouse"].value_or(s.invert_mouse);
     s.free_look = t["free_look"].value_or(s.free_look);
@@ -46,8 +48,10 @@ void SaveSettings(void* table) {
     t.insert_or_assign("hit_indicator", s.hit_indicator);
     t.insert_or_assign("draw_distance", s.draw_distance);
     t.insert_or_assign("objective_glow", s.objective_glow);
+    t.insert_or_assign("number_of_corpses", s.corpses);
     t.insert_or_assign("field_of_view", s.field_of_view);
     t.insert_or_assign("viewmodel_field_of_view", s.viewmodel_field_of_view);
+    t.insert_or_assign("show_blood", s.show_blood);
     t.insert_or_assign("skip_intros", s.skip_intros);
     t.insert_or_assign("invert_mouse", s.invert_mouse);
     t.insert_or_assign("free_look", s.free_look);

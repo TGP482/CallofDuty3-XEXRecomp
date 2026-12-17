@@ -50,6 +50,8 @@ constexpr uint32_t kMsaaValues[] = {0, 2, 4, 8};
 const char* const kMsaaNames[] = {"OFF", "2x", "4x", "8x"};
 constexpr uint32_t kDrawDistances[] = {1, 2, 4, 6, kMaxDrawDistance};
 const char* const kDrawDistanceNames[] = {"1x (DEFAULT)", "2x", "4x", "6x", "8x"};
+constexpr uint32_t kCorpseCounts[] = {3, 5, 10, 20, kMaxCorpses};
+const char* const kCorpseCountNames[] = {"TINY", "SMALL", "MEDIUM", "LARGE (DEFAULT)", "INSANE"};
 constexpr uint32_t kAudioOutputs[] = {audio::kOutputAuto, audio::kOutputMono, audio::kOutputStereo,
                                       audio::kOutputSurround};
 const char* const kAudioOutputNames[] = {"AUTOMATIC", "MONO", "2.0 STEREO", "5.1 SURROUND"};
@@ -94,6 +96,8 @@ int StepRange(int value, int lo, int hi, int inc, int step) {
 
 const char* OnOff(bool on) { return on ? "ON" : "OFF"; }
 
+const char* YesNo(bool on) { return on ? "YES" : "NO"; }
+
 void Flip(bool& on, int step) {
     if (step) on = StepIndex(on, step, 2) != 0;
 }
@@ -121,8 +125,10 @@ enum RowId {
     kAniso,
     kDrawDistance,
     kObjectiveGlow,
+    kCorpses,
     kFieldOfView,
     kViewmodelFieldOfView,
+    kShowBlood,
     kSkipIntros,
     kPauseOnFocusLoss,
     kAudioOutput,
@@ -155,10 +161,12 @@ constexpr Row kSettingsRows[] = {
     {Kind::Value, kAniso, "ANISOTROPIC FILTERING"},
     {Kind::Value, kDrawDistance, "DRAW DISTANCE"},
     {Kind::Value, kObjectiveGlow, "OBJECTIVE GLOW"},
+    {Kind::Value, kCorpses, "NUMBER OF CORPSES"},
     {Kind::Heading, -1, "FIELD OF VIEW"},
     {Kind::Value, kFieldOfView, "FIELD OF VIEW"},
     {Kind::Value, kViewmodelFieldOfView, "VIEWMODEL FIELD OF VIEW"},
     {Kind::Heading, -1, "GENERAL"},
+    {Kind::Value, kShowBlood, "SHOW BLOOD"},
     {Kind::Value, kSkipIntros, "SKIP INTROS"},
     {Kind::Value, kPauseOnFocusLoss, "PAUSE ON FOCUS LOSS"},
     {Kind::Value, kAudioOutput, "AUDIO OUTPUT"},
@@ -433,11 +441,20 @@ void StepRow(int id, int step, app::Settings& s, char (&text)[64]) {
             Flip(Get().objective_glow, step);
             std::snprintf(text, sizeof(text), "%s", OnOff(Get().objective_glow));
             break;
+        case kCorpses: {
+            int i = StepTable(kCorpseCounts, Get().corpses, step);
+            std::snprintf(text, sizeof(text), "%s", kCorpseCountNames[i]);
+            break;
+        }
         case kFieldOfView:
             StepFov(Get().field_of_view, step, text);
             break;
         case kViewmodelFieldOfView:
             StepFov(Get().viewmodel_field_of_view, step, text);
+            break;
+        case kShowBlood:
+            Flip(Get().show_blood, step);
+            std::snprintf(text, sizeof(text), "%s", YesNo(Get().show_blood));
             break;
         case kSkipIntros:
             Flip(Get().skip_intros, step);
@@ -523,8 +540,10 @@ void RestoreDefaults() {
     s.aniso = def.aniso;
     Get().draw_distance = Settings{}.draw_distance;
     Get().objective_glow = Settings{}.objective_glow;
+    Get().corpses = Settings{}.corpses;
     Get().field_of_view = Settings{}.field_of_view;
     Get().viewmodel_field_of_view = Settings{}.viewmodel_field_of_view;
+    Get().show_blood = Settings{}.show_blood;
     Get().skip_intros = Settings{}.skip_intros;
     s.pause_on_focus_loss = def.pause_on_focus_loss;
     s.audio_output = def.audio_output;
@@ -762,6 +781,13 @@ void Apply() {
     Changed(true);
 }
 
+std::string ShownText(int id) { return RowText(id, 0, g_display_held && DisplayRow(id) ? g_display : app::Get()); }
+
+void StepShown(int id, int step) {
+    if (DisplayRow(id)) HoldDisplay(id, step);
+    else RowText(id, step);
+}
+
 void DrawRows(int page) {
     for (const Row& r : PageRows(page)) {
         if (r.kind == Kind::Heading) {
@@ -781,10 +807,8 @@ void DrawRows(int page) {
             ImGui::EndDisabled();
             continue;
         }
-        bool held = g_display_held && DisplayRow(r.id);
-        int step = OptionRow(r.label, RowText(r.id, 0, held ? g_display : app::Get()).c_str());
-        if (step && DisplayRow(r.id)) HoldDisplay(r.id, step);
-        else if (step) RowText(r.id, step);
+        int step = OptionRow(r.label, ShownText(r.id).c_str());
+        if (step) StepShown(r.id, step);
     }
 }
 
@@ -925,6 +949,43 @@ void DrawPanel() {
 }
 
 }  // namespace
+
+std::vector<options::Row> options::Rows() {
+    std::vector<options::Row> out;
+    for (const auto& r : kSettingsRows) out.push_back({r.kind == Kind::Heading, r.id, r.label});
+    return out;
+}
+
+std::string options::Value(const options::Row& row) {
+    std::lock_guard lock(app::UiLock());
+    return ShownText(row.id);
+}
+
+void options::Step(const options::Row& row, int step) {
+    std::lock_guard lock(app::UiLock());
+    StepShown(row.id, step);
+}
+
+bool options::Held() {
+    std::lock_guard lock(app::UiLock());
+    return g_display_held;
+}
+
+void options::Apply() {
+    std::lock_guard lock(app::UiLock());
+    cod3::Apply();
+}
+
+void options::DropHeld() {
+    std::lock_guard lock(app::UiLock());
+    g_display_held = false;
+}
+
+void options::Reset() {
+    std::lock_guard lock(app::UiLock());
+    g_display_held = false;
+    RestoreDefaults();
+}
 
 bool MenuOpen() { return g_open.load(std::memory_order_relaxed); }
 
