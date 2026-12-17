@@ -173,12 +173,8 @@ DXGI_FORMAT ColorResourceFormat(uint32_t f) { return f <= 1 ? DXGI_FORMAT_R8G8B8
 DXGI_FORMAT ColorReadFormat(uint32_t f) { return f <= 1 ? DXGI_FORMAT_R8G8B8A8_UNORM : ColorFormat(f); }
 bool WideColor(uint32_t f) { return f == 5 || f == 7 || f == 15; }
 
-// D3D12 compare functions are the console's plus one; depth is stored reversed
+// D3D12 compare functions are the console's plus one
 D3D12_COMPARISON_FUNC Compare(uint32_t f) { return D3D12_COMPARISON_FUNC(f + 1); }
-D3D12_COMPARISON_FUNC ReversedCompare(uint32_t f) {
-    static const uint8_t kSwap[8] = {0, 4, 2, 6, 1, 5, 3, 7};
-    return Compare(kSwap[f & 7]);
-}
 
 D3D12_BLEND BlendFactor(uint32_t f, bool alpha) {
     switch (f) {
@@ -530,8 +526,7 @@ float4 ps(O i) : SV_Target {
 #else
     float4 c = img.Load(int3(at, 0));
 #endif
-    // depth is held reversed
-    c = opts.y != 0 ? 1 - c.xxxx : c;
+    c = opts.y != 0 ? c.xxxx : c;
     c.rgb *= opts.z != 0 ? opts.z : 1;
     c *= opts.w != 0 ? opts.w : 1;
     // integer texels: the raw value in the format's range, times the fetch's exponent adjust
@@ -1742,8 +1737,7 @@ void D3D12Backend::ClearTarget(Target& t, uint32_t flags, const float color[4], 
                                                 ((flags & kClearStencil) ? D3D12_CLEAR_FLAG_STENCIL : 0));
         if (!f) return;
         Transition(t.res.Get(), t.state, D3D12_RESOURCE_STATE_DEPTH_WRITE);
-        // depth is held reversed
-        L().cl->ClearDepthStencilView(Dsv(t.view), f, 1 - z, stencil, count, rects);
+        L().cl->ClearDepthStencilView(Dsv(t.view), f, z, stencil, count, rects);
     } else if (flags & kClearColors) {
         Transition(t.res.Get(), t.state, D3D12_RESOURCE_STATE_RENDER_TARGET);
         L().cl->ClearRenderTargetView(Rtv(t.view), color, count, rects);
@@ -1861,7 +1855,7 @@ void FillDepthStencil(const PipelineKey& k, D3D12_DEPTH_STENCIL_DESC& d) {
     uint32_t c = k.depth_control;
     d.DepthEnable = Bits(c, 1, 1);
     d.DepthWriteMask = Bits(c, 2, 1) ? D3D12_DEPTH_WRITE_MASK_ALL : D3D12_DEPTH_WRITE_MASK_ZERO;
-    d.DepthFunc = ReversedCompare(Bits(c, 4, 3));
+    d.DepthFunc = Compare(Bits(c, 4, 3));
     d.StencilEnable = Bits(c, 0, 1);
     d.StencilReadMask = UINT8(Bits(k.stencil, 0, 8));
     d.StencilWriteMask = UINT8(Bits(k.stencil, 8, 8));
@@ -1882,11 +1876,8 @@ void FillRasterizer(const PipelineKey& k, D3D12_RASTERIZER_DESC& d) {
     d.FillMode = Bits(m, 3, 2) && Bits(m, 5, 3) == 1 ? D3D12_FILL_MODE_WIREFRAME : D3D12_FILL_MODE_SOLID;
     d.CullMode = Bits(m, 0, 1) ? D3D12_CULL_MODE_FRONT : (Bits(m, 1, 1) ? D3D12_CULL_MODE_BACK : D3D12_CULL_MODE_NONE);
     d.FrontCounterClockwise = !Bits(m, 2, 1);
-    if (Bits(m, 11, 2)) {
-        // the console's offset is in 24 bit depth units; negated for reversed depth
-        d.DepthBias = -int32_t(k.poly_offset[1] * 16777216.0f);
-        d.SlopeScaledDepthBias = -k.poly_offset[0];
-    }
+    // the constant offset rides in the draw's depth offset: D3D12's constant bias on float depth scales with the depth
+    if (Bits(m, 11, 2)) d.SlopeScaledDepthBias = k.poly_offset[0];
     d.DepthClipEnable = TRUE;
     d.MultisampleEnable = Bits(m, 15, 1);
 }
@@ -3334,8 +3325,11 @@ void D3D12Backend::Draw(const State& s, const DrawArgs& a) {
     ShaderOptions vs_opt;
     std::copy(std::begin(s.link.export_map), std::end(s.link.export_map), vs_opt.export_map);
     vs_opt.sampler_heap = true;
+    // the title keeps far at 0 itself (clears to 0, tests GEQUAL)
+    vs_opt.title_depth = true;
     ShaderOptions ps_opt;
     ps_opt.sampler_heap = true;
+    ps_opt.title_depth = true;
     ps_opt.vpos_reg = s.link.vpos_reg;
     ps_opt.alpha_test = Bits(s.Reg(kRbColorControl), 3, 1) && Bits(s.Reg(kRbColorControl), 0, 3) != 7;
     FlatFetches(s, s.vs->info, vs_opt.flat, vs_opt.deep);
@@ -3392,6 +3386,7 @@ void D3D12Backend::Draw(const State& s, const DrawArgs& a) {
 
     DrawConstants c{};
     FillDrawConstants(s, bound, c);
+    c.ndc_offset[2] += k.poly_offset[1];
     c.base_vertex = a.base_vertex;
     // PA_SU_POINT_SIZE (height low, width high) and PA_SU_POINT_MINMAX hold radii in 12.4
     if (a.prim == kPrimPointList) {
@@ -3868,7 +3863,7 @@ void D3D12Backend::BlitToSwap(ID3D12Resource* src, D3D12_RESOURCE_STATES& state,
     v.Texture2D.MipLevels = 1;
     Transition(src, state, D3D12_RESOURCE_STATE_ALL_SHADER_RESOURCE);
     dev_->CreateShaderResourceView(src, &v, ViewCpu(views));
-    float cb[8] = {0, 0, float(w), float(h), 1, 0, 0, 0};
+    float cb[12] = {0, 0, float(w), float(h), 1};
     D3D12_GPU_VIRTUAL_ADDRESS addr = UploadConstants(cb, sizeof(cb));
     D3D12_VIEWPORT vp{(swap_w_ - vw) / 2, (swap_h_ - vh) / 2, vw, vh, 0, 1};
     D3D12_RECT sc{0, 0, LONG(swap_w_), LONG(swap_h_)};
@@ -4322,7 +4317,7 @@ void D3D12Backend::CapSave(ID3D12Resource* res, D3D12_RESOURCE_STATES& state, DX
     v.Texture2D.MipLevels = 1;
     Transition(res, state, D3D12_RESOURCE_STATE_ALL_SHADER_RESOURCE);
     dev_->CreateShaderResourceView(res, &v, ViewCpu(views));
-    float cb[8] = {0, 0, float(w), float(h), float(samples), depth ? 1.0f : 0.0f, mul, 0};
+    float cb[12] = {0, 0, float(w), float(h), float(samples), depth ? 1.0f : 0.0f, mul};
     D3D12_GPU_VIRTUAL_ADDRESS addr = UploadConstants(cb, sizeof(cb));
     D3D12_CPU_DESCRIPTOR_HANDLE rh = Rtv(rtv);
     L().cl->OMSetRenderTargets(1, &rh, FALSE, nullptr);
