@@ -1,0 +1,192 @@
+#include "common/key_pad.h"
+
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+
+#include <algorithm>
+#include <atomic>
+#include <cmath>
+#include <cstdlib>
+
+#include "common/keys.h"
+#include "common/mouse.h"
+#include "common/play.h"
+#include "core/input.h"
+
+namespace cod3 {
+
+namespace {
+
+constexpr uint8_t kPadTrigger = 0x20;  // a trigger past this, or a stick past kPadStick, is the controller in use
+constexpr int kPadStick = 16000;
+constexpr float kFullStick = 32767.0f;
+constexpr uint64_t kWheelTapMs = 50;  // a notch holds the d-pad this long, then lets go as long
+constexpr float kStickCounts = 200.0f;  // mouse counts from the virtual stick's centre to its edge
+
+// keys that work the menus whatever they are bound to
+struct MenuKey {
+    uint8_t vk;
+    uint16_t button;
+};
+constexpr MenuKey kMenuKeys[] = {
+    {VK_UP, input::kDpadUp},     {VK_DOWN, input::kDpadDown}, {VK_LEFT, input::kDpadLeft},
+    {VK_RIGHT, input::kDpadRight}, {VK_RETURN, input::kA},    {VK_SPACE, input::kA},
+    {VK_LBUTTON, input::kA},     {VK_ESCAPE, input::kB},      {VK_BACK, input::kB},
+    {VK_RBUTTON, input::kB},
+};
+
+struct ActionButton {
+    keys::Action action;
+    uint16_t button;
+};
+constexpr ActionButton kMoveButtons[] = {
+    {keys::kForward, input::kDpadUp},
+    {keys::kBackpedal, input::kDpadDown},
+    {keys::kMoveLeft, input::kDpadLeft},
+    {keys::kMoveRight, input::kDpadRight},
+};
+// the default controller layout, whose buttons battle actions show
+constexpr ActionButton kBattleButtons[] = {
+    {keys::kUse, input::kX},
+    {keys::kReload, input::kX},
+    {keys::kStandJump, input::kA},
+    {keys::kJumpStanceUp, input::kA},
+    {keys::kGoToCrouch, input::kB},
+    {keys::kGoToProne, input::kB},
+    {keys::kToggleCrouch, input::kB},
+    {keys::kToggleProne, input::kB},
+    {keys::kCrouch, input::kB},
+    {keys::kProne, input::kB},
+    {keys::kSwitchWeapon, input::kY},
+    {keys::kFrag, input::kRightShoulder},
+    {keys::kSmoke, input::kLeftShoulder},
+    {keys::kMeleeBreath, input::kRightThumb},
+    {keys::kMelee, input::kRightThumb},
+    {keys::kBinoculars, input::kLeftThumb},
+};
+// the view and looking back
+constexpr ActionButton kDrivingButtons[] = {
+    {keys::kMeleeBreath, input::kRightThumb},
+    {keys::kMelee, input::kRightThumb},
+    {keys::kFrag, input::kRightShoulder},
+    {keys::kSmoke, input::kLeftShoulder},
+};
+
+template <size_t N>
+uint16_t HeldButtons(const ActionButton (&map)[N]) {
+    uint16_t buttons = 0;
+    for (const ActionButton& m : map)
+        if (keys::Held(m.action)) buttons |= m.button;
+    return buttons;
+}
+
+// a new button press, a pulled trigger or a pushed stick; a drifting stick stays under the threshold
+bool PadUsed(const input::Pad& pad) {
+    static std::atomic<uint16_t> last{0};
+    uint16_t pressed = pad.buttons & ~last.exchange(pad.buttons);
+    bool triggers = pad.left_trigger > kPadTrigger || pad.right_trigger > kPadTrigger;
+    auto pushed = [](int axis) { return std::abs(axis) > kPadStick; };
+    return pressed || triggers || pushed(pad.lx) || pushed(pad.ly) || pushed(pad.rx) || pushed(pad.ry);
+}
+
+// each notch taps the d-pad
+uint16_t WheelButtons() {
+    static int queued = 0;
+    static uint16_t button = 0;
+    static uint64_t tap_ms = 0;
+    queued += TakeWheel();
+    uint64_t since = GetTickCount64() - tap_ms;
+    if (queued && since >= kWheelTapMs * 2) {
+        button = queued > 0 ? input::kDpadUp : input::kDpadDown;
+        queued += queued > 0 ? -1 : 1;
+        tap_ms = GetTickCount64();
+        since = 0;
+    }
+    return since < kWheelTapMs ? button : 0;
+}
+
+uint16_t MenuButtons() {
+    uint16_t buttons = HeldButtons(kMoveButtons) | WheelButtons();
+    for (const MenuKey& k : kMenuKeys)
+        if (keys::Down(k.vk)) buttons |= k.button;
+    if ((buttons & input::kA) && AtTitle()) buttons |= input::kStart;
+    return buttons;
+}
+
+uint16_t CinematicButtons() {
+    bool skip = keys::Down(VK_ESCAPE) || keys::Down(VK_RETURN) || keys::Down(VK_SPACE);
+    return skip ? input::kStart : 0;
+}
+
+// the move keys, else the mouse as a stick that stays where it was pushed, on both sticks
+void BattleSticks(input::Pad& pad) {
+    static float mouse_x = 0;
+    static float mouse_y = 0;
+    static uint64_t last_ms = 0;
+    uint64_t now = GetTickCount64();
+    if (now - last_ms > 1000) mouse_x = mouse_y = 0;  // another action's
+    last_ms = now;
+    Motion m = TakeMotion();
+    mouse_x += m.x / kStickCounts;
+    mouse_y -= m.y / kStickCounts;
+    float reach = std::max(std::hypot(mouse_x, mouse_y), 1.0f);
+    mouse_x /= reach;
+    mouse_y /= reach;
+    float x = float(keys::Held(keys::kMoveRight) - keys::Held(keys::kMoveLeft));
+    float y = float(keys::Held(keys::kForward) - keys::Held(keys::kBackpedal));
+    if (!x && !y) {
+        x = mouse_x;
+        y = mouse_y;
+    }
+    float length = std::hypot(x, y);
+    if (length == 0) return;
+    float scale = kFullStick / std::max(length, 1.0f);
+    pad.lx = pad.rx = int16_t(x * scale);
+    pad.ly = pad.ry = int16_t(y * scale);
+}
+
+void BattlePad(input::Pad& pad) {
+    pad.buttons |= HeldButtons(kBattleButtons);
+    uint8_t& attack = AttackOnLeft() ? pad.left_trigger : pad.right_trigger;
+    uint8_t& aim = AttackOnLeft() ? pad.right_trigger : pad.left_trigger;
+    if (keys::Held(keys::kAttack)) attack = 255;
+    if (keys::Held(keys::kToggleAim) || keys::Held(keys::kAim)) aim = 255;
+    BattleSticks(pad);
+}
+
+void PlayPad(input::Pad& pad) {
+    if (keys::Down(VK_ESCAPE)) pad.buttons |= input::kStart;
+    if (keys::Held(keys::kScores)) pad.buttons |= input::kBack;
+    if (InBattleAction()) BattlePad(pad);
+    else if (Driving()) pad.buttons |= HeldButtons(kDrivingButtons);
+}
+
+}  // namespace
+
+void UpdateKeyMode(bool playing) {
+    static std::atomic<bool> was_playing{false};
+    if (was_playing.exchange(playing) == playing) return;
+    TakeWheel();
+    if (!playing) keys::SpendAll();
+    for (const MenuKey& k : kMenuKeys) keys::Spend(k.vk);  // a held move key walks on into play
+}
+
+void MergeKeys(input::Pad& pad) {
+    if (PadUsed(pad)) keys::NoteKbm(false);
+    pad.connected = true;
+    if (!keys::Listening()) return;
+    uint16_t before = pad.buttons;
+    bool playing = Playing();
+    UpdateKeyMode(playing);
+    if (playing) PlayPad(pad);
+    else if (InCinematic()) pad.buttons |= CinematicButtons();
+    else pad.buttons |= MenuButtons();
+    if (pad.buttons != before) keys::NoteKbm(true);
+}
+
+}  // namespace cod3

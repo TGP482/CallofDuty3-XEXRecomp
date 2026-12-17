@@ -27,8 +27,9 @@ This port was created using the [Xbox 360 XEX Recomp](https://github.com/TGP482/
 - **Multisample Antialiasing (MSAA)** - Enables 2x, 4x or 8x MSAA to smooth jagged edges while preserving a sharp image.
 - **Anisotropic Filtering** - Forces the selected anisotropic filtering level on all textures.
 
-### Controller
-Supports Xbox, PlayStation and Switch controllers, with hot plugging and rumble.
+### Input
+- **Mouse and Keyboard** - Full keyboard and mouse support with raw input.
+- **Controller** - Supports Xbox, PlayStation and Switch controllers, with hot plugging and rumble.
 
 ### General
 - **Pause On Focus Loss** - Pauses the game and its sound while the window is in the background or minimized.

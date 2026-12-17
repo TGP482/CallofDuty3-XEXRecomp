@@ -1,0 +1,24 @@
+// what the game is doing, read from its memory; guest threads only
+#pragma once
+#include <cstdint>
+
+namespace cod3 {
+
+uint32_t Client();  // player 1's client struct
+uint32_t ClientIndex();
+
+// a level runs with no menu or cutscene over it
+bool Playing();
+bool Paused();
+bool InCinematic();
+bool AtTitle();  // the press start screen
+
+// a scripted struggle, rowing or mortar, which reads the controller itself
+bool InBattleAction();
+// the game bound attack to the left trigger, as its swapped controller layouts do
+bool AttackOnLeft();
+
+bool Driving();  // a vehicle read its steering in the last 250 ms
+void NoteDriving();
+
+}  // namespace cod3

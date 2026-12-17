@@ -1,0 +1,38 @@
+#include "common/settings.h"
+
+#include <algorithm>
+#include <cmath>
+
+#include <toml++/toml.hpp>
+
+#include "common/keys.h"
+
+namespace cod3 {
+
+Settings& Get() {
+    static Settings s;
+    return s;
+}
+
+void LoadSettings(const void* table) {
+    auto& t = *static_cast<const toml::table*>(table);
+    Settings& s = Get();
+    s.invert_mouse = t["invert_mouse"].value_or(s.invert_mouse);
+    s.free_look = t["free_look"].value_or(s.free_look);
+    s.smooth_mouse = t["smooth_mouse"].value_or(s.smooth_mouse);
+    float sensitivity = t["mouse_sensitivity"].value_or(s.mouse_sensitivity);
+    s.mouse_sensitivity = std::clamp(sensitivity, kMinSensitivity, kMaxSensitivity);
+    keys::Load(table);
+}
+
+void SaveSettings(void* table) {
+    auto& t = *static_cast<toml::table*>(table);
+    const Settings& s = Get();
+    t.insert_or_assign("invert_mouse", s.invert_mouse);
+    t.insert_or_assign("free_look", s.free_look);
+    t.insert_or_assign("smooth_mouse", s.smooth_mouse);
+    t.insert_or_assign("mouse_sensitivity", std::round(s.mouse_sensitivity * 100.0) / 100.0);
+    keys::Save(table);
+}
+
+}  // namespace cod3

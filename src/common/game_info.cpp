@@ -1,5 +1,10 @@
 #include "app/app.h"
+#include "common/key_pad.h"
+#include "common/keys.h"
 #include "common/menu.h"
+#include "common/mouse.h"
+#include "common/settings.h"
+#include "core/input.h"
 
 const app::GameInfo app::kGame = {
     .title = L"Call of Duty 3 - XEX Recomp",
@@ -11,15 +16,26 @@ const app::GameInfo app::kGame = {
     .missing = L"Put the game in the assets folder: its disc image (.iso), or default.xex with its folders beside it.",
     .images = {{"default.xex", "CallofDuty3"}},
     .options = {},
-    .load = nullptr,
-    .save = nullptr,
+    .load = cod3::LoadSettings,
+    .save = cod3::SaveSettings,
     .init = nullptr,
     .loaded = nullptr,
-    .window = nullptr,
-    .message = cod3::MenuMessage,
+    .window = cod3::MouseWindow,
+    .message = [](void* hwnd, uint32_t msg, uintptr_t wp, intptr_t lp, intptr_t* result) {
+        return cod3::MenuMessage(hwnd, msg, wp, lp, result) || cod3::MouseMessage(hwnd, msg, wp, lp, result);
+    },
     .ui = cod3::DrawUi,
-    .pad = cod3::MenuPad,
-    .rumble = nullptr,
+    // the game sees no buttons while the panel has the controller
+    .pad = [](int port, input::Pad& pad) {
+        if (cod3::MenuOpen()) pad = input::Pad{.connected = pad.connected};
+        else if (port == input::KeyboardPort()) cod3::MergeKeys(pad);
+    },
+    // no rumble on keyboard and mouse
+    .rumble = [](int port, uint16_t& left, uint16_t& right) {
+        if (port != input::KeyboardPort() || !cod3::keys::KbmActive()) return;
+        left = 0;
+        right = 0;
+    },
     // the main menu: black, cream text, its unselected rows, gold lines and button labels
     .compiler_colours = {.background = 0xFF0C0A08,
                          .text = 0xFFAA9D87,

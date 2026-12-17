@@ -2,7 +2,9 @@
 #include "common/menu.h"
 
 #include <algorithm>
+#include <array>
 #include <atomic>
+#include <cmath>
 #include <cstdio>
 #include <iterator>
 #include <mutex>
@@ -22,7 +24,10 @@
 
 #include "app/app.h"
 #include "audio/xaudio2.h"
+#include "common/keys.h"
+#include "common/mouse.h"
 #include "common/panel_colors.h"
+#include "common/settings.h"
 #include "core/input.h"
 #include "gpu/backend.h"
 
@@ -86,11 +91,11 @@ void Flip(bool& on, int step) {
     if (step) on = StepIndex(on, step, 2) != 0;
 }
 
-enum class Kind : uint8_t { Heading, Value };
+enum class Kind : uint8_t { Heading, Value, Bind };
 
 struct Row {
     Kind kind;
-    int id;
+    int id;  // a bind row's action
     const char* label;
 };
 
@@ -109,6 +114,10 @@ enum RowId {
     kTextureReplacement,
     kTextureDumping,
     kDumpFormat,
+    kInvertMouse,
+    kFreeLook,
+    kSmoothMouse,
+    kSensitivity,
 };
 
 constexpr Row kSettingsRows[] = {
@@ -133,8 +142,31 @@ constexpr Row kSettingsRows[] = {
     {Kind::Value, kDumpFormat, "DUMP FORMAT"},
 };
 
-const char* const kPages[] = {"RECOMP SETTINGS"};
+// Call of Duty 2's options menu, its headings, order and wording
+const std::vector<Row>& ControlRows() {
+    static const std::vector<Row> rows = [] {
+        std::vector<Row> out = {{Kind::Heading, -1, "Look"}, {Kind::Value, kInvertMouse, "Invert Mouse"}};
+        auto binds = [&](int first, int end) {
+            for (int i = first; i < end; i++) out.push_back({Kind::Bind, i, keys::Label(i)});
+        };
+        binds(0, keys::kFirstMove);
+        out.push_back({Kind::Value, kFreeLook, "Free Look"});
+        out.push_back({Kind::Value, kSmoothMouse, "Smooth Mouse"});
+        out.push_back({Kind::Value, kSensitivity, "Mouse Sensitivity"});
+        out.push_back({Kind::Heading, -1, "Move"});
+        binds(keys::kFirstMove, keys::kFirstShoot);
+        out.push_back({Kind::Heading, -1, "Shoot"});
+        binds(keys::kFirstShoot, keys::kFirstInteract);
+        out.push_back({Kind::Heading, -1, "Interact"});
+        binds(keys::kFirstInteract, keys::kActionCount);
+        return out;
+    }();
+    return rows;
+}
+
+const char* const kPages[] = {"RECOMP SETTINGS", "CONTROLS"};
 constexpr int kSettingsPage = 0;
+constexpr int kControlsPage = 1;
 
 bool DisplayRow(int id) { return id == kDisplayMode || id == kResolution; }
 
@@ -234,6 +266,19 @@ void StepPlayer1(app::Settings& s, int step, char (&text)[64]) {
     std::snprintf(text, sizeof(text), unplugged ? "%s (UNPLUGGED)" : "%s", PortText(now).c_str());
 }
 
+// 1.0 to 30.0 in steps of 0.1
+void StepSensitivity(int step, char (&text)[64]) {
+    float& value = Get().mouse_sensitivity;
+    int tenths = StepRange(int(std::lround(value * 10)), int(kMinSensitivity * 10), int(kMaxSensitivity * 10), 1, step);
+    if (step) value = float(tenths) / 10.0f;
+    std::snprintf(text, sizeof(text), "%.1f", float(tenths) / 10.0f);
+}
+
+void StepYesNo(bool& on, int step, char (&text)[64]) {
+    Flip(on, step);
+    std::snprintf(text, sizeof(text), "%s", on ? "Yes" : "No");
+}
+
 void StepRow(int id, int step, app::Settings& s, char (&text)[64]) {
     switch (id) {
         case kDisplayMode: {
@@ -301,6 +346,18 @@ void StepRow(int id, int step, app::Settings& s, char (&text)[64]) {
             std::snprintf(text, sizeof(text), "%s", kDumpFormatNames[i]);
             break;
         }
+        case kInvertMouse:
+            StepYesNo(Get().invert_mouse, step, text);
+            break;
+        case kFreeLook:
+            StepYesNo(Get().free_look, step, text);
+            break;
+        case kSmoothMouse:
+            StepYesNo(Get().smooth_mouse, step, text);
+            break;
+        case kSensitivity:
+            StepSensitivity(step, text);
+            break;
     }
 }
 
@@ -337,6 +394,12 @@ void RestoreDefaults() {
     s.dump_textures = def.dump_textures;
     s.texture_dump_format = def.texture_dump_format;
     Changed(true);
+}
+
+void SetDefaultControls() {
+    Get() = {};
+    keys::ResetBinds();
+    Changed(false);
 }
 
 // Panel
@@ -402,10 +465,108 @@ int OptionRow(const char* label, const char* value) {
 
 std::span<const Row> PageRows(int page) {
     if (page == kSettingsPage) return kSettingsRows;
+    if (page == kControlsPage) return ControlRows();
     return {};
 }
 
 int g_page = kSettingsPage;
+
+// the bind row being set, -1 when idle; the keys that started it must be released before a press binds
+std::atomic<int> g_capture{-1};
+int g_capture_slot = 0;  // its box: 0 the key, 1 the alternate
+bool g_capture_armed = false;
+int g_capture_done = 0;  // frame of the last bind, so the key that bound starts no other
+int g_hovered_box = -1;  // a box holding a key under the mouse or focused, this frame
+
+bool CaptureSettled() { return g_capture < 0 && ImGui::GetFrameCount() > g_capture_done + 1; }
+
+// the action's key and its alternate as their boxes show them, the alternate blank when there is none
+std::array<std::string, 2> KeyBoxes(int action) {
+    std::string first = keys::KeyLabel(keys::Key(action, 0));
+    return {first.empty() ? "Unbound" : first, keys::KeyLabel(keys::Key(action, 1))};
+}
+
+constexpr float kKeyBoxEms = 10.0f;  // a key box's width, two to a row
+
+// label left, the key and its alternate in boxes ending where the other rows' values do; Enter or a click on a box
+// returns it, a right click or Delete on it sets cleared
+int BindRow(const char* label, const std::array<std::string, 2>& keys, int capturing, int& cleared) {
+    const ImGuiStyle& style = ImGui::GetStyle();
+    float em = ImGui::GetFontSize();
+    float row_w = ImGui::GetContentRegionAvail().x;
+    float row_h = ImGui::GetFrameHeight();
+    float row_x = ImGui::GetCursorPosX();
+    float row_y = ImGui::GetCursorPosY();
+    float value_end = row_x + row_w - row_h - style.ItemSpacing.x;  // left of OptionRow's right arrow
+    float box_w = em * kKeyBoxEms;
+    int pressed = -1;
+    ImGui::PushID(label);
+    ImGui::SetCursorPos(ImVec2(row_x + style.ItemInnerSpacing.x, row_y));
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextUnformatted(label);
+    for (int i = 0; i < 2; i++) {
+        float x = value_end - float(2 - i) * box_w - float(1 - i) * style.ItemSpacing.x;
+        ImGui::SetCursorPos(ImVec2(x, row_y));
+        ImGui::PushID(i);
+        if (ImGui::InvisibleButton("##key", ImVec2(box_w, row_h))) pressed = i;
+        bool focused = ImGui::IsItemFocused();
+        bool hovered = ImGui::IsItemHovered();
+        if (ImGui::IsItemClicked(ImGuiMouseButton_Right) || (focused && ImGui::IsKeyPressed(ImGuiKey_Delete, false)))
+            cleared = i;
+        if ((hovered || focused) && !keys[i].empty() && keys[i] != "Unbound") g_hovered_box = i;
+        bool lit = capturing == i || focused || hovered;
+        ImGui::GetWindowDrawList()->AddRectFilled(ImGui::GetItemRectMin(), ImGui::GetItemRectMax(),
+                                                  ImGui::GetColorU32(lit ? ImGuiCol_Header : ImGuiCol_FrameBg));
+        const char* value = capturing == i ? "Press a key" : keys[i].c_str();
+        float pad = (box_w - ImGui::CalcTextSize(value).x) * 0.5f;
+        ImGui::SetCursorPos(ImVec2(x + std::max(pad, 0.0f), row_y));
+        ImGui::AlignTextToFramePadding();
+        ImGui::PushStyleColor(ImGuiCol_Text, lit ? kLitText : kText);
+        ImGui::TextUnformatted(value);
+        ImGui::PopStyleColor();
+        ImGui::PopID();
+    }
+    ImGui::PopID();
+    ImGui::SetCursorPos(ImVec2(row_x, row_y));
+    ImGui::Dummy(ImVec2(row_w, row_h));
+    return pressed;
+}
+
+// Escape cancels, any other bindable key, mouse button or wheel notch binds; notches scrolling the panel reach no
+// bind and not the game
+void PollCapture() {
+    int notches = TakeWheel();
+    int action = g_capture;
+    if (action < 0) return;
+    uint8_t vk = keys::PressedKey();
+    if (notches) vk = notches > 0 ? keys::kWheelUp : keys::kWheelDown;
+    if (!g_capture_armed) {
+        g_capture_armed = vk == 0;
+        return;
+    }
+    if (!vk) return;
+    if (vk != VK_ESCAPE) {
+        keys::Bind(action, vk, g_capture_slot);
+        app::Save();
+    }
+    g_capture = -1;
+    g_capture_done = ImGui::GetFrameCount();
+}
+
+void DrawBind(const Row& r) {
+    int cleared = -1;
+    int box = BindRow(r.label, KeyBoxes(r.id), g_capture == r.id ? g_capture_slot : -1, cleared);
+    // a Delete that answered a capture is no clear
+    if (!CaptureSettled()) return;
+    if (box >= 0) {
+        g_capture_slot = box;
+        g_capture_armed = false;
+        g_capture = r.id;
+    } else if (cleared >= 0) {
+        keys::Bind(r.id, 0, cleared);
+        app::Save();
+    }
+}
 
 // on F10 the display mode and resolution wait for Apply, as Windows' display settings do; closing drops them
 bool g_display_held = false;
@@ -438,6 +599,10 @@ void DrawRows(int page) {
             Section(r.label);
             continue;
         }
+        if (r.kind == Kind::Bind) {
+            DrawBind(r);
+            continue;
+        }
         bool held = g_display_held && DisplayRow(r.id);
         int step = OptionRow(r.label, RowText(r.id, 0, held ? g_display : app::Get()).c_str());
         if (step && DisplayRow(r.id)) HoldDisplay(r.id, step);
@@ -445,11 +610,16 @@ void DrawRows(int page) {
     }
 }
 
+// Set Default Controls, asked and answered in the footer
+enum class Reset { Idle, Ask, Done };
+Reset g_reset = Reset::Idle;
+
 // one tab a page, as wide as they share the line; LB / RB step them
 void DrawTabs() {
+    int shown = g_page;
     int count = int(std::size(kPages));
     int step = ImGui::IsKeyPressed(ImGuiKey_GamepadR1, false) - ImGui::IsKeyPressed(ImGuiKey_GamepadL1, false);
-    bool set = step != 0;
+    bool set = step != 0 && CaptureSettled();
     if (set) g_page = StepIndex(g_page, step, count);
     ImGui::PushStyleColor(ImGuiCol_Tab, kTab);
     ImGui::PushStyleColor(ImGuiCol_TabHovered, kTabHovered);
@@ -472,14 +642,56 @@ void DrawTabs() {
     }
     ImGui::PopStyleVar();
     ImGui::PopStyleColor(4);
+    if (g_page == shown) return;
+    g_capture = -1;
+    g_reset = Reset::Idle;
+}
+
+// right aligned buttons; the one pressed, -1 for none
+int Buttons(std::span<const char* const> labels, float width) {
+    float gap = ImGui::GetStyle().ItemSpacing.x;
+    float pad = ImGui::GetContentRegionAvail().x - float(labels.size()) * (width + gap) + gap;
+    ImGui::SetCursorPosX(ImGui::GetCursorPosX() + std::max(pad, 0.0f));
+    int pressed = -1;
+    for (int i = 0; i < int(labels.size()); i++) {
+        if (i) ImGui::SameLine();
+        if (ImGui::Button(labels[size_t(i)], ImVec2(width, 0))) pressed = i;
+    }
+    return pressed;
+}
+
+void DrawControlsButtons() {
+    static const char* const kAsk[] = {"Yes", "No"};
+    static const char* const kIdle[] = {"Back", "Set Default Controls"};
+    bool ask = g_reset == Reset::Ask;
+    int pressed = Buttons(ask ? kAsk : kIdle, ImGui::GetFontSize() * 14);
+    if (pressed < 0) return;
+    g_capture = -1;
+    if (ask) {
+        g_reset = pressed == 0 ? Reset::Done : Reset::Idle;
+        if (pressed == 0) SetDefaultControls();
+    } else if (pressed == 0) {
+        ToggleMenu();
+    } else {
+        g_reset = Reset::Ask;
+    }
+}
+
+const char* Hint() {
+    if (g_reset == Reset::Ask) return "Each setting will be restored to its default value. Are you sure?";
+    if (g_reset == Reset::Done) return "Your controls are now set to their original default values.";
+    if (g_capture >= 0) return "Press a key or mouse button to bind, Escape cancels";
+    if (g_page == kControlsPage && g_hovered_box >= 0) return "Right click or Delete clears the key";
+    return "Up and Down select, Left and Right change, Escape closes";
 }
 
 void DrawFooter() {
     float em = ImGui::GetFontSize();
     ImGui::Separator();
     ImGui::PushStyleColor(ImGuiCol_Text, kDim);
-    ImGui::TextUnformatted("Up and Down select, Left and Right change, Escape closes");
+    ImGui::TextUnformatted(Hint());
     ImGui::PopStyleColor();
+    if (g_page == kControlsPage) return DrawControlsButtons();
     float bw = em * 8;
     float buttons_pad = ImGui::GetContentRegionAvail().x - bw * 3 - ImGui::GetStyle().ItemSpacing.x * 2;
     ImGui::SetCursorPosX(ImGui::GetCursorPosX() + std::max(buttons_pad, 0.0f));
@@ -515,6 +727,7 @@ void DrawPanel() {
         DrawTabs();
         float footer = ImGui::GetTextLineHeightWithSpacing() + ImGui::GetFrameHeightWithSpacing() + em;
         ImGui::BeginChild("##rows", ImVec2(0, -footer), ImGuiChildFlags_NavFlattened);
+        g_hovered_box = -1;
         DrawRows(g_page);
         ImGui::EndChild();
         DrawFooter();
@@ -532,6 +745,9 @@ void ToggleMenu() {
     std::lock_guard lock(app::UiLock());
     g_open = !g_open;
     g_display_held = false;
+    g_capture = -1;
+    g_reset = Reset::Idle;
+    keys::SpendAll();
 }
 
 void DrawUi(double) {
@@ -540,10 +756,12 @@ void DrawUi(double) {
     else io.ConfigFlags |= ImGuiConfigFlags_NoMouseCursorChange;
     io.KeyRepeatRate = 0.1f;  // held arrows step ten times a second, ImGui's twenty is too fast for settings
     io.FontGlobalScale = std::max(1.0f, io.DisplaySize.y / 720.0f);
-    if (MenuOpen()) DrawPanel();
+    if (!MenuOpen()) return;
+    PollCapture();
+    DrawPanel();
 }
 
-// F10 opens and closes the panel, Escape closes it
+// F10 opens and closes the panel, Escape closes it unless it cancels a bind
 bool MenuMessage(void*, uint32_t msg, uintptr_t wp, intptr_t lp, intptr_t* result) {
     // a lone Alt or F10 would open the window menu and stall the window thread
     if (msg == WM_SYSCOMMAND && (wp & 0xFFF0) == SC_KEYMENU) {
@@ -552,16 +770,11 @@ bool MenuMessage(void*, uint32_t msg, uintptr_t wp, intptr_t lp, intptr_t* resul
     }
     bool repeat = lp & (1 << 30);  // held down before this message
     bool key_down = (msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN) && !repeat;
-    bool closes = wp == VK_ESCAPE && MenuOpen();
+    bool closes = wp == VK_ESCAPE && MenuOpen() && g_capture < 0;
     if (!key_down || (wp != VK_F10 && !closes)) return false;
     ToggleMenu();
     *result = 0;
     return true;
-}
-
-// the game sees no buttons while the panel has the controller
-void MenuPad(int, input::Pad& pad) {
-    if (MenuOpen()) pad = input::Pad{.connected = pad.connected};
 }
 
 }  // namespace cod3
