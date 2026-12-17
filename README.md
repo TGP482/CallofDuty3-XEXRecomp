@@ -21,6 +21,7 @@ This port was created using the [Xbox 360 XEX Recomp](https://github.com/TGP482/
 - **Render Resolution** - Renders the game at 20% to 200% of the output resolution, allowing supersampling or downscaling independent of the window size.
 - **V-Sync** - Reduces screen tearing.
 - **Max Frame Rate** - Caps the frame rate to your monitor's refresh rate or a custom value, or removes the cap entirely.
+- **FPS Counter** - Displays the frame rate on screen.
 
 ### Graphics
 - **Renderer** - Choose between DirectX 12, DirectX 11 and Vulkan, which can be switched while the game is running.

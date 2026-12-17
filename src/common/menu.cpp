@@ -105,6 +105,7 @@ enum RowId {
     kRenderResolution,
     kVsync,
     kMaxFps,
+    kFpsCounter,
     kRenderer,
     kMsaa,
     kAniso,
@@ -129,6 +130,7 @@ constexpr Row kSettingsRows[] = {
     {Kind::Value, kRenderResolution, "RENDER RESOLUTION"},
     {Kind::Value, kVsync, "VERTICAL SYNC"},
     {Kind::Value, kMaxFps, "MAX FRAME RATE"},
+    {Kind::Value, kFpsCounter, "FPS COUNTER"},
     {Kind::Heading, -1, "GRAPHICS"},
     {Kind::Value, kRenderer, "RENDERER"},
     {Kind::Value, kMsaa, "MSAA"},
@@ -321,6 +323,10 @@ void StepRow(int id, int step, app::Settings& s, char (&text)[64]) {
             else std::snprintf(text, sizeof(text), "UNLIMITED");
             break;
         }
+        case kFpsCounter:
+            Flip(Get().fps_counter, step);
+            std::snprintf(text, sizeof(text), "%s", OnOff(Get().fps_counter));
+            break;
         case kRenderer:
             StepRenderer(s, step, text);
             break;
@@ -399,6 +405,7 @@ void RestoreDefaults() {
     s.render_percent = def.render_percent;
     s.vsync = def.vsync;
     s.fps_cap = def.fps_cap;
+    Get().fps_counter = Settings{}.fps_counter;
     s.renderer = def.renderer;
     s.msaa = def.msaa;
     s.aniso = def.aniso;

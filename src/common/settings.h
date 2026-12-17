@@ -8,6 +8,7 @@ inline constexpr int kMinFov = 1;
 inline constexpr int kMaxFov = 160;
 
 struct Settings {
+    bool fps_counter = false;
     int field_of_view = kStockFov;
     int viewmodel_field_of_view = kStockFov;
     // Call of Duty 2's mouse options and their defaults
