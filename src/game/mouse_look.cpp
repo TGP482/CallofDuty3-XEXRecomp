@@ -80,7 +80,7 @@ Motion Smoothed(Motion now) {
 }
 
 void Look(PPCContext& ctx, uint32_t command) {
-    if (InBattleAction()) return;  // its sticks take the motion (key_pad.cpp)
+    if (InBattleAction() && !ReturningGrenade()) return;  // its sticks take the motion (key_pad.cpp)
     Motion m = TakeMotion();
     if (!CanLook(ctx)) m = {};
     m = Smoothed(m);

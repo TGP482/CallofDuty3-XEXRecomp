@@ -125,6 +125,18 @@ uint16_t CinematicButtons() {
     return skip ? input::kStart : 0;
 }
 
+Motion MoveKeys() {
+    return {float(keys::Held(keys::kMoveRight) - keys::Held(keys::kMoveLeft)),
+            float(keys::Held(keys::kForward) - keys::Held(keys::kBackpedal))};
+}
+
+void PushStick(int16_t& stick_x, int16_t& stick_y, Motion push) {
+    if (!push.x && !push.y) return;
+    float scale = kFullStick / std::max(std::hypot(push.x, push.y), 1.0f);
+    stick_x = int16_t(push.x * scale);
+    stick_y = int16_t(push.y * scale);
+}
+
 // the move keys, else the mouse as a stick that stays where it was pushed, on both sticks
 void BattleSticks(input::Pad& pad) {
     static float mouse_x = 0;
@@ -139,17 +151,10 @@ void BattleSticks(input::Pad& pad) {
     float reach = std::max(std::hypot(mouse_x, mouse_y), 1.0f);
     mouse_x /= reach;
     mouse_y /= reach;
-    float x = float(keys::Held(keys::kMoveRight) - keys::Held(keys::kMoveLeft));
-    float y = float(keys::Held(keys::kForward) - keys::Held(keys::kBackpedal));
-    if (!x && !y) {
-        x = mouse_x;
-        y = mouse_y;
-    }
-    float length = std::hypot(x, y);
-    if (length == 0) return;
-    float scale = kFullStick / std::max(length, 1.0f);
-    pad.lx = pad.rx = int16_t(x * scale);
-    pad.ly = pad.ry = int16_t(y * scale);
+    Motion push = MoveKeys();
+    if (!push.x && !push.y) push = {mouse_x, mouse_y};
+    PushStick(pad.lx, pad.ly, push);
+    PushStick(pad.rx, pad.ry, push);
 }
 
 void BattlePad(input::Pad& pad) {
@@ -159,7 +164,8 @@ void BattlePad(input::Pad& pad) {
     uint8_t& aim = attack_left ? pad.right_trigger : pad.left_trigger;
     if (keys::Held(keys::kAttack)) attack = 255;
     if (keys::Held(keys::kToggleAim) || keys::Held(keys::kAim)) aim = 255;
-    BattleSticks(pad);
+    if (ReturningGrenade()) PushStick(pad.lx, pad.ly, MoveKeys());  // the mouse looks (mouse_look.cpp)
+    else BattleSticks(pad);
 }
 
 void PlayPad(input::Pad& pad) {
