@@ -8,6 +8,7 @@
 #endif
 #include <windows.h>
 
+#include <algorithm>
 #include <atomic>
 
 #include "app/app.h"
@@ -21,14 +22,22 @@ namespace {
 constexpr UINT_PTR kCursorTimer = 0x434F4433;  // no other timer on the window
 constexpr UINT kCursorPollMs = 16;
 constexpr uint64_t kPlayTimeoutMs = 250;
+constexpr uint64_t kClickTimeoutMs = 250;
 
 std::atomic<uint64_t> g_play_ms{0};
 std::atomic<int> g_dx{0};
 std::atomic<int> g_dy{0};
 std::atomic<int> g_wheel{0};  // in WHEEL_DELTA units
-bool g_captured = false;  // window thread
+std::atomic<uint64_t> g_click_ms{0};  // 0 for none
+std::atomic<bool> g_captured{false};
 
 HWND Hwnd() { return static_cast<HWND>(app::Window()); }
+
+// the game window has no cursor of its own for Windows to put back
+HCURSOR Pointer() {
+    HCURSOR cursor = static_cast<HCURSOR>(MenuCursor());
+    return cursor ? cursor : LoadCursorW(nullptr, MAKEINTRESOURCEW(32512));  // IDC_ARROW
+}
 
 // the cursor held on the window's middle pixel, hidden by WM_SETCURSOR
 void Capture() {
@@ -47,6 +56,7 @@ void Release() {
     if (!g_captured) return;
     g_captured = false;
     ClipCursor(nullptr);
+    SetCursor(Pointer());
     g_dx = 0;
     g_dy = 0;
 }
@@ -79,6 +89,25 @@ int TakeWheel() {
     return notches;
 }
 
+std::optional<ScreenPoint> MenuPointer() {
+    POINT p;
+    RECT r;
+    if (g_captured || !keys::Listening() || !GetCursorPos(&p) || !ScreenToClient(Hwnd(), &p)) return std::nullopt;
+    if (!GetClientRect(Hwnd(), &r) || !PtInRect(&r, p)) return std::nullopt;
+    // the frame sits in the middle of the window at the console's shape
+    float shape = app::Widescreen() ? 16.0f / 9.0f : 4.0f / 3.0f;
+    float width = std::min(float(r.right), float(r.bottom) * shape);
+    float height = width / shape;
+    float x = float(p.x) - (float(r.right) - width) / 2;
+    float y = float(p.y) - (float(r.bottom) - height) / 2;
+    return ScreenPoint{x * 640 / width, y * 480 / height};
+}
+
+bool TakeClick() {
+    uint64_t at = g_click_ms.exchange(0);
+    return at && GetTickCount64() - at < kClickTimeoutMs;
+}
+
 void NotePlay() { g_play_ms = GetTickCount64(); }
 
 void MouseWindow(void* hwnd) {
@@ -95,6 +124,11 @@ bool MouseMessage(void*, uint32_t msg, uintptr_t wp, intptr_t lp, intptr_t* resu
         case WM_MOUSEWHEEL:
             g_wheel += GET_WHEEL_DELTA_WPARAM(wp);
             return false;
+        case WM_LBUTTONDOWN:
+            if (MenuOpen()) return false;
+            g_click_ms = GetTickCount64();
+            keys::NoteKbm(true);
+            return false;
         case WM_TIMER:
             if (wp != kCursorTimer) return false;
             UpdateCapture();
@@ -104,8 +138,8 @@ bool MouseMessage(void*, uint32_t msg, uintptr_t wp, intptr_t lp, intptr_t* resu
             Release();
             return false;
         case WM_SETCURSOR:
-            if (LOWORD(lp) != HTCLIENT || !g_captured) return false;
-            SetCursor(nullptr);
+            if (LOWORD(lp) != HTCLIENT || MenuOpen()) return false;
+            SetCursor(g_captured ? nullptr : Pointer());
             *result = TRUE;
             return true;
     }

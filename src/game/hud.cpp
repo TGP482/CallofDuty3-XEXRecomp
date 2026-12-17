@@ -3,6 +3,7 @@
 #include <cmath>
 #include <cstring>
 
+#include "common/menu_mouse.h"
 #include "common/settings.h"
 #include "common/widescreen.h"
 #include "kernel/memory.h"
@@ -144,7 +145,9 @@ PPC_FUNC(sub_82134F70) {
         ctx.f[4] *= g_text->scale;
         ctx.f[5] *= g_text->scale;
     }
+    cod3::DrawnText text{uint32_t(ctx.r[3]), uint32_t(ctx.r[4]), ctx.f[1], ctx.f[2], ctx.f[4], ctx.f[5]};
     __imp__sub_82134F70(ctx, base);
+    cod3::NoteMenuText(ctx, text);
 }
 
 // compass

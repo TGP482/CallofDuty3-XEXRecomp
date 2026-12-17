@@ -16,6 +16,7 @@
 
 #include "app/app.h"
 #include "common/keys.h"
+#include "common/menu_mouse.h"
 #include "common/mouse.h"
 #include "common/play.h"
 #include "core/input.h"
@@ -114,8 +115,10 @@ uint16_t WheelButtons() {
 
 uint16_t MenuButtons() {
     uint16_t buttons = HeldButtons(kMoveButtons) | WheelButtons();
-    for (const MenuKey& k : kMenuKeys)
+    for (const MenuKey& k : kMenuKeys) {
+        if (k.vk == VK_LBUTTON && MenuRowsShown()) continue;  // works the row under the cursor (game/menu_mouse.cpp)
         if (keys::Down(k.vk)) buttons |= k.button;
+    }
     if ((buttons & input::kA) && AtTitle()) buttons |= input::kStart;
     return buttons;
 }
