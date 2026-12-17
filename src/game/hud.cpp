@@ -1,0 +1,142 @@
+// The HUD scale option's PC layout: places and sizes from Call of Duty 2's ui/hud.menu on PC.
+#include "common/settings.h"
+#include "xdk/hle.h"
+
+using kernel::CallGuest;
+using kernel::R32;
+using kernel::R8;
+
+PPC_EXTERN_FUNC(__imp__sub_8212A8C8);
+PPC_EXTERN_FUNC(__imp__sub_82134F70);
+PPC_EXTERN_FUNC(__imp__sub_824C14D0);
+PPC_EXTERN_FUNC(__imp__sub_824C1430);
+PPC_EXTERN_FUNC(__imp__sub_824C1BB8);
+PPC_EXTERN_FUNC(__imp__sub_824C1C18);
+PPC_EXTERN_FUNC(__imp__sub_824C1C98);
+PPC_EXTERN_FUNC(__imp__sub_824C1D90);
+PPC_EXTERN_FUNC(__imp__sub_824C1E38);
+PPC_EXTERN_FUNC(__imp__sub_824C2088);
+PPC_EXTERN_FUNC(__imp__sub_824C9D28);
+PPC_EXTERN_FUNC(__imp__sub_824D0038);
+
+namespace {
+
+constexpr uint32_t kWidescreen = 0x82A0DEDC;
+constexpr uint32_t kWidgetShown = 4;
+constexpr uint32_t kGrenadesHidden = 36;
+
+// where a point of the console HUD goes on the 640x480 screen, and the scale around it
+struct Place {
+    double x, y;
+    double to_x, to_y;
+    double scale = 1;
+};
+
+// set while a widget draws
+const Place* g_pictures = nullptr;
+const Place* g_text = nullptr;
+
+struct PlaceScope {
+    PlaceScope(const Place& pictures, const Place& text) {
+        g_pictures = &pictures;
+        g_text = &text;
+    }
+    ~PlaceScope() { g_pictures = g_text = nullptr; }
+};
+
+void Move(const Place& place, PPCContext& ctx) {
+    ctx.f[1] = place.to_x + (ctx.f[1] - place.x) * place.scale;
+    ctx.f[2] = place.to_y + (ctx.f[2] - place.y) * place.scale;
+}
+
+// widescreen stretches the 640 wide screen, so the game draws its HUD this much narrower
+double Narrow() { return R32(kWidescreen) ? 0.75 : 1; }
+
+// the game narrows its left side about 50 and its right side about 590
+double ConsoleLeft(double x) { return 50 + (x - 50) * Narrow(); }
+double ConsoleRight(double x) { return 590 + (x - 590) * Narrow(); }
+
+double FromLeft(double x) { return x * Narrow(); }
+double FromRight(double x) { return 640 - x * Narrow(); }
+
+void DrawAt(const Place& pictures, const Place& text, PPCFunc* draw, PPCContext& ctx, uint8_t* base) {
+    if (!cod3::Get().pc_hud) return draw(ctx, base);
+    PlaceScope scope(pictures, text);
+    draw(ctx, base);
+}
+
+void DrawAt(const Place& place, PPCFunc* draw, PPCContext& ctx, uint8_t* base) {
+    DrawAt(place, place, draw, ctx, base);
+}
+
+Place Compass() { return {ConsoleLeft(102), 388, FromLeft(60), 420, 0.84}; }
+
+// a grenade's picture and count, (x) and (y) the picture's
+void DrawGrenade(PPCContext& ctx, uint32_t widget, std::initializer_list<uint32_t> items, double x, double y) {
+    Place picture = {ConsoleRight(x), 402, FromRight(60), y, 0.83};
+    Place count = picture;
+    count.scale = 1;
+    PlaceScope scope(picture, count);
+    for (uint32_t at : items) {
+        uint32_t item = R32(widget + at);
+        CallGuest(ctx, R32(R32(item) + 4), {item});
+    }
+}
+
+}  // namespace
+
+// (quad, corner, x, y)
+PPC_FUNC(sub_8212A8C8) {
+    if (g_pictures) Move(*g_pictures, ctx);
+    __imp__sub_8212A8C8(ctx, base);
+}
+
+// nglListAddString (font, text, x, y, z, colour, x scale, y scale)
+PPC_FUNC(sub_82134F70) {
+    if (g_text) {
+        Move(*g_text, ctx);
+        ctx.f[4] *= g_text->scale;
+        ctx.f[5] *= g_text->scale;
+    }
+    __imp__sub_82134F70(ctx, base);
+}
+
+// compass
+PPC_FUNC(sub_824C9D28) { DrawAt(Compass(), __imp__sub_824C9D28, ctx, base); }
+
+// jeep map, in the compass's place
+PPC_FUNC(sub_824C14D0) { DrawAt(Compass(), __imp__sub_824C14D0, ctx, base); }
+
+// tank positions, beside the compass
+PPC_FUNC(sub_824C1BB8) { DrawAt(Compass(), __imp__sub_824C1BB8, ctx, base); }
+
+// stance
+PPC_FUNC(sub_824C2088) {
+    DrawAt({ConsoleLeft(170), 418, FromLeft(115), 444, 1.25}, __imp__sub_824C2088, ctx, base);
+}
+
+// ammo
+PPC_FUNC(sub_824C1E38) { DrawAt({ConsoleRight(547), 429, FromRight(50), 455}, __imp__sub_824C1E38, ctx, base); }
+
+// tank health, its right edge where the ammo's is
+PPC_FUNC(sub_824C1C18) { DrawAt({590, 426, FromRight(7), 455}, __imp__sub_824C1C18, ctx, base); }
+
+// weapon name, left of the ammo
+PPC_FUNC(sub_824C1C98) { DrawAt({545, 375, FromRight(100), 455}, __imp__sub_824C1C98, ctx, base); }
+
+// grenades, smoke above frag
+PPC_FUNC(sub_824C1D90) {
+    if (!cod3::Get().pc_hud) return __imp__sub_824C1D90(ctx, base);
+    uint32_t widget = uint32_t(ctx.r[3]);
+    if (!R8(widget + kWidgetShown) || R8(widget + kGrenadesHidden)) return;
+    DrawGrenade(ctx, widget, {8, 12, 20}, 558, 416);
+    DrawGrenade(ctx, widget, {16, 24}, 512, 376);
+}
+
+// use hint
+PPC_FUNC(sub_824C1430) {
+    DrawAt({320, 360, 320, 370}, {320, 310, 320, 324, 0.6}, __imp__sub_824C1430, ctx, base);
+}
+
+// subtitles
+PPC_FUNC(sub_824D0038) { DrawAt({320, 418, 320, 418, 0.75}, __imp__sub_824D0038, ctx, base); }

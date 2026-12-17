@@ -18,6 +18,7 @@ void LoadSettings(const void* table) {
     auto& t = *static_cast<const toml::table*>(table);
     Settings& s = Get();
     s.fps_counter = t["fps_counter"].value_or(s.fps_counter);
+    s.pc_hud = t["pc_hud"].value_or(s.pc_hud);
     s.field_of_view = std::clamp(t["field_of_view"].value_or(s.field_of_view), kMinFov, kMaxFov);
     int viewmodel_fov = t["viewmodel_field_of_view"].value_or(s.viewmodel_field_of_view);
     s.viewmodel_field_of_view = std::clamp(viewmodel_fov, kMinFov, kMaxFov);
@@ -33,6 +34,7 @@ void SaveSettings(void* table) {
     auto& t = *static_cast<toml::table*>(table);
     const Settings& s = Get();
     t.insert_or_assign("fps_counter", s.fps_counter);
+    t.insert_or_assign("pc_hud", s.pc_hud);
     t.insert_or_assign("field_of_view", s.field_of_view);
     t.insert_or_assign("viewmodel_field_of_view", s.viewmodel_field_of_view);
     t.insert_or_assign("invert_mouse", s.invert_mouse);
