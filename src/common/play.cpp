@@ -16,7 +16,6 @@ namespace {
 constexpr uint32_t kClientIndex = 0x82A2A1C8;
 constexpr uint32_t kClients = 0x82A57900;
 constexpr uint32_t kClientBytes = 7280;
-constexpr uint32_t kClientCutscene = 5748;
 
 constexpr uint32_t kState = 0x829C3F08;
 constexpr uint32_t kStateLevel = 2;
@@ -24,6 +23,7 @@ constexpr uint32_t kStateCinematic = 3;  // and 4
 constexpr uint32_t kKeyCatchers = 0x829C3F0C;
 constexpr uint32_t kCatchMenu = 2;
 constexpr uint32_t kPaused = 0x82A90A6A;  // a byte per client
+constexpr uint32_t kSceneCamera = 0x829C91A3;  // a byte, set while a cutscene's own camera is the view
 
 // FEMenuSystem
 constexpr uint32_t kFrontEnd = 0x82A8DF48;
@@ -94,7 +94,6 @@ bool Paused() { return R8(kPaused + ClientIndex()); }
 
 bool InCinematic() {
     uint32_t state = R32(kState);
-    if (state == kStateLevel) return !MenuOnScreen() && R32(Client() + kClientCutscene);
     return state == kStateCinematic || state == kStateCinematic + 1;
 }
 
@@ -110,9 +109,7 @@ bool InBattleAction() {
     return state && R32(R32(state) + kStateKeyDown) != kKeyDownNone;
 }
 
-bool Scripted() {
-    return R32(kState) == kStateLevel && (R32(Client() + kClientCutscene) || InBattleAction());
-}
+bool InCutscene() { return R8(kSceneCamera) && !InBattleAction(); }
 
 const char* BattleButton() {
     uint32_t button = ActionButton();

@@ -63,9 +63,10 @@ void RawMouse(intptr_t lp) {
     const RAWMOUSE& mouse = raw.data.mouse;
     if (raw.header.dwType != RIM_TYPEMOUSE || (mouse.usFlags & MOUSE_MOVE_ABSOLUTE)) return;
     if (!mouse.lLastX && !mouse.lLastY) return;
+    keys::NoteKbm(true);
+    if (!g_captured) return;
     g_dx += mouse.lLastX;
     g_dy += mouse.lLastY;
-    keys::NoteKbm(true);
 }
 
 }  // namespace
@@ -89,7 +90,7 @@ void MouseWindow(void* hwnd) {
 bool MouseMessage(void*, uint32_t msg, uintptr_t wp, intptr_t lp, intptr_t* result) {
     switch (msg) {
         case WM_INPUT:
-            if (g_captured) RawMouse(lp);
+            RawMouse(lp);
             return false;
         case WM_MOUSEWHEEL:
             g_wheel += GET_WHEEL_DELTA_WPARAM(wp);

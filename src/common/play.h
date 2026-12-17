@@ -10,9 +10,9 @@ uint32_t ClientIndex();
 // a level runs with no menu or cutscene over it
 bool Playing();
 bool Paused();
-bool InCinematic();
+bool InCinematic();  // a movie plays
 bool AtTitle();  // the press start screen
-bool Scripted();  // a cutscene or struggle moves the view, also while a menu is over it
+bool InCutscene();  // a scene in the level shows through its own camera
 
 // a scripted struggle, rowing or mortar, which reads the controller itself
 bool InBattleAction();

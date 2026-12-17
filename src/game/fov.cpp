@@ -25,6 +25,9 @@ constexpr uint32_t kCgFov = 0x82A11360;  // a 4:3 screen's width in degrees; bat
 constexpr uint32_t kSceneFov = 0x134;    // scene view
 constexpr uint32_t kDetailScale = 0x825CE5F8;  // distances times this pick a model's detail
 
+constexpr uint32_t kViewMs = 0x82A95240;  // the frame's, 0 while paused
+constexpr float kBlendMs = 500.0f;
+
 // cgame, a struct per client
 constexpr uint32_t kCgame = 0x82A98D90;
 constexpr uint32_t kCgameBytes = 5840;
@@ -39,27 +42,38 @@ constexpr uint32_t kMaxModels = 4096;
 constexpr uint32_t kModelEntity = 0xB0;  // null for the view weapon's
 
 bool g_fov_set = false;    // cg_fov holds the player's
+float g_cutscene = 0.0f;   // 0 in play, 1 in a cutscene, between the two while one turns into the other
 float g_gun_scale = 1.0f;  // how much larger the view weapon is drawn than the world's fov would
 
 void StoreFloat(uint32_t at, float v) { W32(at, std::bit_cast<uint32_t>(v)); }
 
+void StepBlend() {
+    float step = float(R32(kViewMs)) / kBlendMs;
+    g_cutscene = std::clamp(g_cutscene + (InCutscene() ? step : -step), 0.0f, 1.0f);
+}
+
 // cutscenes keep the console's view, they show what is past its edges
-int WorldFov() { return Scripted() ? kStockFov : Get().field_of_view; }
-int GunFov() { return Scripted() ? kStockFov : Get().viewmodel_field_of_view; }
+float Blended(int setting) {
+    float eased = g_cutscene * g_cutscene * (3.0f - 2.0f * g_cutscene);
+    return std::lerp(float(setting), float(kStockFov), eased);
+}
+
+float WorldFov() { return Blended(Get().field_of_view); }
+float GunFov() { return Blended(Get().viewmodel_field_of_view); }
 
 float HalfTan(float fov) { return std::tan(fov * kHalfDegToRad); }
 
 float FromHalfTan(float tangent) { return std::atan(tangent) / kHalfDegToRad; }
 
 // the setting with a battle action's zoom on top
-float Zoomed(int setting, float cg_fov) {
+float Zoomed(float setting, float cg_fov) {
     // the look speed divides by cg_fov less 20
-    if (cg_fov == float(kStockFov)) return setting == 20 ? 20.01f : float(setting);
-    return FromHalfTan(HalfTan(float(setting)) * HalfTan(cg_fov) / HalfTan(float(kStockFov)));
+    if (cg_fov == float(kStockFov)) return std::max(setting, 20.01f);
+    return FromHalfTan(HalfTan(setting) * HalfTan(cg_fov) / HalfTan(float(kStockFov)));
 }
 
 // the view's fov with the aim's zoom, which is in degrees and must not zoom out of a narrow view
-float ViewFov(int setting, PPCContext& ctx, uint8_t* base) {
+float ViewFov(float setting, PPCContext& ctx, uint8_t* base) {
     __imp__sub_8243A198(ctx, base);
     if (setting < kStockFov) ctx.f[1] = std::min(ctx.f[1], double(GF(kCgFov)));
     return float(ctx.f[1]);
@@ -69,7 +83,7 @@ float ViewFov(int setting, PPCContext& ctx, uint8_t* base) {
 struct FovScope {
     float stock = GF(kCgFov);
 
-    explicit FovScope(int setting) {
+    explicit FovScope(float setting) {
         StoreFloat(kCgFov, Zoomed(setting, stock));
         g_fov_set = true;
     }
@@ -79,7 +93,7 @@ struct FovScope {
     }
 };
 
-float ViewFovWith(int setting, PPCContext& ctx, uint8_t* base) {
+float ViewFovWith(float setting, PPCContext& ctx, uint8_t* base) {
     FovScope scope(setting);
     return ViewFov(setting, ctx, base);
 }
@@ -110,15 +124,16 @@ void MoveWithGun(uint32_t origin) {
 
 // the view's fov in f1
 PPC_FUNC(sub_8243A198) {
-    int setting = WorldFov();
+    float setting = WorldFov();
     if (g_fov_set) ViewFov(setting, ctx, base);
     else ViewFovWith(setting, ctx, base);
 }
 
 // the frame's fov, look speed and model detail, all from cg_fov
 PPC_FUNC(sub_82443A98) {
+    StepBlend();
     float gun = ViewFovWith(GunFov(), ctx, base);
-    int setting = WorldFov();
+    float setting = WorldFov();
     FovScope scope(setting);
     g_gun_scale = HalfTan(ViewFov(setting, ctx, base)) / HalfTan(gun);
     __imp__sub_82443A98(ctx, base);
