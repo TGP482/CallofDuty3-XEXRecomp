@@ -1,15 +1,20 @@
 // the game's own settings, beside the runtime's in the settings file
 #pragma once
+#include <cstdint>
 
 namespace cod3 {
 
 inline constexpr int kStockFov = 65;
 inline constexpr int kMinFov = 1;
 inline constexpr int kMaxFov = 160;
+inline constexpr uint32_t kMaxDrawDistance = 8;
 
 struct Settings {
     bool fps_counter = false;
     bool pc_hud = true;  // Call of Duty 2's PC layout
+    bool hit_indicator = true;
+    uint32_t draw_distance = 1;  // times the game's own
+    bool objective_glow = true;
     int field_of_view = kStockFov;
     int viewmodel_field_of_view = kStockFov;
     // Call of Duty 2's mouse options and their defaults

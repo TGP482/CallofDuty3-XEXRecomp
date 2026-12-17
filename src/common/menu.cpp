@@ -43,6 +43,8 @@ constexpr uint32_t kAnisoValues[] = {0, 2, 4, 8, 16};
 const char* const kAnisoNames[] = {"OFF", "2x", "4x", "8x", "16x"};
 constexpr uint32_t kMsaaValues[] = {0, 2, 4, 8};
 const char* const kMsaaNames[] = {"OFF", "2x", "4x", "8x"};
+constexpr uint32_t kDrawDistances[] = {1, 2, 4, 6, kMaxDrawDistance};
+const char* const kDrawDistanceNames[] = {"1x (DEFAULT)", "2x", "4x", "6x", "8x"};
 constexpr uint32_t kAudioOutputs[] = {audio::kOutputAuto, audio::kOutputMono, audio::kOutputStereo,
                                       audio::kOutputSurround};
 const char* const kAudioOutputNames[] = {"AUTOMATIC", "MONO", "2.0 STEREO", "5.1 SURROUND"};
@@ -107,9 +109,12 @@ enum RowId {
     kMaxFps,
     kFpsCounter,
     kHudScale,
+    kHitIndicator,
     kRenderer,
     kMsaa,
     kAniso,
+    kDrawDistance,
+    kObjectiveGlow,
     kFieldOfView,
     kViewmodelFieldOfView,
     kPauseOnFocusLoss,
@@ -133,10 +138,13 @@ constexpr Row kSettingsRows[] = {
     {Kind::Value, kMaxFps, "MAX FRAME RATE"},
     {Kind::Value, kFpsCounter, "FPS COUNTER"},
     {Kind::Value, kHudScale, "HUD SCALE"},
+    {Kind::Value, kHitIndicator, "HIT INDICATOR"},
     {Kind::Heading, -1, "GRAPHICS"},
     {Kind::Value, kRenderer, "RENDERER"},
     {Kind::Value, kMsaa, "MSAA"},
     {Kind::Value, kAniso, "ANISOTROPIC FILTERING"},
+    {Kind::Value, kDrawDistance, "DRAW DISTANCE"},
+    {Kind::Value, kObjectiveGlow, "OBJECTIVE GLOW"},
     {Kind::Heading, -1, "FIELD OF VIEW"},
     {Kind::Value, kFieldOfView, "FIELD OF VIEW"},
     {Kind::Value, kViewmodelFieldOfView, "VIEWMODEL FIELD OF VIEW"},
@@ -333,6 +341,10 @@ void StepRow(int id, int step, app::Settings& s, char (&text)[64]) {
             Flip(Get().pc_hud, step);
             std::snprintf(text, sizeof(text), "%s", Get().pc_hud ? "PC" : "CONSOLE");
             break;
+        case kHitIndicator:
+            Flip(Get().hit_indicator, step);
+            std::snprintf(text, sizeof(text), "%s", OnOff(Get().hit_indicator));
+            break;
         case kRenderer:
             StepRenderer(s, step, text);
             break;
@@ -341,6 +353,15 @@ void StepRow(int id, int step, app::Settings& s, char (&text)[64]) {
             break;
         case kAniso:
             std::snprintf(text, sizeof(text), "%s", kAnisoNames[StepTable(kAnisoValues, s.aniso, step)]);
+            break;
+        case kDrawDistance: {
+            int i = StepTable(kDrawDistances, Get().draw_distance, step);
+            std::snprintf(text, sizeof(text), "%s", kDrawDistanceNames[i]);
+            break;
+        }
+        case kObjectiveGlow:
+            Flip(Get().objective_glow, step);
+            std::snprintf(text, sizeof(text), "%s", OnOff(Get().objective_glow));
             break;
         case kFieldOfView:
             StepFov(Get().field_of_view, step, text);
@@ -413,9 +434,12 @@ void RestoreDefaults() {
     s.fps_cap = def.fps_cap;
     Get().fps_counter = Settings{}.fps_counter;
     Get().pc_hud = Settings{}.pc_hud;
+    Get().hit_indicator = Settings{}.hit_indicator;
     s.renderer = def.renderer;
     s.msaa = def.msaa;
     s.aniso = def.aniso;
+    Get().draw_distance = Settings{}.draw_distance;
+    Get().objective_glow = Settings{}.objective_glow;
     Get().field_of_view = Settings{}.field_of_view;
     Get().viewmodel_field_of_view = Settings{}.viewmodel_field_of_view;
     s.pause_on_focus_loss = def.pause_on_focus_loss;

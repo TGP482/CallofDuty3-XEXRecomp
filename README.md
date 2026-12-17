@@ -23,11 +23,14 @@ This port was created using the [Xbox 360 XEX Recomp](https://github.com/TGP482/
 - **Max Frame Rate** - Caps the frame rate to your monitor's refresh rate or a custom value, or removes the cap entirely.
 - **FPS Counter** - Displays the frame rate on screen.
 - **HUD Scale** - PC for the Call of Duty 2 PC HUD layout, or Console for the original one.
+- **Hit Indicator** - Shows or hides the red marker pointing toward whoever hit you.
 
 ### Graphics
 - **Renderer** - Choose between DirectX 12, DirectX 11 and Vulkan, which can be switched while the game is running.
 - **Multisample Antialiasing (MSAA)** - Enables 2x, 4x or 8x MSAA to smooth jagged edges while preserving a sharp image.
 - **Anisotropic Filtering** - Forces the selected anisotropic filtering level on all textures.
+- **Draw Distance** - Increases how far characters, props and static objects keep their full detail, from the default up to 2x, 4x, 6x or 8x.
+- **Objective Glow** - Toggles the pulsing gold glow on objective items such as weapons to pick up, explosives and radios.
 
 ### Field of View
 - **Field of View** - Adjusts the base gameplay field of view.

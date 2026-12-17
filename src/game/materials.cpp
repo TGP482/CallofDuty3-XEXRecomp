@@ -3,6 +3,7 @@
 #include <cstring>
 #include <iterator>
 
+#include "common/objective_glow.h"
 #include "xdk/d3d9.h"
 #include "xdk/hle.h"
 
@@ -78,6 +79,7 @@ void SendRenderState(uint32_t state) {
 // (pass, material): the first draw's state, constants and textures
 PPC_FUNC(sub_821563A8) {
     uint32_t material = uint32_t(ctx.r[4]);
+    cod3::NoteMaterial(uint32_t(ctx.r[3]), material);
     __imp__sub_821563A8(ctx, base);
     SendRenderState(R32(material + kMaterialState));
 }
@@ -92,11 +94,13 @@ PPC_FUNC(sub_82155EC0) {
     uint32_t first = R32(table + kFirstConstant) / 4;
     uint32_t count = R32(table + kConstantCount);
     uint32_t entry = R32(table + kConstants);
+    uint32_t hidden = cod3::HiddenTint(table);
     for (uint32_t i = 0; i < count; i += kGroup) {
         uint8_t values[kGroup * kBytes];
         for (uint32_t k = 0; k < kGroup; k++, entry += kConstantEntry) {
             uint32_t from = R32(sources + R32(entry)) + R32(entry + 4);
-            std::memcpy(values + k * kBytes, HostPtr(from), kBytes);
+            if (first + i + k == hidden) std::memset(values + k * kBytes, 0, kBytes);
+            else std::memcpy(values + k * kBytes, HostPtr(from), kBytes);
         }
         uint32_t constant = first + i;
         d3d::StatePart part;
