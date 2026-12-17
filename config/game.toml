@@ -114,3 +114,14 @@ XAudioVoice_Stop                     = 0x822BF870
 XLaunchNewImage                      = 0x82343928
 
 [data]
+
+# the level scripts' threads, in src/game/script_threads.cpp: the runner's jump into a waiting script, then the longjmp
+# that ends every wait
+[[hook]]
+at = 0x824A6480
+call = "ResumeScript"
+on_true = 0x824A62A8
+
+[[hook]]
+at = 0x8234EEC0
+call = "WaitInScript"
