@@ -3,6 +3,6 @@
 
 namespace cod3 {
 
-bool RecompPageShown();  // in place of the game's controls page, guest thread
+bool ControlsRowOpens(int line);  // a click on its value is A, not left or right; guest thread
 
 }  // namespace cod3

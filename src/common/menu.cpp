@@ -125,6 +125,7 @@ enum RowId {
     kAniso,
     kDrawDistance,
     kObjectiveGlow,
+    kShadows,
     kCorpses,
     kFieldOfView,
     kViewmodelFieldOfView,
@@ -161,6 +162,7 @@ constexpr Row kSettingsRows[] = {
     {Kind::Value, kAniso, "ANISOTROPIC FILTERING"},
     {Kind::Value, kDrawDistance, "DRAW DISTANCE"},
     {Kind::Value, kObjectiveGlow, "OBJECTIVE GLOW"},
+    {Kind::Value, kShadows, "SHADOWS"},
     {Kind::Value, kCorpses, "NUMBER OF CORPSES"},
     {Kind::Heading, -1, "FIELD OF VIEW"},
     {Kind::Value, kFieldOfView, "FIELD OF VIEW"},
@@ -441,6 +443,10 @@ void StepRow(int id, int step, app::Settings& s, char (&text)[64]) {
             Flip(Get().objective_glow, step);
             std::snprintf(text, sizeof(text), "%s", OnOff(Get().objective_glow));
             break;
+        case kShadows:
+            Flip(Get().shadows, step);
+            std::snprintf(text, sizeof(text), "%s", YesNo(Get().shadows));
+            break;
         case kCorpses: {
             int i = StepTable(kCorpseCounts, Get().corpses, step);
             std::snprintf(text, sizeof(text), "%s", kCorpseCountNames[i]);
@@ -540,6 +546,7 @@ void RestoreDefaults() {
     s.aniso = def.aniso;
     Get().draw_distance = Settings{}.draw_distance;
     Get().objective_glow = Settings{}.objective_glow;
+    Get().shadows = Settings{}.shadows;
     Get().corpses = Settings{}.corpses;
     Get().field_of_view = Settings{}.field_of_view;
     Get().viewmodel_field_of_view = Settings{}.viewmodel_field_of_view;
@@ -950,15 +957,23 @@ void DrawPanel() {
 
 }  // namespace
 
-std::vector<options::Row> options::Rows() {
+std::vector<options::Row> options::Rows(Page page) {
     std::vector<options::Row> out;
-    for (const auto& r : kSettingsRows) out.push_back({r.kind == Kind::Heading, r.id, r.label});
+    for (const auto& r : PageRows(page == Page::Controls ? kControlsPage : kSettingsPage)) {
+        options::Row::Kind kind = options::Row::Value;
+        if (r.kind == Kind::Heading) kind = options::Row::Heading;
+        if (r.kind == Kind::Bind) kind = options::Row::Bind;
+        out.push_back({kind, r.id, r.label});
+    }
     return out;
 }
 
-std::string options::Value(const options::Row& row) {
+std::string options::Text(const options::Row& row) {
     std::lock_guard lock(app::UiLock());
-    return ShownText(row.id);
+    if (row.kind == options::Row::Heading) return {};
+    if (row.kind == options::Row::Value) return ShownText(row.id);
+    std::array<std::string, 2> keys = KeyBoxes(row.id);
+    return keys[1].empty() ? keys[0] : keys[0] + " / " + keys[1];
 }
 
 void options::Step(const options::Row& row, int step) {
@@ -981,8 +996,9 @@ void options::DropHeld() {
     g_display_held = false;
 }
 
-void options::Reset() {
+void options::Reset(Page page) {
     std::lock_guard lock(app::UiLock());
+    if (page == Page::Controls) return SetDefaultControls();
     g_display_held = false;
     RestoreDefaults();
 }

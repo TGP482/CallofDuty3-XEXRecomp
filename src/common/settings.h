@@ -18,6 +18,7 @@ struct Settings {
     bool hit_indicator = true;
     uint32_t draw_distance = 1;  // times the game's own
     bool objective_glow = true;
+    bool shadows = true;
     uint32_t corpses = 20;
     int field_of_view = kStockFov;
     int viewmodel_field_of_view = kStockFov;

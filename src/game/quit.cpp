@@ -10,7 +10,7 @@
 #include <cstring>
 
 #include "app/app.h"
-#include "common/play.h"
+#include "common/dialog.h"
 #include "cpu/dispatch.h"
 #include "kernel/memory.h"
 #include "xdk/hle.h"
@@ -36,23 +36,6 @@ constexpr uint32_t kLeaving = 0x48;  // a byte
 constexpr uint32_t kRowMenu = 0x04;
 constexpr uint32_t kSetRowText = 0x30;  // vtable slot, (name, or the text itself)
 
-// dialogs, a menu system per client
-constexpr uint32_t kDialogs = 0x82A8DFF4;
-constexpr uint32_t kMenus = 0x04;
-constexpr uint32_t kCurrent = 0x0C;
-constexpr uint32_t kDialogBox = 0x34;
-constexpr uint32_t kDialogPlayer = 0x3C;
-constexpr uint32_t kSelected = 0x22;
-constexpr uint32_t kOpenDialog = 0x824D31E0;    // (dialogs, message, 0, 0, title, 1)
-constexpr uint32_t kAddAnswer = 0x824C4428;     // (menu, text, callback), which returns whether the dialog closes
-constexpr uint32_t kSelectAnswer = 0x824BDDE8;  // (box, answer)
-constexpr uint32_t kShowDialog = 0x824CDB28;    // (menu)
-constexpr uint32_t kNoTitle = 0x82065B28;
-constexpr uint32_t kYes = 0x8206FE30;
-constexpr uint32_t kNo = 0x8206FE40;
-constexpr uint32_t kJustClose = 0x824BD750;
-constexpr uint32_t kNoAnswer = 1;
-
 uint32_t QuitRow(uint32_t menu) { return R32(R32(menu + kRows) + kMarketplaceRow * 4); }
 
 bool IsQuitRow(uint32_t row) {
@@ -72,19 +55,10 @@ void Quit(PPCContext& ctx, uint8_t*) {
     ctx.r[3] = 1;
 }
 
-// as the game asks before it leaves a level, with No selected
 void AskToQuit(PPCContext& ctx) {
     static const uint32_t message = GuestText("Are you sure you want to quit?");
     static const uint32_t quit = dispatch::HostThunk(Quit);
-    uint32_t dialogs = R32(kDialogs + cod3::ClientIndex() * 4);
-    CallGuest(ctx, kOpenDialog, {dialogs, message, 0, 0, kNoTitle, 1});
-    uint32_t current = R32(dialogs + kCurrent + R32(dialogs + kDialogPlayer) * 4);
-    uint32_t menu = R32(R32(dialogs + kMenus) + current * 4);
-    CallGuest(ctx, kAddAnswer, {menu, kYes, quit});
-    CallGuest(ctx, kAddAnswer, {menu, kNo, kJustClose});
-    kernel::W16(menu + kSelected, uint16_t(kNoAnswer));
-    CallGuest(ctx, kSelectAnswer, {R32(dialogs + kDialogBox), kNoAnswer});
-    CallGuest(ctx, kShowDialog, {menu});
+    cod3::AskYesNo(ctx, message, quit);
 }
 
 }  // namespace

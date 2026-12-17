@@ -45,7 +45,6 @@ constexpr uint32_t kRowCount = 0x26;
 constexpr uint32_t kLocked = 0x30;  // a byte
 constexpr uint32_t kControlValues = 0x50;   // the controls page's values, a menu beside its own
 constexpr uint32_t kGameplayValues = 0x60;  // the gameplay page's
-constexpr int kLayoutRows = 2;  // of the controls, stick and button layout, which open a page instead
 
 // its vtable slots
 constexpr uint32_t kPlaySound = 0x1C;
@@ -137,8 +136,7 @@ std::optional<Target> FindValue(uint32_t menu, ScreenPoint at) {
         uint32_t button = at.x < (box.left + box.right) / 2 ? kButtonLeft : kButtonRight;
         for (int i = 0; i < count; i++) {
             if (RowAt(box.menu, i) != row) continue;
-            bool opens = controls && i < kLayoutRows && !RecompPageShown();
-            return Target{i, opens ? kButtonA : button};
+            return Target{i, controls && ControlsRowOpens(i) ? kButtonA : button};
         }
     }
     return std::nullopt;

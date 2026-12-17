@@ -132,6 +132,7 @@ std::mutex g_bind_lock;
 uint8_t g_binds[kActionCount][kSlots];
 std::atomic<bool> g_spent[256];
 std::atomic<bool> g_kbm{false};
+std::atomic<bool> g_taken{false};
 
 bool IsWheel(uint8_t vk) { return vk == kWheelUp || vk == kWheelDown; }
 
@@ -192,7 +193,8 @@ uint8_t PressedKey() {
 }
 
 bool Listening() {
-    return input::KeyboardPort() == 0 && !MenuOpen() && GetForegroundWindow() == static_cast<HWND>(app::Window());
+    if (g_taken || MenuOpen()) return false;
+    return input::KeyboardPort() == 0 && GetForegroundWindow() == static_cast<HWND>(app::Window());
 }
 
 bool Down(uint8_t vk) {
@@ -212,6 +214,8 @@ void Spend(uint8_t vk) {
 void SpendAll() {
     for (const Name& n : kNames) Spend(n.vk);
 }
+
+void TakeKeys(bool on) { g_taken = on; }
 
 bool KbmActive() { return g_kbm; }
 

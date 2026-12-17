@@ -13,21 +13,24 @@ void ToggleMenu();
 void DrawUi(double fps);
 bool MenuMessage(void* hwnd, uint32_t msg, uintptr_t wp, intptr_t lp, intptr_t* result);
 
-// the RECOMP SETTINGS page as the game's own options menu shows it (game/options_menu.cpp), any thread
+// the RECOMP SETTINGS and CONTROLS pages as the game's own options menu shows it (game/options_menu.cpp), any thread
 namespace options {
 
+enum class Page : uint8_t { Settings, Controls };
+
 struct Row {
-    bool heading;
-    int id;
+    enum Kind : uint8_t { Heading, Value, Bind } kind;
+    int id;  // a bind row's action
     const char* label;
 };
-std::vector<Row> Rows();
-std::string Value(const Row& row);
-void Step(const Row& row, int step);  // applied and saved, but held for the monitor, display mode and resolution
+std::vector<Row> Rows(Page page);
+std::string Text(const Row& row);  // a value or a bind's keys
+// a value row only, applied and saved, but held for the monitor, display mode and resolution
+void Step(const Row& row, int step);
 bool Held();
 void Apply();  // the held ones
 void DropHeld();
-void Reset();
+void Reset(Page page);
 
 }  // namespace options
 

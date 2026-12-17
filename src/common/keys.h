@@ -37,6 +37,7 @@ bool Down(uint8_t vk);  // held while Listening; the wheel never is
 bool Held(int action);  // either of its keys
 void Spend(uint8_t vk);  // a key held now counts as up until it is let go
 void SpendAll();
+void TakeKeys(bool on);  // a menu waits for a key to bind, so nothing else hears them
 
 // the keyboard or mouse was used after the controller; any thread
 bool KbmActive();

@@ -1,16 +1,31 @@
 // Recomp Settings in the game's options menu, on the fifth row its panel has spare. It opens on a list of categories,
-// then a category's rows. The page is the game's controls page with its rows and input replaced.
+// Mouse and Keyboard a list of its own among them, then a category's rows. The page is the game's controls page with
+// its rows and input replaced.
 #include "common/options_menu.h"
+
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
 
 #include <algorithm>
 #include <bit>
+#include <cctype>
 #include <cstring>
 #include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
 
+#include "app/app.h"
+#include "common/dialog.h"
+#include "common/keys.h"
 #include "common/menu.h"
+#include "common/mouse.h"
+#include "cpu/dispatch.h"
 #include "kernel/memory.h"
 #include "xdk/hle.h"
 
@@ -30,6 +45,7 @@ PPC_EXTERN_FUNC(__imp__sub_824C3D90);
 PPC_EXTERN_FUNC(__imp__sub_824CCC10);
 PPC_EXTERN_FUNC(__imp__sub_824CCC68);
 PPC_EXTERN_FUNC(__imp__sub_824CCD40);
+PPC_EXTERN_FUNC(__imp__sub_824CD1A0);
 PPC_EXTERN_FUNC(__imp__sub_824DA8A8);
 PPC_EXTERN_FUNC(__imp__sub_824DB638);
 PPC_EXTERN_FUNC(__imp__sub_824E2948);
@@ -71,6 +87,7 @@ constexpr uint32_t kValueTexts = 0x54;
 constexpr uint32_t kArrows = 0x74;  // a left and a right picture a row
 constexpr uint32_t kArrowTimer = 0xD0;
 constexpr int kShown = 8;
+constexpr int kLayoutRows = 2;  // stick and button layout, the game's rows that open a page
 constexpr int kFirstGauge = 2;  // two rows have a bar in place of a value
 constexpr int kFirstArrows = 4;  // the rows above have none in the panel
 constexpr const char* kGauges[] = {"slot_03_gauge_back", "slot_03_gauge_fill", "slot_03_gauge_edge",
@@ -111,13 +128,20 @@ constexpr uint8_t kLeft = 0x10;  // buttons
 constexpr uint8_t kRight = 0x20;
 
 constexpr char kName[] = "RECOMP SETTINGS";
-constexpr char kReset[] = "RESET TO DEFAULT";
+
+// rows of a list that are no category
+constexpr O::Row kControls{O::Row::Heading, -2, "MOUSE AND KEYBOARD"};
+constexpr O::Row kReset{O::Row::Heading, -3, "RESET TO DEFAULT"};
 
 bool g_open = false;
-int g_category = -1;  // in the list of them, below 0 while that list is shown
-std::vector<O::Row> g_rows;  // on the page now
-int g_first = 0;  // the one its first line shows
-const char* g_note = "";  // the line under the selected row's name
+O::Page g_page = O::Page::Settings;
+int g_category = -1;  // in the page's list, below 0 while that list is shown
+std::vector<O::Row> g_rows;  // shown now
+int g_first = 0;  // the one the first line shows
+
+// a bind waits until the key that started it is up, then for its key, then until that one is up
+enum class Capture { Idle, Starting, Waiting, Ending };
+Capture g_capture = Capture::Idle;
 
 uint64_t CallSlot(PPCContext& ctx, uint32_t object, uint32_t slot, uint32_t a = 0, uint32_t b = 0, uint32_t c = 0) {
     return CallGuest(ctx, R32(R32(object) + slot), {object, a, b, c});
@@ -171,17 +195,18 @@ void DescribeRecompRow(PPCContext& ctx, uint32_t menu) {
 
 std::vector<O::Row> Categories() {
     std::vector<O::Row> out;
-    for (const O::Row& r : O::Rows())
-        if (r.heading) out.push_back(r);
-    out.push_back({true, -1, kReset});
+    for (const O::Row& r : O::Rows(g_page))
+        if (r.kind == O::Row::Heading) out.push_back(r);
+    if (g_page == O::Page::Settings) out.push_back(kControls);
+    out.push_back(kReset);
     return out;
 }
 
 std::vector<O::Row> CategoryRows(int category) {
     std::vector<O::Row> out;
     int at = -1;
-    for (const O::Row& r : O::Rows()) {
-        if (r.heading) at++;
+    for (const O::Row& r : O::Rows(g_page)) {
+        if (r.kind == O::Row::Heading) at++;
         else if (at == category) out.push_back(r);
     }
     return out;
@@ -189,7 +214,12 @@ std::vector<O::Row> CategoryRows(int category) {
 
 const O::Row& Current(uint32_t menu) { return g_rows[size_t(g_first + Selected(menu))]; }
 
-bool OnReset(uint32_t menu) { return g_category < 0 && g_first + Selected(menu) == int(g_rows.size()) - 1; }
+// the controls' wording is Call of Duty 2's, the game's rows are capitals
+std::string Capitals(std::string text) {
+    if (g_page == O::Page::Controls)
+        for (char& c : text) c = char(std::toupper(uint8_t(c)));
+    return text;
+}
 
 uint32_t Arrow(uint32_t menu, int row, int side) { return R32(menu + kArrows + uint32_t(row * 2 + side) * 4); }
 
@@ -232,8 +262,23 @@ void AddValueTexts(PPCContext& ctx, uint32_t menu) {
 }
 
 std::string Title() {
-    if (g_category < 0) return std::string("OPTIONS / ") + kName;
-    return std::string(kName) + " / " + Categories()[size_t(g_category)].label;
+    std::string page = g_page == O::Page::Controls ? kControls.label : kName;
+    if (g_category >= 0) return page + " / " + Capitals(Categories()[size_t(g_category)].label);
+    return (g_page == O::Page::Controls ? std::string(kName) : "OPTIONS") + " / " + page;
+}
+
+bool WantsKey() { return g_capture == Capture::Starting || g_capture == Capture::Waiting; }
+
+// the line under the selected row's name
+const char* Note(const O::Row& row) {
+    if (WantsKey()) return "Press a key or mouse button. Escape cancels, Backspace clears.";
+    if (O::Held()) return "Press Enter or A to apply.";
+    if (row.kind == O::Row::Bind) return "Press Enter or A to change.";
+    return "";
+}
+
+std::string RowText(const O::Row& row, bool selected) {
+    return selected && WantsKey() ? "PRESS A KEY" : Capitals(O::Text(row));
 }
 
 void Show(PPCContext& ctx, uint32_t menu) {
@@ -241,24 +286,21 @@ void Show(PPCContext& ctx, uint32_t menu) {
         size_t at = size_t(g_first + i);
         const O::Row* r = at < g_rows.size() ? &g_rows[at] : nullptr;
         uint32_t row = RowAt(menu, i);
-        CallSlot(ctx, row, kSetRowText, GuestText(r ? r->label : ""));
+        CallSlot(ctx, row, kSetRowText, GuestText(r ? Capitals(r->label) : ""));
         CallSlot(ctx, row, kSetDisabled, !r);
-        SetText(ctx, R32(menu + kValueTexts + uint32_t(i) * 4), r && !r->heading ? O::Value(*r) : "");
+        SetText(ctx, R32(menu + kValueTexts + uint32_t(i) * 4), r ? RowText(*r, i == Selected(menu)) : "");
     }
     const O::Row& current = Current(menu);
-    ShowArrows(ctx, menu, kFirstArrows, !current.heading);
-    if (!current.heading) MoveArrows(ctx, menu, Selected(menu));
-    const char* note = g_note;
-    if (O::Held()) note = "Press Enter or A to apply.";
-    else if (!*note && OnReset(menu)) note = "Restore every recomp setting to its default.";
+    bool steps = current.kind == O::Row::Value;
+    ShowArrows(ctx, menu, kFirstArrows, steps);
+    if (steps) MoveArrows(ctx, menu, Selected(menu));
     SetText(ctx, R32(menu + kTitle), Title());
-    SetText(ctx, R32(menu + kSelectedText), current.label);
-    SetText(ctx, R32(menu + kInstructions), note);
-    CallSlot(ctx, R32(menu + kHelpBar), kSetText, current.heading ? kSelectHelp : kChangeHelp);
+    SetText(ctx, R32(menu + kSelectedText), Capitals(current.label));
+    SetText(ctx, R32(menu + kInstructions), Note(current));
+    CallSlot(ctx, R32(menu + kHelpBar), kSetText, steps ? kChangeHelp : kSelectHelp);
 }
 
 void Select(PPCContext& ctx, uint32_t menu, int line) {
-    g_note = "";
     CallSlot(ctx, menu, kSelect, uint32_t(line), 1);
     CallSlot(ctx, R32(menu + kValues), kSelect, uint32_t(line), 1);
 }
@@ -270,12 +312,17 @@ void ShowRows(PPCContext& ctx, uint32_t menu, std::vector<O::Row> rows, int sele
     Show(ctx, menu);
 }
 
+void OpenList(PPCContext& ctx, uint32_t menu, O::Page page, int selected) {
+    g_page = page;
+    g_category = -1;
+    ShowRows(ctx, menu, Categories(), selected);
+}
+
 void Open(PPCContext& ctx, uint32_t menu) {
     ShowGauges(ctx, menu, false);
     for (int row = kFirstArrows; row < kShown; row++) ShowArrows(ctx, menu, row, false);
     AddValueTexts(ctx, menu);
-    g_category = -1;
-    ShowRows(ctx, menu, Categories(), 0);
+    OpenList(ctx, menu, O::Page::Settings, 0);
 }
 
 // the controls page as the game loaded it, its values come back as it opens
@@ -293,6 +340,7 @@ void Close(PPCContext& ctx, uint32_t menu) {
 
 // to the row beside it, round from the last to the first
 void Move(PPCContext& ctx, uint32_t menu, int step) {
+    if (g_capture != Capture::Idle) return;
     int count = int(g_rows.size());
     int at = (g_first + Selected(menu) + step + count) % count;
     g_first = std::clamp(g_first, std::max(at - (kShown - 1), 0), at);
@@ -304,7 +352,7 @@ void Move(PPCContext& ctx, uint32_t menu, int step) {
 void Step(PPCContext& ctx, uint32_t menu, int step) {
     constexpr double kLit = 1;
     constexpr double kDim = 0.5;
-    if (Current(menu).heading) return;
+    if (Current(menu).kind != O::Row::Value) return;
     O::Step(Current(menu), step);
     for (int side = 0; side < 2; side++) {
         ctx.f[1] = (side == 1) == (step > 0) ? kLit : kDim;
@@ -314,13 +362,74 @@ void Step(PPCContext& ctx, uint32_t menu, int step) {
     Show(ctx, menu);
 }
 
-void Activate(PPCContext& ctx, uint32_t menu) {
+// as Call of Duty 2 binds: the first key, then the alternate, a third starts over
+void Bind(int action, uint8_t vk) {
+    uint8_t first = cod3::keys::Key(action, 0);
+    uint8_t second = cod3::keys::Key(action, 1);
+    bool clear = vk == VK_BACK;
+    if (!clear && first && !second && vk != first) return cod3::keys::Bind(action, vk, 1);
+    if (clear || first) cod3::keys::Bind(action, 0, 1);
+    cod3::keys::Bind(action, clear ? 0 : vk, 0);
+}
+
+void StartCapture(PPCContext& ctx, uint32_t menu) {
+    cod3::keys::TakeKeys(true);
+    g_capture = Capture::Starting;
+    Show(ctx, menu);
+}
+
+void EndCapture(PPCContext& ctx, uint32_t menu) {
     PlayChangeSound(ctx);
-    if (OnReset(menu)) {
-        O::Reset();
-        g_note = "Recomp settings restored to their defaults.";
-        return Show(ctx, menu);
+    g_capture = Capture::Ending;
+    Show(ctx, menu);
+}
+
+void PollCapture(PPCContext& ctx, uint32_t menu) {
+    if (g_capture == Capture::Idle || cod3::MenuOpen()) return;
+    if (GetForegroundWindow() != static_cast<HWND>(app::Window())) return;
+    int notches = cod3::TakeWheel();
+    uint8_t vk = cod3::keys::PressedKey();
+    if (g_capture == Capture::Waiting) {
+        if (notches) vk = notches > 0 ? cod3::keys::kWheelUp : cod3::keys::kWheelDown;
+        if (!vk) return;
+        if (vk != VK_ESCAPE) {
+            Bind(Current(menu).id, vk);
+            app::Save();
+        }
+        return EndCapture(ctx, menu);
     }
+    if (vk) return;
+    if (g_capture == Capture::Starting) {
+        g_capture = Capture::Waiting;
+        return;
+    }
+    cod3::TakeClick();  // the one that bound a mouse button
+    cod3::keys::TakeKeys(false);
+    g_capture = Capture::Idle;
+    Show(ctx, menu);
+}
+
+uint32_t g_asking = 0;  // the menu
+
+void ResetPage(PPCContext& ctx, uint8_t*) {
+    O::Reset(g_page);
+    Show(ctx, g_asking);
+    ctx.r[3] = 1;
+}
+
+void AskToReset(PPCContext& ctx, uint32_t menu) {
+    static const uint32_t reset = dispatch::HostThunk(ResetPage);
+    g_asking = menu;
+    cod3::AskYesNo(ctx, GuestText("Each setting will be restored to its default value. Are you sure?"), reset);
+}
+
+void Activate(PPCContext& ctx, uint32_t menu) {
+    if (g_capture != Capture::Idle) return;
+    PlayChangeSound(ctx);
+    const O::Row& row = Current(menu);
+    if (row.id == kReset.id) return AskToReset(ctx, menu);
+    if (row.id == kControls.id) return OpenList(ctx, menu, O::Page::Controls, 0);
+    if (row.kind == O::Row::Bind) return StartCapture(ctx, menu);
     if (g_category < 0) {
         g_category = g_first + Selected(menu);
         return ShowRows(ctx, menu, CategoryRows(g_category), 0);
@@ -331,19 +440,26 @@ void Activate(PPCContext& ctx, uint32_t menu) {
 }
 
 void Back(PPCContext& ctx, uint32_t menu) {
-    if (g_category >= 0) {
-        PlayChangeSound(ctx);
-        O::DropHeld();
-        int category = std::exchange(g_category, -1);
-        return ShowRows(ctx, menu, Categories(), category);
+    if (WantsKey()) return EndCapture(ctx, menu);
+    if (g_capture == Capture::Ending) return;
+    if (g_category < 0 && g_page == O::Page::Settings) {
+        Close(ctx, menu);
+        return ChangeMenu(ctx, menu, kOptionsMenu);
     }
-    Close(ctx, menu);
-    ChangeMenu(ctx, menu, kOptionsMenu);
+    PlayChangeSound(ctx);
+    O::DropHeld();
+    if (g_category >= 0) return OpenList(ctx, menu, g_page, g_category);
+    g_page = O::Page::Settings;
+    OpenList(ctx, menu, g_page, int(Categories().size()) - 2);  // Mouse and Keyboard, above the reset
 }
 
 }  // namespace
 
-bool cod3::RecompPageShown() { return g_open; }
+bool cod3::ControlsRowOpens(int line) {
+    if (!g_open) return line < kLayoutRows;
+    size_t at = size_t(g_first + line);
+    return at < g_rows.size() && g_rows[at].kind == O::Row::Bind;
+}
 
 // (options menu, menu system): its constructor, given room for one more row
 PPC_FUNC(sub_824DA8A8) {
@@ -435,4 +551,11 @@ PPC_FUNC(sub_824CCC10) {
 PPC_FUNC(sub_824CCC68) {
     if (!g_open) return __imp__sub_824CCC68(ctx, base);
     Back(ctx, uint32_t(ctx.r[3]));
+}
+
+// (controls page, f1 seconds): its frame
+PPC_FUNC(sub_824CD1A0) {
+    uint32_t menu = uint32_t(ctx.r[3]);
+    __imp__sub_824CD1A0(ctx, base);
+    if (g_open) PollCapture(ctx, menu);
 }
