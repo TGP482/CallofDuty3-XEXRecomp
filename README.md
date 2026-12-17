@@ -42,6 +42,7 @@ This port was created using the [Xbox 360 XEX Recomp](https://github.com/TGP482/
 - **Controller** - Supports Xbox, PlayStation and Switch controllers, with hot plugging and rumble.
 
 ### General
+- **Show Blood** - Toggles the blood when someone is hit, leaving only dust when off.
 - **Skip Intros** - Skips the legal screen, the logos and the intro movie.
 - **Pause On Focus Loss** - Pauses the game and its sound while the window is in the background or minimized.
 - **Audio Output** - Choose between Automatic, which follows the speakers set up in Windows, Mono, 2.0 Stereo and 5.1 Surround.
