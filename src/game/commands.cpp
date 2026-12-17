@@ -8,6 +8,7 @@
 #include "xdk/hle.h"
 
 PPC_EXTERN_FUNC(__imp__sub_82510748);
+PPC_EXTERN_FUNC(__imp__sub_8254A460);
 
 namespace {
 
@@ -63,6 +64,9 @@ constexpr Command kCommands[keys::kActionCount] = {
 constexpr uint32_t kFirstKeyNumber = 300;  // past the game's own, a command tells its two keys apart by them
 constexpr uint32_t kFreeLook = 0x829C91F0;  // dvar pointer
 constexpr uint32_t kDvarValue = 0x20;
+constexpr uint32_t kUseHoldTime = 0x829B7ABC;  // g_useholdtime in ms, 250 from the controller's configs
+constexpr uint32_t kBinocularFlags = 0x82A578F4;
+constexpr uint32_t kBinocularsUp = 2;
 
 void Run(PPCContext& ctx, const Command& command, uint32_t key, bool down) {
     uint32_t handler = down ? command.down : command.up;
@@ -71,6 +75,11 @@ void Run(PPCContext& ctx, const Command& command, uint32_t key, bool down) {
 
 void Send(PPCContext& ctx, int action, int slot, bool down) {
     uint32_t key = kFirstKeyNumber + uint32_t(action * keys::kSlots + slot);
+    // a press raises or lowers the binoculars, as in Call of Duty 2; the controller holds them up
+    if (action == keys::kBinoculars && kernel::R32(kBinocularFlags) & kBinocularsUp) {
+        if (!down) return;
+        down = false;
+    }
     Run(ctx, kCommands[action], key, down);
     if (action == keys::kMeleeBreath) Run(ctx, kHoldBreathCommand, key, down);
     if (down) keys::NoteKbm(true);
@@ -121,4 +130,12 @@ void RunBinds(PPCContext& ctx) {
 PPC_FUNC(sub_82510748) {
     RunBinds(ctx);
     __imp__sub_82510748(ctx, base);
+}
+
+// (player): use held on something, acts once it was held long enough; a key acts at once
+PPC_FUNC(sub_8254A460) {
+    uint32_t hold = kernel::R32(kUseHoldTime);
+    if (keys::KbmActive()) kernel::W32(kUseHoldTime, 0);
+    __imp__sub_8254A460(ctx, base);
+    kernel::W32(kUseHoldTime, hold);
 }

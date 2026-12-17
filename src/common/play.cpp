@@ -39,6 +39,12 @@ constexpr uint32_t kActionState = 0x04;
 constexpr uint32_t kStateKeyDown = 0x14;  // vtable slot
 constexpr uint32_t kKeyDownNone = 0x820A5070;  // takes no keys, as the vehicles' state
 
+constexpr uint32_t kStateButton = 0x20;  // its button prompt, null for none
+constexpr uint32_t kButtonKind = 0x04;
+constexpr uint32_t kSingleButton = 1;
+constexpr uint32_t kButtonIndex = 0x5C;
+constexpr uint32_t kButtonNames = 0x825D1268;
+
 constexpr uint32_t kKeyTable = 0x82A59570;
 constexpr uint32_t kKeyTableBytes = 2052;
 constexpr uint32_t kKeyBytes = 8;
@@ -51,6 +57,12 @@ std::atomic<uint64_t> g_driving_ms{0};
 uint64_t NowMs() {
     auto since = std::chrono::steady_clock::now().time_since_epoch();
     return uint64_t(std::chrono::duration_cast<std::chrono::milliseconds>(since).count());
+}
+
+// what reads the controller over the game, 0 for nothing
+uint32_t ActionState() {
+    uint32_t actions = R32(kActions + ClientIndex() * 4);
+    return actions ? R32(actions + kActionState) : 0;
 }
 
 bool MenuOnScreen() {
@@ -83,9 +95,16 @@ bool AtTitle() {
 }
 
 bool InBattleAction() {
-    uint32_t actions = R32(kActions + ClientIndex() * 4);
-    uint32_t state = actions ? R32(actions + kActionState) : 0;
+    uint32_t state = ActionState();
     return state && R32(R32(state) + kStateKeyDown) != kKeyDownNone;
+}
+
+const char* BattleButton() {
+    uint32_t state = ActionState();
+    uint32_t button = state ? R32(state + kStateButton) : 0;
+    if (!button || R32(button + kButtonKind) != kSingleButton) return "";
+    uint32_t name = R32(kButtonNames + R32(button + kButtonIndex) * 4);
+    return name ? reinterpret_cast<const char*>(kernel::HostPtr(name)) : "";
 }
 
 bool AttackOnLeft() {

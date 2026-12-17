@@ -12,7 +12,9 @@
 #include <atomic>
 #include <cmath>
 #include <cstdlib>
+#include <mutex>
 
+#include "app/app.h"
 #include "common/keys.h"
 #include "common/mouse.h"
 #include "common/play.h"
@@ -35,9 +37,9 @@ struct MenuKey {
 };
 constexpr MenuKey kMenuKeys[] = {
     {VK_UP, input::kDpadUp},     {VK_DOWN, input::kDpadDown}, {VK_LEFT, input::kDpadLeft},
-    {VK_RIGHT, input::kDpadRight}, {VK_RETURN, input::kA},    {VK_SPACE, input::kA},
+    {VK_RIGHT, input::kDpadRight}, {VK_RETURN, input::kA},    {VK_SPACE, input::kStart},
     {VK_LBUTTON, input::kA},     {VK_ESCAPE, input::kB},      {VK_BACK, input::kB},
-    {VK_RBUTTON, input::kB},
+    {VK_RBUTTON, input::kB},     {VK_DELETE, input::kX},      {VK_TAB, input::kY},
 };
 
 struct ActionButton {
@@ -177,6 +179,8 @@ void UpdateKeyMode(bool playing) {
 }
 
 void MergeKeys(input::Pad& pad) {
+    static std::once_flag first;  // the first prompts come before any input
+    std::call_once(first, [] { keys::NoteKbm(!input::PadConnected(app::Get().players[0].pad)); });
     if (PadUsed(pad)) keys::NoteKbm(false);
     pad.connected = true;
     if (!keys::Listening()) return;
