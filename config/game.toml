@@ -87,6 +87,7 @@ XAudioSourceVoice_Discontinuity      = 0x822BF8C8
 XAudioSourceVoice_FlushPackets       = 0x822BF7D0
 XAudioSourceVoice_GetPacketPosition  = 0x822BF930
 XAudioSourceVoice_GetStreamPosition  = 0x822BFA38
+XAudioSourceVoice_SetFormat          = 0x822BF718  # (voice, format, output, 0), a movie's sound (821CD318)
 XAudioSourceVoice_SetPacketLoopCount = 0x822BF9E0
 XAudioSourceVoice_SetPacketPosition  = 0x822BF988
 XAudioSourceVoice_SetPitch           = 0x822BFB08
