@@ -17,6 +17,7 @@ Settings& Get() {
 void LoadSettings(const void* table) {
     auto& t = *static_cast<const toml::table*>(table);
     Settings& s = Get();
+    s.monitor = t["monitor"].value_or(s.monitor);
     s.fps_counter = t["fps_counter"].value_or(s.fps_counter);
     s.pc_hud = t["pc_hud"].value_or(s.pc_hud);
     s.hit_indicator = t["hit_indicator"].value_or(s.hit_indicator);
@@ -39,6 +40,7 @@ void LoadSettings(const void* table) {
 void SaveSettings(void* table) {
     auto& t = *static_cast<toml::table*>(table);
     const Settings& s = Get();
+    t.insert_or_assign("monitor", s.monitor);
     t.insert_or_assign("fps_counter", s.fps_counter);
     t.insert_or_assign("pc_hud", s.pc_hud);
     t.insert_or_assign("hit_indicator", s.hit_indicator);

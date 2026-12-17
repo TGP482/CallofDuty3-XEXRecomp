@@ -1,6 +1,7 @@
 // the game's own settings, beside the runtime's in the settings file
 #pragma once
 #include <cstdint>
+#include <string>
 
 namespace cod3 {
 
@@ -10,6 +11,7 @@ inline constexpr int kMaxFov = 160;
 inline constexpr uint32_t kMaxDrawDistance = 8;
 
 struct Settings {
+    std::string monitor;  // its device name, \\.\DISPLAY2; empty the primary
     bool fps_counter = false;
     bool pc_hud = true;  // Call of Duty 2's PC layout
     bool hit_indicator = true;

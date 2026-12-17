@@ -16,6 +16,7 @@ This port was created using the [Xbox 360 XEX Recomp](https://github.com/TGP482/
 ## Features
 
 ### Display
+- **Monitor** - Picks the monitor the game shows on, for Fullscreen and Borderless (and where Windowed opens). Lists every connected monitor by its Windows number and desktop resolution.
 - **Display Mode** - Switch between Fullscreen, Borderless and Windowed.
 - **Resolution** - Lists every mode your monitor reports and defaults to your desktop resolution.
 - **Render Resolution** - Renders the game at 20% to 200% of the output resolution, allowing supersampling or downscaling independent of the window size.
@@ -41,6 +42,7 @@ This port was created using the [Xbox 360 XEX Recomp](https://github.com/TGP482/
 - **Controller** - Supports Xbox, PlayStation and Switch controllers, with hot plugging and rumble.
 
 ### General
+- **Skip Intros** - Skips the legal screen, the logos and the intro movie.
 - **Pause On Focus Loss** - Pauses the game and its sound while the window is in the background or minimized.
 - **Audio Output** - Choose between Automatic, which follows the speakers set up in Windows, Mono, 2.0 Stereo and 5.1 Surround.
 
