@@ -33,6 +33,7 @@ This port was created using the [Xbox 360 XEX Recomp](https://github.com/TGP482/
 - **Draw Distance** - Increases how far characters, props and static objects keep their full detail, from the default up to 2x, 4x, 6x or 8x.
 - **Objective Glow** - Toggles the pulsing gold glow on objective items such as weapons to pick up, explosives and radios.
 - **Shadows** - Toggles the shadows cast by characters and objects.
+- **Number of Dynamic Lights** - Sets how many lights from muzzle flashes, explosions and fires show at once: Off, Low (2), Normal (4) or High (8).
 - **Number of Corpses** - Sets how many bodies stay before the farthest one disappears: Tiny (3), Small (5), Medium (10), Large (20) or Insane (64).
 
 ### Field of View

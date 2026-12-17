@@ -50,6 +50,8 @@ constexpr uint32_t kMsaaValues[] = {0, 2, 4, 8};
 const char* const kMsaaNames[] = {"OFF", "2x", "4x", "8x"};
 constexpr uint32_t kDrawDistances[] = {1, 2, 4, 6, kMaxDrawDistance};
 const char* const kDrawDistanceNames[] = {"1x (DEFAULT)", "2x", "4x", "6x", "8x"};
+constexpr uint32_t kDynamicLightCounts[] = {0, 2, 4, kMaxDynamicLights};
+const char* const kDynamicLightCountNames[] = {"OFF", "LOW", "NORMAL", "HIGH (DEFAULT)"};
 constexpr uint32_t kCorpseCounts[] = {3, 5, 10, 20, kMaxCorpses};
 const char* const kCorpseCountNames[] = {"TINY", "SMALL", "MEDIUM", "LARGE (DEFAULT)", "INSANE"};
 constexpr uint32_t kAudioOutputs[] = {audio::kOutputAuto, audio::kOutputMono, audio::kOutputStereo,
@@ -126,6 +128,7 @@ enum RowId {
     kDrawDistance,
     kObjectiveGlow,
     kShadows,
+    kDynamicLights,
     kCorpses,
     kFieldOfView,
     kViewmodelFieldOfView,
@@ -163,6 +166,7 @@ constexpr Row kSettingsRows[] = {
     {Kind::Value, kDrawDistance, "DRAW DISTANCE"},
     {Kind::Value, kObjectiveGlow, "OBJECTIVE GLOW"},
     {Kind::Value, kShadows, "SHADOWS"},
+    {Kind::Value, kDynamicLights, "NUMBER OF DYNAMIC LIGHTS"},
     {Kind::Value, kCorpses, "NUMBER OF CORPSES"},
     {Kind::Heading, -1, "FIELD OF VIEW"},
     {Kind::Value, kFieldOfView, "FIELD OF VIEW"},
@@ -447,6 +451,11 @@ void StepRow(int id, int step, app::Settings& s, char (&text)[64]) {
             Flip(Get().shadows, step);
             std::snprintf(text, sizeof(text), "%s", YesNo(Get().shadows));
             break;
+        case kDynamicLights: {
+            int i = StepTable(kDynamicLightCounts, Get().dynamic_lights, step);
+            std::snprintf(text, sizeof(text), "%s", kDynamicLightCountNames[i]);
+            break;
+        }
         case kCorpses: {
             int i = StepTable(kCorpseCounts, Get().corpses, step);
             std::snprintf(text, sizeof(text), "%s", kCorpseCountNames[i]);
@@ -547,6 +556,7 @@ void RestoreDefaults() {
     Get().draw_distance = Settings{}.draw_distance;
     Get().objective_glow = Settings{}.objective_glow;
     Get().shadows = Settings{}.shadows;
+    Get().dynamic_lights = Settings{}.dynamic_lights;
     Get().corpses = Settings{}.corpses;
     Get().field_of_view = Settings{}.field_of_view;
     Get().viewmodel_field_of_view = Settings{}.viewmodel_field_of_view;

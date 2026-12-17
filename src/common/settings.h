@@ -9,6 +9,7 @@ inline constexpr int kStockFov = 65;
 inline constexpr int kMinFov = 1;
 inline constexpr int kMaxFov = 160;
 inline constexpr uint32_t kMaxDrawDistance = 8;
+inline constexpr uint32_t kMaxDynamicLights = 8;
 inline constexpr uint32_t kMaxCorpses = 64;
 
 struct Settings {
@@ -19,6 +20,7 @@ struct Settings {
     uint32_t draw_distance = 1;  // times the game's own
     bool objective_glow = true;
     bool shadows = true;
+    uint32_t dynamic_lights = kMaxDynamicLights;
     uint32_t corpses = 20;
     int field_of_view = kStockFov;
     int viewmodel_field_of_view = kStockFov;
