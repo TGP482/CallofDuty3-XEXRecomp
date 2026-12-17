@@ -16,6 +16,7 @@ namespace {
 constexpr uint32_t kClientIndex = 0x82A2A1C8;
 constexpr uint32_t kClients = 0x82A57900;
 constexpr uint32_t kClientBytes = 7280;
+constexpr uint32_t kPlayers = 0x82A2AB40;
 
 constexpr uint32_t kState = 0x829C3F08;
 constexpr uint32_t kStateLevel = 2;
@@ -90,6 +91,8 @@ uint32_t ClientIndex() { return R32(kClientIndex); }
 
 uint32_t Client() { return kClients + ClientIndex() * kClientBytes; }
 
+uint32_t Player() { return R32(R32(kPlayers) + (ClientIndex() + 1) * 4); }
+
 bool Playing() { return R32(kState) == kStateLevel && !MenuOnScreen() && !InCinematic(); }
 
 bool Paused() { return R8(kPaused + ClientIndex()); }
@@ -104,6 +107,13 @@ bool AtTitle() {
     if (!menus || !R32(menus + kMenuList)) return false;
     uint32_t menu = R32(R32(menus + kMenuList) + R32(menus + kMenuIndex) * 4);
     return menu && R32(menu) == kTitleMenu;
+}
+
+bool PastTitle() {
+    if (R32(kState) == kStateLevel) return true;
+    uint32_t menus = R32(kFrontEnd);
+    // no menu is shown while a level loads
+    return menus && R32(menus + kMenuList) && int32_t(R32(menus + kMenuIndex)) >= 0 && !AtTitle();
 }
 
 bool InBattleAction() {

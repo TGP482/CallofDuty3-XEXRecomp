@@ -33,7 +33,6 @@ constexpr uint32_t kMaxYawRate = 5704;
 constexpr uint32_t kPitch = 5732;
 constexpr uint32_t kYaw = 5736;
 
-constexpr uint32_t kPlayers = 0x82A2AB40;
 constexpr uint32_t kPlayerBody = 528;
 constexpr uint32_t kCanLook = 0x820A1170;  // (player)
 constexpr uint32_t kFrameMs = 0x829C41E4;
@@ -59,7 +58,7 @@ void AddMove(uint32_t at, float v) { W8(at, uint8_t(int8_t(std::clamp(float(int8
 
 bool CanLook(PPCContext& ctx) {
     if (!Playing() || Paused() || (R32(Client() + kMoveFlags) & kFrozen)) return false;
-    uint32_t player = R32(R32(kPlayers) + (ClientIndex() + 1) * 4);
+    uint32_t player = Player();
     return !player || !R32(player + kPlayerBody) || uint8_t(kernel::CallGuest(ctx, kCanLook, {player}));
 }
 

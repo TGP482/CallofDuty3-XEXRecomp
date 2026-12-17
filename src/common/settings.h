@@ -17,11 +17,15 @@ struct Settings {
     bool objective_glow = true;
     int field_of_view = kStockFov;
     int viewmodel_field_of_view = kStockFov;
+    bool skip_intros = false;
     // Call of Duty 2's mouse options and their defaults
     bool invert_mouse = false;
     bool free_look = true;
     bool smooth_mouse = false;
     float mouse_sensitivity = 5.0f;
+    // kept, as each level starts the game anew
+    bool invincibility = false;
+    bool infinite_ammo = false;
 };
 inline constexpr float kMinSensitivity = 1.0f;
 inline constexpr float kMaxSensitivity = 30.0f;

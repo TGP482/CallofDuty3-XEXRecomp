@@ -6,12 +6,14 @@ namespace cod3 {
 
 uint32_t Client();  // player 1's client struct
 uint32_t ClientIndex();
+uint32_t Player();  // player 1's entity, only in a level
 
 // a level runs with no menu or cutscene over it
 bool Playing();
 bool Paused();
 bool InCinematic();  // a movie plays
 bool AtTitle();  // the press start screen
+bool PastTitle();  // in the main menu or a level
 bool InCutscene();  // a scene in the level shows through its own camera
 
 // a scripted struggle, rowing or mortar, which reads the controller itself

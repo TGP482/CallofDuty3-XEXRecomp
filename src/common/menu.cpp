@@ -24,6 +24,7 @@
 
 #include "app/app.h"
 #include "audio/xaudio2.h"
+#include "common/cheats.h"
 #include "common/keys.h"
 #include "common/mouse.h"
 #include "common/panel_colors.h"
@@ -93,11 +94,11 @@ void Flip(bool& on, int step) {
     if (step) on = StepIndex(on, step, 2) != 0;
 }
 
-enum class Kind : uint8_t { Heading, Value, Bind };
+enum class Kind : uint8_t { Heading, Value, Bind, Level };
 
 struct Row {
     Kind kind;
-    int id;  // a bind row's action
+    int id;  // a bind row's action, a level row's index
     const char* label;
 };
 
@@ -117,6 +118,7 @@ enum RowId {
     kObjectiveGlow,
     kFieldOfView,
     kViewmodelFieldOfView,
+    kSkipIntros,
     kPauseOnFocusLoss,
     kAudioOutput,
     kPlayer1,
@@ -127,6 +129,8 @@ enum RowId {
     kFreeLook,
     kSmoothMouse,
     kSensitivity,
+    kInvincibility,
+    kInfiniteAmmo,
 };
 
 constexpr Row kSettingsRows[] = {
@@ -149,6 +153,7 @@ constexpr Row kSettingsRows[] = {
     {Kind::Value, kFieldOfView, "FIELD OF VIEW"},
     {Kind::Value, kViewmodelFieldOfView, "VIEWMODEL FIELD OF VIEW"},
     {Kind::Heading, -1, "GENERAL"},
+    {Kind::Value, kSkipIntros, "SKIP INTROS"},
     {Kind::Value, kPauseOnFocusLoss, "PAUSE ON FOCUS LOSS"},
     {Kind::Value, kAudioOutput, "AUDIO OUTPUT"},
     {Kind::Heading, -1, "INPUT DEVICES"},
@@ -181,9 +186,22 @@ const std::vector<Row>& ControlRows() {
     return rows;
 }
 
-const char* const kPages[] = {"RECOMP SETTINGS", "CONTROLS"};
+const std::vector<Row>& DebugRows() {
+    static const std::vector<Row> rows = [] {
+        std::vector<Row> out = {{Kind::Heading, -1, "PLAYER"},
+                                {Kind::Value, kInvincibility, "INVINCIBILITY"},
+                                {Kind::Value, kInfiniteAmmo, "INFINITE AMMO"},
+                                {Kind::Heading, -1, "LEVELS"}};
+        for (int i = 0; i < int(std::size(kLevels)); i++) out.push_back({Kind::Level, i, kLevels[i]});
+        return out;
+    }();
+    return rows;
+}
+
+const char* const kPages[] = {"RECOMP SETTINGS", "CONTROLS", "DEBUG"};
 constexpr int kSettingsPage = 0;
 constexpr int kControlsPage = 1;
+constexpr int kDebugPage = 2;
 
 bool DisplayRow(int id) { return id == kDisplayMode || id == kResolution; }
 
@@ -369,6 +387,10 @@ void StepRow(int id, int step, app::Settings& s, char (&text)[64]) {
         case kViewmodelFieldOfView:
             StepFov(Get().viewmodel_field_of_view, step, text);
             break;
+        case kSkipIntros:
+            Flip(Get().skip_intros, step);
+            std::snprintf(text, sizeof(text), "%s", OnOff(Get().skip_intros));
+            break;
         case kPauseOnFocusLoss:
             Flip(s.pause_on_focus_loss, step);
             std::snprintf(text, sizeof(text), "%s", OnOff(s.pause_on_focus_loss));
@@ -407,6 +429,14 @@ void StepRow(int id, int step, app::Settings& s, char (&text)[64]) {
         case kSensitivity:
             StepSensitivity(step, text);
             break;
+        case kInvincibility:
+            Flip(Get().invincibility, step);
+            std::snprintf(text, sizeof(text), "%s", OnOff(Get().invincibility));
+            break;
+        case kInfiniteAmmo:
+            Flip(Get().infinite_ammo, step);
+            std::snprintf(text, sizeof(text), "%s", OnOff(Get().infinite_ammo));
+            break;
     }
 }
 
@@ -442,6 +472,7 @@ void RestoreDefaults() {
     Get().objective_glow = Settings{}.objective_glow;
     Get().field_of_view = Settings{}.field_of_view;
     Get().viewmodel_field_of_view = Settings{}.viewmodel_field_of_view;
+    Get().skip_intros = Settings{}.skip_intros;
     s.pause_on_focus_loss = def.pause_on_focus_loss;
     s.audio_output = def.audio_output;
     audio::SetOutputMode(s.audio_output);
@@ -523,9 +554,32 @@ int OptionRow(const char* label, const char* value) {
     return step;
 }
 
+// a row that is picked, with Enter or a click
+bool LevelRow(const char* label) {
+    ImVec2 size(ImGui::GetContentRegionAvail().x, ImGui::GetFrameHeight());
+    ImVec2 at = ImGui::GetCursorPos();
+    ImGui::PushID(label);
+    bool picked = ImGui::Selectable("##row", false, 0, size);
+    bool lit = ImGui::IsItemFocused();
+    if (lit) {
+        ImGui::GetWindowDrawList()->AddRectFilled(ImGui::GetItemRectMin(), ImGui::GetItemRectMax(),
+                                                  ImGui::GetColorU32(ImGuiCol_Header));
+    }
+    ImGui::PopID();
+    ImGui::SetCursorPos(ImVec2(at.x + ImGui::GetStyle().ItemInnerSpacing.x, at.y));
+    ImGui::AlignTextToFramePadding();
+    ImGui::PushStyleColor(ImGuiCol_Text, lit ? kLitText : kText);
+    ImGui::TextUnformatted(label);
+    ImGui::PopStyleColor();
+    ImGui::SetCursorPos(at);
+    ImGui::Dummy(size);
+    return picked;
+}
+
 std::span<const Row> PageRows(int page) {
     if (page == kSettingsPage) return kSettingsRows;
     if (page == kControlsPage) return ControlRows();
+    if (page == kDebugPage) return DebugRows();
     return {};
 }
 
@@ -663,6 +717,15 @@ void DrawRows(int page) {
             DrawBind(r);
             continue;
         }
+        if (r.kind == Kind::Level) {
+            ImGui::BeginDisabled(!CanLoadLevel());
+            if (LevelRow(r.label)) {
+                LoadLevel(r.id);
+                ToggleMenu();
+            }
+            ImGui::EndDisabled();
+            continue;
+        }
         bool held = g_display_held && DisplayRow(r.id);
         int step = OptionRow(r.label, RowText(r.id, 0, held ? g_display : app::Get()).c_str());
         if (step && DisplayRow(r.id)) HoldDisplay(r.id, step);
@@ -742,6 +805,10 @@ const char* Hint() {
     if (g_reset == Reset::Done) return "Your controls are now set to their original default values.";
     if (g_capture >= 0) return "Press a key or mouse button to bind, Escape cancels";
     if (g_page == kControlsPage && g_hovered_box >= 0) return "Right click or Delete clears the key";
+    if (g_page == kDebugPage) {
+        return CanLoadLevel() ? "Enter loads a level, Left and Right change, Escape closes"
+                              : "Levels load from the main menu on, not at the title screen";
+    }
     return "Up and Down select, Left and Right change, Escape closes";
 }
 
@@ -753,6 +820,11 @@ void DrawFooter() {
     ImGui::PopStyleColor();
     if (g_page == kControlsPage) return DrawControlsButtons();
     float bw = em * 8;
+    if (g_page == kDebugPage) {
+        static const char* const kBack[] = {"Back"};
+        if (Buttons(kBack, bw) == 0) ToggleMenu();
+        return;
+    }
     float buttons_pad = ImGui::GetContentRegionAvail().x - bw * 3 - ImGui::GetStyle().ItemSpacing.x * 2;
     ImGui::SetCursorPosX(ImGui::GetCursorPosX() + std::max(buttons_pad, 0.0f));
     if (ImGui::Button("Back", ImVec2(bw, 0))) ToggleMenu();

@@ -25,11 +25,14 @@ void LoadSettings(const void* table) {
     s.field_of_view = std::clamp(t["field_of_view"].value_or(s.field_of_view), kMinFov, kMaxFov);
     int viewmodel_fov = t["viewmodel_field_of_view"].value_or(s.viewmodel_field_of_view);
     s.viewmodel_field_of_view = std::clamp(viewmodel_fov, kMinFov, kMaxFov);
+    s.skip_intros = t["skip_intros"].value_or(s.skip_intros);
     s.invert_mouse = t["invert_mouse"].value_or(s.invert_mouse);
     s.free_look = t["free_look"].value_or(s.free_look);
     s.smooth_mouse = t["smooth_mouse"].value_or(s.smooth_mouse);
     float sensitivity = t["mouse_sensitivity"].value_or(s.mouse_sensitivity);
     s.mouse_sensitivity = std::clamp(sensitivity, kMinSensitivity, kMaxSensitivity);
+    s.invincibility = t["invincibility"].value_or(s.invincibility);
+    s.infinite_ammo = t["infinite_ammo"].value_or(s.infinite_ammo);
     keys::Load(table);
 }
 
@@ -43,10 +46,13 @@ void SaveSettings(void* table) {
     t.insert_or_assign("objective_glow", s.objective_glow);
     t.insert_or_assign("field_of_view", s.field_of_view);
     t.insert_or_assign("viewmodel_field_of_view", s.viewmodel_field_of_view);
+    t.insert_or_assign("skip_intros", s.skip_intros);
     t.insert_or_assign("invert_mouse", s.invert_mouse);
     t.insert_or_assign("free_look", s.free_look);
     t.insert_or_assign("smooth_mouse", s.smooth_mouse);
     t.insert_or_assign("mouse_sensitivity", std::round(s.mouse_sensitivity * 100.0) / 100.0);
+    t.insert_or_assign("invincibility", s.invincibility);
+    t.insert_or_assign("infinite_ammo", s.infinite_ammo);
     keys::Save(table);
 }
 
