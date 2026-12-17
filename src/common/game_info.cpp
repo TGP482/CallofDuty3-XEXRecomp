@@ -1,4 +1,5 @@
 #include "app/app.h"
+#include "common/menu.h"
 
 const app::GameInfo app::kGame = {
     .title = L"Call of Duty 3 - XEX Recomp",
@@ -15,9 +16,15 @@ const app::GameInfo app::kGame = {
     .init = nullptr,
     .loaded = nullptr,
     .window = nullptr,
-    .message = nullptr,
-    .ui = nullptr,
-    .pad = nullptr,
+    .message = cod3::MenuMessage,
+    .ui = cod3::DrawUi,
+    .pad = cod3::MenuPad,
     .rumble = nullptr,
-    .compiler_colours = {},
+    // the main menu: black, cream text, its unselected rows, gold lines and button labels
+    .compiler_colours = {.background = 0xFF0C0A08,
+                         .text = 0xFFAA9D87,
+                         .dim = 0xFF807463,
+                         .bar_empty = 0xFF483A15,
+                         .bar_full = 0xFFAE8E5D,
+                         .lit_text = 0xFF0C0A08},
 };

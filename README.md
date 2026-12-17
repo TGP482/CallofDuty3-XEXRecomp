@@ -11,19 +11,33 @@ This port was created using the [Xbox 360 XEX Recomp](https://github.com/TGP482/
 
 - Put your game files in the `assets` folder. This can be an ISO, or the extracted data files.
 - Run `CallofDuty3.exe`. The first start compiles the game's code for your PC, this only happens once.
-- Recomp settings can be adjusted in `settings.toml` beside the exe.
+- Recomp settings can be adjusted through the Settings overlay, which is opened with F10 by default.
 
 ## Features
 
 ### Display
-
+- **Display Mode** - Switch between Fullscreen, Borderless and Windowed.
+- **Resolution** - Lists every mode your monitor reports and defaults to your desktop resolution.
+- **Render Resolution** - Renders the game at 20% to 200% of the output resolution, allowing supersampling or downscaling independent of the window size.
+- **V-Sync** - Reduces screen tearing.
+- **Max Frame Rate** - Caps the frame rate to your monitor's refresh rate or a custom value, or removes the cap entirely.
 
 ### Graphics
+- **Renderer** - Choose between DirectX 12, DirectX 11 and Vulkan, which can be switched while the game is running.
+- **Multisample Antialiasing (MSAA)** - Enables 2x, 4x or 8x MSAA to smooth jagged edges while preserving a sharp image.
+- **Anisotropic Filtering** - Forces the selected anisotropic filtering level on all textures.
 
 ### Controller
 Supports Xbox, PlayStation and Switch controllers, with hot plugging and rumble.
 
 ### General
+- **Pause On Focus Loss** - Pauses the game and its sound while the window is in the background or minimized.
+- **Audio Output** - Choose between Automatic, which follows the speakers set up in Windows, Mono, 2.0 Stereo and 5.1 Surround.
+
+### Textures
+- **Texture Replacement** - Replaces the game's textures with the `.dds` or `.png` images in the `textures\replacement` folder beside the exe.
+- **Texture Dumping** - Saves every texture the game uses into the `textures\dumps` folder beside the exe as you play.
+- **Dump Format** - Choose between PNG or DDS, which keeps the original compression and mipmaps.
 
 ### Miscellaneous
 - **Boot Splash** - Place a `splash.png` (or `.bmp`) beside the exe to display a splash screen at launch.
@@ -33,7 +47,7 @@ Supports Xbox, PlayStation and Switch controllers, with hot plugging and rumble.
 ### Minimum
 - **OS**
   - Windows 10 64-bit
-- **GPU** with support for Direct3D 12
+- **GPU** with support for Direct3D 11, Direct3D 12 or Vulkan 1.3
 
 ## Building
 
