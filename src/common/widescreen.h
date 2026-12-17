@@ -4,6 +4,7 @@
 #include <algorithm>
 
 #include "kernel/kernel.h"
+#include "xdk/hle.h"
 
 namespace cod3 {
 
@@ -14,5 +15,8 @@ inline double Narrow() { return kernel::R32(kWidescreen) ? 0.75 : 1; }
 
 // text's x scale; some of the game's text is narrowed already
 inline double NarrowText(double x_scale, double y_scale) { return std::min(x_scale, y_scale * Narrow()); }
+
+// runs a function that lays out the lines of the text in r3, measured as narrow as they are drawn
+void LayOutLines(PPCFunc* lay_out, PPCContext& ctx, uint8_t* base);
 
 }  // namespace cod3

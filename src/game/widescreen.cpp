@@ -17,8 +17,6 @@ PPC_EXTERN_FUNC(__imp__sub_824447C8);
 PPC_EXTERN_FUNC(__imp__sub_824BEEF8);
 PPC_EXTERN_FUNC(__imp__sub_824CFBE8);
 PPC_EXTERN_FUNC(__imp__sub_824DD290);
-PPC_EXTERN_FUNC(__imp__sub_824DD790);
-PPC_EXTERN_FUNC(__imp__sub_824E8180);
 
 namespace {
 
@@ -46,12 +44,6 @@ bool g_lines_narrowed = false;
 // some of the menus' text has been narrowed by the game, by its x scale alone
 bool Narrowed(uint32_t text) { return GF(text + kTextScaleX) < GF(text + kTextScaleY); }
 
-void LayOutLines(PPCFunc* lay_out, PPCContext& ctx, uint8_t* base) {
-    g_lines_narrowed = Narrowed(uint32_t(ctx.r[3]));
-    lay_out(ctx, base);
-    g_lines_narrowed = false;
-}
-
 void DrawAround(Around around, PPCFunc* draw, PPCContext& ctx, uint8_t* base) {
     Around before = g_around;
     if (before == Around::Nothing) g_narrow = float(Narrow());
@@ -73,6 +65,12 @@ void NarrowPicture(uint32_t quad) {
 }
 
 }  // namespace
+
+void cod3::LayOutLines(PPCFunc* lay_out, PPCContext& ctx, uint8_t* base) {
+    g_lines_narrowed = Narrowed(uint32_t(ctx.r[3]));
+    lay_out(ctx, base);
+    g_lines_narrowed = false;
+}
 
 // nglListAddQuad (quad)
 PPC_FUNC(sub_8212AC58) {
@@ -140,7 +138,5 @@ PPC_FUNC(sub_824BEEF8) {
     g_text_narrowed = false;
 }
 
-// (text): the texts that lay out lines
+// (text, characters, width, _): breaks them into lines
 PPC_FUNC(sub_824DD290) { LayOutLines(__imp__sub_824DD290, ctx, base); }
-PPC_FUNC(sub_824DD790) { LayOutLines(__imp__sub_824DD790, ctx, base); }
-PPC_FUNC(sub_824E8180) { LayOutLines(__imp__sub_824E8180, ctx, base); }
