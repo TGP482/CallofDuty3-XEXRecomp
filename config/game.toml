@@ -9,6 +9,24 @@ out = "generated/game"
 partitions = 32
 code_sections = [".text", ".embsec_"]  # every executable section, .embsec_ is seven of them
 library = "CallofDuty3.dll"  # <exe>.dll, which the executable delay loads
+# each level's code, one loaded at a time (824BB360)
+modules = [
+    "sp/blkbrn/blkbrn.dll",
+    "sp/chambois/chambois.dll",
+    "sp/credits/credits.dll",
+    "sp/crssrds/crssrds.dll",
+    "sp/falaise/falaise.dll",
+    "sp/forest/forest.dll",
+    "sp/fuelplnt/fuelplnt.dll",
+    "sp/hostage/hostage.dll",
+    "sp/island/island.dll",
+    "sp/laison/laison.dll",
+    "sp/mace2/mace2.dll",
+    "sp/mayenne/mayenne.dll",
+    "sp/nightd/nightd.dll",
+    "sp/saint_lo/saint_lo.dll",
+    "sp/stbert/stbert.dll",
+]
 
 # extra entry points: XDK library functions the host does not replace, by library
 [functions]
