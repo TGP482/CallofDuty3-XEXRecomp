@@ -108,6 +108,8 @@ enum RowId {
     kRenderer,
     kMsaa,
     kAniso,
+    kFieldOfView,
+    kViewmodelFieldOfView,
     kPauseOnFocusLoss,
     kAudioOutput,
     kPlayer1,
@@ -131,6 +133,9 @@ constexpr Row kSettingsRows[] = {
     {Kind::Value, kRenderer, "RENDERER"},
     {Kind::Value, kMsaa, "MSAA"},
     {Kind::Value, kAniso, "ANISOTROPIC FILTERING"},
+    {Kind::Heading, -1, "FIELD OF VIEW"},
+    {Kind::Value, kFieldOfView, "FIELD OF VIEW"},
+    {Kind::Value, kViewmodelFieldOfView, "VIEWMODEL FIELD OF VIEW"},
     {Kind::Heading, -1, "GENERAL"},
     {Kind::Value, kPauseOnFocusLoss, "PAUSE ON FOCUS LOSS"},
     {Kind::Value, kAudioOutput, "AUDIO OUTPUT"},
@@ -266,6 +271,11 @@ void StepPlayer1(app::Settings& s, int step, char (&text)[64]) {
     std::snprintf(text, sizeof(text), unplugged ? "%s (UNPLUGGED)" : "%s", PortText(now).c_str());
 }
 
+void StepFov(int& fov, int step, char (&text)[64]) {
+    if (step) fov = StepRange(fov, kMinFov, kMaxFov, 1, step);
+    std::snprintf(text, sizeof(text), fov == kStockFov ? "%d (DEFAULT)" : "%d", fov);
+}
+
 // 1.0 to 30.0 in steps of 0.1
 void StepSensitivity(int step, char (&text)[64]) {
     float& value = Get().mouse_sensitivity;
@@ -319,6 +329,12 @@ void StepRow(int id, int step, app::Settings& s, char (&text)[64]) {
             break;
         case kAniso:
             std::snprintf(text, sizeof(text), "%s", kAnisoNames[StepTable(kAnisoValues, s.aniso, step)]);
+            break;
+        case kFieldOfView:
+            StepFov(Get().field_of_view, step, text);
+            break;
+        case kViewmodelFieldOfView:
+            StepFov(Get().viewmodel_field_of_view, step, text);
             break;
         case kPauseOnFocusLoss:
             Flip(s.pause_on_focus_loss, step);
@@ -386,6 +402,8 @@ void RestoreDefaults() {
     s.renderer = def.renderer;
     s.msaa = def.msaa;
     s.aniso = def.aniso;
+    Get().field_of_view = Settings{}.field_of_view;
+    Get().viewmodel_field_of_view = Settings{}.viewmodel_field_of_view;
     s.pause_on_focus_loss = def.pause_on_focus_loss;
     s.audio_output = def.audio_output;
     audio::SetOutputMode(s.audio_output);
@@ -397,7 +415,11 @@ void RestoreDefaults() {
 }
 
 void SetDefaultControls() {
-    Get() = {};
+    const Settings def;
+    Get().invert_mouse = def.invert_mouse;
+    Get().free_look = def.free_look;
+    Get().smooth_mouse = def.smooth_mouse;
+    Get().mouse_sensitivity = def.mouse_sensitivity;
     keys::ResetBinds();
     Changed(false);
 }

@@ -17,6 +17,9 @@ Settings& Get() {
 void LoadSettings(const void* table) {
     auto& t = *static_cast<const toml::table*>(table);
     Settings& s = Get();
+    s.field_of_view = std::clamp(t["field_of_view"].value_or(s.field_of_view), kMinFov, kMaxFov);
+    int viewmodel_fov = t["viewmodel_field_of_view"].value_or(s.viewmodel_field_of_view);
+    s.viewmodel_field_of_view = std::clamp(viewmodel_fov, kMinFov, kMaxFov);
     s.invert_mouse = t["invert_mouse"].value_or(s.invert_mouse);
     s.free_look = t["free_look"].value_or(s.free_look);
     s.smooth_mouse = t["smooth_mouse"].value_or(s.smooth_mouse);
@@ -28,6 +31,8 @@ void LoadSettings(const void* table) {
 void SaveSettings(void* table) {
     auto& t = *static_cast<toml::table*>(table);
     const Settings& s = Get();
+    t.insert_or_assign("field_of_view", s.field_of_view);
+    t.insert_or_assign("viewmodel_field_of_view", s.viewmodel_field_of_view);
     t.insert_or_assign("invert_mouse", s.invert_mouse);
     t.insert_or_assign("free_look", s.free_look);
     t.insert_or_assign("smooth_mouse", s.smooth_mouse);

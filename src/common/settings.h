@@ -3,8 +3,14 @@
 
 namespace cod3 {
 
-// Call of Duty 2's mouse options and their defaults
+inline constexpr int kStockFov = 65;
+inline constexpr int kMinFov = 1;
+inline constexpr int kMaxFov = 160;
+
 struct Settings {
+    int field_of_view = kStockFov;
+    int viewmodel_field_of_view = kStockFov;
+    // Call of Duty 2's mouse options and their defaults
     bool invert_mouse = false;
     bool free_look = true;
     bool smooth_mouse = false;

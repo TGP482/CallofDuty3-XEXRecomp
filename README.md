@@ -27,6 +27,10 @@ This port was created using the [Xbox 360 XEX Recomp](https://github.com/TGP482/
 - **Multisample Antialiasing (MSAA)** - Enables 2x, 4x or 8x MSAA to smooth jagged edges while preserving a sharp image.
 - **Anisotropic Filtering** - Forces the selected anisotropic filtering level on all textures.
 
+### Field of View
+- **Field of View** - Adjusts the base gameplay field of view.
+- **Viewmodel Field of View** - Adjusts the first-person viewmodel field of view without affecting the gameplay one.
+
 ### Input
 - **Mouse and Keyboard** - Full keyboard and mouse support with raw input.
 - **Controller** - Supports Xbox, PlayStation and Switch controllers, with hot plugging and rumble.
