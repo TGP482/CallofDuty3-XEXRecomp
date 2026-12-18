@@ -118,6 +118,7 @@ enum RowId {
     kResolution,
     kRenderResolution,
     kVsync,
+    kHdrOutput,
     kMaxFps,
     kFpsCounter,
     kHudScale,
@@ -156,6 +157,7 @@ constexpr Row kSettingsRows[] = {
     {Kind::Value, kResolution, "RESOLUTION"},
     {Kind::Value, kRenderResolution, "RENDER RESOLUTION"},
     {Kind::Value, kVsync, "VERTICAL SYNC"},
+    {Kind::Value, kHdrOutput, "HDR OUTPUT"},
     {Kind::Value, kMaxFps, "MAX FRAME RATE"},
     {Kind::Value, kFpsCounter, "FPS COUNTER"},
     {Kind::Value, kHudScale, "HUD SCALE"},
@@ -412,6 +414,14 @@ void StepRow(int id, int step, app::Settings& s, char (&text)[64]) {
             Flip(s.vsync, step);
             std::snprintf(text, sizeof(text), "%s", OnOff(s.vsync));
             break;
+        case kHdrOutput:
+            if (!gpu::HdrOn()) {
+                std::snprintf(text, sizeof(text), "NOT SUPPORTED");
+                break;
+            }
+            Flip(s.hdr_output, step);
+            std::snprintf(text, sizeof(text), "%s", OnOff(s.hdr_output));
+            break;
         case kMaxFps: {
             uint32_t cap = kFpsCaps[StepTable(kFpsCaps, s.fps_cap, step)];
             if (cap == app::kFpsCapRefresh) std::snprintf(text, sizeof(text), "REFRESH RATE");
@@ -552,6 +562,7 @@ void RestoreDefaults() {
     s.height = def.height;
     s.render_percent = def.render_percent;
     s.vsync = def.vsync;
+    s.hdr_output = def.hdr_output;
     s.fps_cap = def.fps_cap;
     Get().fps_counter = Settings{}.fps_counter;
     Get().pc_hud = Settings{}.pc_hud;
