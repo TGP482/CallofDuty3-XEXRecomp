@@ -53,6 +53,7 @@ This port was created using the [Xbox 360 XEX Recomp](https://github.com/TGP482/
 
 ### General
 - **Show Blood** - Shows blood when someone gets hit.
+- **Enable Console** - Restores the console and its commands, opened with the tilde key by default.
 - **Skip Intros** - Skips the legal screen, the logos and the intro movie.
 - **Sprint** - Restores the sprint cut from single player, bound to Alt by default.
 - **Pause On Focus Loss** - Pauses the game and its sound while the window is in the background or minimized.

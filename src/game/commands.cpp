@@ -1,4 +1,5 @@
 // The binds run the game's own console commands, which it kept from the PC with all of Call of Duty 2's actions.
+#include "common/console.h"
 #include "common/key_pad.h"
 #include "common/keys.h"
 #include "common/menu.h"
@@ -60,6 +61,7 @@ constexpr Command kCommands[keys::kActionCount] = {
     kHoldBreathCommand,
     {0, 0},                    // +scores, its menu reads the controller's Back (key_pad.cpp)
     {0x8250CAD0, 0x8250B9C0},  // +activate
+    {0, 0},                    // the console, opened by the host (common/console.cpp)
 };
 
 constexpr uint32_t kFirstKeyNumber = 300;  // past the game's own, a command tells its two keys apart by them
@@ -122,7 +124,7 @@ void RunBinds(PPCContext& ctx) {
             Send(ctx, action, slot, down);
         }
     }
-    if (listen && !MenuOpen()) RunWheel(ctx);
+    if (listen && !MenuOpen() && !console::Open()) RunWheel(ctx);
 }
 
 }  // namespace

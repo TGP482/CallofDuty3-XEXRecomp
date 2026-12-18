@@ -33,6 +33,7 @@ struct Settings {
     int field_of_view = kStockFov;
     int viewmodel_field_of_view = kStockFov;
     bool show_blood = true;
+    bool enable_console = false;
     bool skip_intros = false;
     bool sprint = false;
     // Call of Duty 2's mouse options and their defaults

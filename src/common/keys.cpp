@@ -15,6 +15,7 @@
 #include <toml++/toml.hpp>
 
 #include "app/app.h"
+#include "common/console.h"
 #include "common/menu.h"
 #include "core/input.h"
 
@@ -67,6 +68,7 @@ constexpr ActionInfo kActions[kActionCount] = {
     {"hold_breath", "Steady Sniper Rifle", 0, 0},
     {"scores", "Show Objectives/Scores", VK_TAB, 0},
     {"use", "Use", 'F', 0},
+    {"console", "Console", VK_OEM_3, 0},
 };
 
 struct Name {
@@ -137,8 +139,6 @@ std::atomic<bool> g_taken{false};
 
 bool IsWheel(uint8_t vk) { return vk == kWheelUp || vk == kWheelDown; }
 
-bool Pressed(uint8_t vk) { return vk && !IsWheel(vk) && (GetAsyncKeyState(int(LiveKey(vk))) & 0x8000); }
-
 std::string KeyName(uint8_t vk) {
     for (const Name& n : kNames)
         if (vk && n.vk == vk) return n.name;
@@ -152,6 +152,8 @@ uint8_t ParseName(std::string_view name) {
 }
 
 }  // namespace
+
+bool Pressed(uint8_t vk) { return vk && !IsWheel(vk) && (GetAsyncKeyState(int(LiveKey(vk))) & 0x8000); }
 
 const char* Label(int action) { return kActions[action].label; }
 
@@ -194,7 +196,7 @@ uint8_t PressedKey() {
 }
 
 bool Listening() {
-    if (g_taken || MenuOpen()) return false;
+    if (g_taken || MenuOpen() || console::Open()) return false;
     return input::KeyboardPort() == 0 && GetForegroundWindow() == static_cast<HWND>(app::Window());
 }
 
@@ -217,6 +219,8 @@ void SpendAll() {
 }
 
 void TakeKeys(bool on) { g_taken = on; }
+
+bool Taken() { return g_taken; }
 
 bool KbmActive() { return g_kbm; }
 
