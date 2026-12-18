@@ -17,6 +17,7 @@ using kernel::R8;
 
 PPC_EXTERN_FUNC(__imp__sub_8212A8C8);
 PPC_EXTERN_FUNC(__imp__sub_82134F70);
+PPC_EXTERN_FUNC(__imp__sub_824C08A8);
 PPC_EXTERN_FUNC(__imp__sub_824C14D0);
 PPC_EXTERN_FUNC(__imp__sub_824C1430);
 PPC_EXTERN_FUNC(__imp__sub_824C1BB8);
@@ -60,6 +61,25 @@ struct Place {
 // set while a widget draws
 const Place* g_pictures = nullptr;
 const Place* g_text = nullptr;
+
+// game messages: Call of Duty 2's window on PC, lines 12 high from 6, 100, the oldest on top
+constexpr uint32_t kMessageLines = 4;
+constexpr uint32_t kFirstMessage = 8;
+constexpr uint32_t kMessageBytes = 380;
+constexpr uint32_t kMessageText = 116;
+constexpr uint32_t kMessageRow = 376;  // 3 is the newest
+constexpr uint32_t kFontHeight = 28;
+constexpr double kMessageX = 6;
+constexpr double kMessageY = 100;
+constexpr double kMessageHeight = 12;
+
+// a message line while it draws: where its first piece landed, so its shadow keeps its offset
+struct MessageLine {
+    int row;
+    bool placed = false;
+    double x = 0, y = 0, ratio = 1;
+};
+MessageLine* g_message = nullptr;
 
 struct PlaceScope {
     PlaceScope(const Place& pictures, const Place& text) {
@@ -116,6 +136,18 @@ void NarrowHintIcon(PPCContext& ctx, uint32_t widget) {
     CallGuest(ctx, kNarrowQuad, {quad, 1});
 }
 
+void PlaceMessage(PPCContext& ctx) {
+    uint32_t height = R32(uint32_t(ctx.r[3]) + kFontHeight);
+    if (!height || !ctx.f[5]) return;
+    double scale = kMessageHeight / height;
+    MessageLine& line = *g_message;
+    if (!line.placed) line = {line.row, true, ctx.f[1], ctx.f[2], scale / ctx.f[5]};
+    ctx.f[1] = FromLeft(kMessageX) + (ctx.f[1] - line.x) * line.ratio;
+    ctx.f[2] = kMessageY + line.row * kMessageHeight + (ctx.f[2] - line.y) * line.ratio;
+    ctx.f[4] = cod3::NarrowText(scale, scale);
+    ctx.f[5] = scale;
+}
+
 Place Compass() { return {ConsoleLeft(102), 388, FromLeft(60), 420, 0.84}; }
 
 // a grenade's picture and count, (x) and (y) the picture's
@@ -146,10 +178,26 @@ PPC_FUNC(sub_82134F70) {
         ctx.f[4] *= g_text->scale;
         ctx.f[5] *= g_text->scale;
     }
+    if (g_message) PlaceMessage(ctx);
     cod3::FitText(ctx);
     cod3::DrawnText text{uint32_t(ctx.r[3]), uint32_t(ctx.r[4]), ctx.f[1], ctx.f[2], ctx.f[4], ctx.f[5]};
     __imp__sub_82134F70(ctx, base);
     cod3::NoteMenuText(ctx, text);
+}
+
+// game messages, such as Objectives updated; the newest at the bottom, the console's rows packed up to the top
+PPC_FUNC(sub_824C08A8) {
+    if (!cod3::Get().pc_hud) return __imp__sub_824C08A8(ctx, base);
+    uint32_t first = uint32_t(ctx.r[3]) + kFirstMessage;
+    int empty = 0;
+    for (uint32_t i = 0; i < kMessageLines; i++) empty += !R8(first + i * kMessageBytes + kMessageText);
+    for (uint32_t i = 0; i < kMessageLines; i++) {
+        uint32_t line = first + i * kMessageBytes;
+        MessageLine placing{int(R32(line + kMessageRow)) - empty};
+        g_message = &placing;
+        CallGuest(ctx, R32(R32(line) + 4), {line});
+    }
+    g_message = nullptr;
 }
 
 // compass
