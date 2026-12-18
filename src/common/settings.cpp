@@ -30,6 +30,8 @@ void LoadSettings(const void* table) {
     s.dynamic_lights = std::min(t["number_of_dynamic_lights"].value_or(s.dynamic_lights), kMaxDynamicLights);
     s.soften_smoke_edges = t["soften_smoke_edges"].value_or(s.soften_smoke_edges);
     s.corpses = std::clamp(t["number_of_corpses"].value_or(s.corpses), 1u, kMaxCorpses);
+    s.grass = t["grass"].value_or(s.grass);
+    s.depth_of_field = t["depth_of_field"].value_or(s.depth_of_field);
     s.field_of_view = std::clamp(t["field_of_view"].value_or(s.field_of_view), kMinFov, kMaxFov);
     int viewmodel_fov = t["viewmodel_field_of_view"].value_or(s.viewmodel_field_of_view);
     s.viewmodel_field_of_view = std::clamp(viewmodel_fov, kMinFov, kMaxFov);
@@ -61,6 +63,8 @@ void SaveSettings(void* table) {
     t.insert_or_assign("number_of_dynamic_lights", s.dynamic_lights);
     t.insert_or_assign("soften_smoke_edges", s.soften_smoke_edges);
     t.insert_or_assign("number_of_corpses", s.corpses);
+    t.insert_or_assign("grass", s.grass);
+    t.insert_or_assign("depth_of_field", s.depth_of_field);
     t.insert_or_assign("field_of_view", s.field_of_view);
     t.insert_or_assign("viewmodel_field_of_view", s.viewmodel_field_of_view);
     t.insert_or_assign("show_blood", s.show_blood);

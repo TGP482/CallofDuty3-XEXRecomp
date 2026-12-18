@@ -137,6 +137,8 @@ enum RowId {
     kDynamicLights,
     kSmokeEdges,
     kCorpses,
+    kGrass,
+    kDepthOfField,
     kFieldOfView,
     kViewmodelFieldOfView,
     kShowBlood,
@@ -180,6 +182,8 @@ constexpr Row kSettingsRows[] = {
     {Kind::Value, kDynamicLights, "NUMBER OF DYNAMIC LIGHTS"},
     {Kind::Value, kSmokeEdges, "SOFTEN SMOKE EDGES"},
     {Kind::Value, kCorpses, "NUMBER OF CORPSES"},
+    {Kind::Value, kGrass, "GRASS"},
+    {Kind::Value, kDepthOfField, "DEPTH OF FIELD"},
     {Kind::Heading, -1, "FIELD OF VIEW"},
     {Kind::Value, kFieldOfView, "FIELD OF VIEW"},
     {Kind::Value, kViewmodelFieldOfView, "VIEWMODEL FIELD OF VIEW"},
@@ -501,6 +505,14 @@ void StepRow(int id, int step, app::Settings& s, char (&text)[64]) {
             std::snprintf(text, sizeof(text), "%s", kCorpseCountNames[i]);
             break;
         }
+        case kGrass:
+            Flip(Get().grass, step);
+            std::snprintf(text, sizeof(text), "%s", YesNo(Get().grass));
+            break;
+        case kDepthOfField:
+            Flip(Get().depth_of_field, step);
+            std::snprintf(text, sizeof(text), "%s", YesNo(Get().depth_of_field));
+            break;
         case kFieldOfView:
             StepFov(Get().field_of_view, step, text);
             break;
@@ -603,6 +615,8 @@ void RestoreDefaults() {
     Get().dynamic_lights = Settings{}.dynamic_lights;
     Get().soften_smoke_edges = Settings{}.soften_smoke_edges;
     Get().corpses = Settings{}.corpses;
+    Get().grass = Settings{}.grass;
+    Get().depth_of_field = Settings{}.depth_of_field;
     Get().field_of_view = Settings{}.field_of_view;
     Get().viewmodel_field_of_view = Settings{}.viewmodel_field_of_view;
     Get().show_blood = Settings{}.show_blood;

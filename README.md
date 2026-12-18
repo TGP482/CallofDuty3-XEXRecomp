@@ -40,6 +40,8 @@ This port was created using the [Xbox 360 XEX Recomp](https://github.com/TGP482/
 - **Number of Dynamic Lights** - Limits how many muzzle flashes, explosions and fires can light up the scene at once.
 - **Soften Smoke Edges** - Smooths out the hard lines where smoke meets walls, characters and weapons.
 - **Number of Corpses** - Sets how many bodies stay on the ground, from 3 up to 64.
+- **Grass** - Toggles the fields of grass.
+- **Depth of Field** - Toggles the background blur while aiming down the sights and in cutscenes.
 
 ### Field of View
 - **Field of View** - Adjusts the base gameplay field of view.

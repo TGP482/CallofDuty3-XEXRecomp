@@ -28,6 +28,8 @@ struct Settings {
     uint32_t dynamic_lights = kMaxDynamicLights;
     bool soften_smoke_edges = true;
     uint32_t corpses = 20;
+    bool grass = true;
+    bool depth_of_field = true;
     int field_of_view = kStockFov;
     int viewmodel_field_of_view = kStockFov;
     bool show_blood = true;
