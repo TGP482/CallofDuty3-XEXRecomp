@@ -19,6 +19,7 @@ void LoadSettings(const void* table) {
     Settings& s = Get();
     s.monitor = t["monitor"].value_or(s.monitor);
     s.fps_counter = t["fps_counter"].value_or(s.fps_counter);
+    s.colour_blind = std::min(t["colour_blind"].value_or(s.colour_blind), kColourBlindModes - 1);
     s.pc_hud = t["pc_hud"].value_or(s.pc_hud);
     s.hit_indicator = t["hit_indicator"].value_or(s.hit_indicator);
     s.draw_distance = std::clamp(t["draw_distance"].value_or(s.draw_distance), 1u, kMaxDrawDistance);
@@ -47,6 +48,7 @@ void SaveSettings(void* table) {
     const Settings& s = Get();
     t.insert_or_assign("monitor", s.monitor);
     t.insert_or_assign("fps_counter", s.fps_counter);
+    t.insert_or_assign("colour_blind", s.colour_blind);
     t.insert_or_assign("pc_hud", s.pc_hud);
     t.insert_or_assign("hit_indicator", s.hit_indicator);
     t.insert_or_assign("draw_distance", s.draw_distance);

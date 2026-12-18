@@ -1,5 +1,6 @@
 #include "app/app.h"
 #include "common/aspect.h"
+#include "common/colour_blind.h"
 #include "common/key_pad.h"
 #include "common/keys.h"
 #include "common/menu.h"
@@ -45,4 +46,5 @@ const app::GameInfo app::kGame = {
                          .bar_full = 0xFFAE8E5D,
                          .lit_text = 0xFF0C0A08},
     .frame_aspect = cod3::FrameAspect,
+    .frame_colour = cod3::ColourBlindMatrix,
 };

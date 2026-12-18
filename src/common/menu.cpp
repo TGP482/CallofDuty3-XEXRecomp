@@ -48,6 +48,7 @@ constexpr uint32_t kAnisoValues[] = {0, 2, 4, 8, 16};
 const char* const kAnisoNames[] = {"OFF", "2x", "4x", "8x", "16x"};
 constexpr uint32_t kMsaaValues[] = {0, 2, 4, 8};
 const char* const kMsaaNames[] = {"OFF", "2x", "4x", "8x"};
+const char* const kColourBlindNames[] = {"OFF", "PROTANOPIA", "DEUTERANOPIA", "TRITANOPIA"};
 constexpr uint32_t kDrawDistances[] = {1, 2, 4, 6, kMaxDrawDistance};
 const char* const kDrawDistanceNames[] = {"1x (DEFAULT)", "2x", "4x", "6x", "8x"};
 constexpr uint32_t kDynamicLightCounts[] = {0, 2, 4, kMaxDynamicLights};
@@ -121,6 +122,7 @@ enum RowId {
     kHdrOutput,
     kMaxFps,
     kFpsCounter,
+    kColourBlind,
     kHudScale,
     kHitIndicator,
     kRenderer,
@@ -160,6 +162,7 @@ constexpr Row kSettingsRows[] = {
     {Kind::Value, kHdrOutput, "HDR OUTPUT"},
     {Kind::Value, kMaxFps, "MAX FRAME RATE"},
     {Kind::Value, kFpsCounter, "FPS COUNTER"},
+    {Kind::Value, kColourBlind, "COLOUR BLIND MODE"},
     {Kind::Value, kHudScale, "HUD SCALE"},
     {Kind::Value, kHitIndicator, "HIT INDICATOR"},
     {Kind::Heading, -1, "GRAPHICS"},
@@ -433,6 +436,12 @@ void StepRow(int id, int step, app::Settings& s, char (&text)[64]) {
             Flip(Get().fps_counter, step);
             std::snprintf(text, sizeof(text), "%s", OnOff(Get().fps_counter));
             break;
+        case kColourBlind: {
+            uint32_t& mode = Get().colour_blind;
+            if (step) mode = uint32_t(StepIndex(int(std::min(mode, kColourBlindModes - 1)), step, kColourBlindModes));
+            std::snprintf(text, sizeof(text), "%s", kColourBlindNames[std::min(mode, kColourBlindModes - 1)]);
+            break;
+        }
         case kHudScale:
             Flip(Get().pc_hud, step);
             std::snprintf(text, sizeof(text), "%s", Get().pc_hud ? "PC" : "CONSOLE");
@@ -565,6 +574,7 @@ void RestoreDefaults() {
     s.hdr_output = def.hdr_output;
     s.fps_cap = def.fps_cap;
     Get().fps_counter = Settings{}.fps_counter;
+    Get().colour_blind = Settings{}.colour_blind;
     Get().pc_hud = Settings{}.pc_hud;
     Get().hit_indicator = Settings{}.hit_indicator;
     s.renderer = def.renderer;

@@ -11,10 +11,12 @@ inline constexpr int kMaxFov = 160;
 inline constexpr uint32_t kMaxDrawDistance = 8;
 inline constexpr uint32_t kMaxDynamicLights = 8;
 inline constexpr uint32_t kMaxCorpses = 64;
+inline constexpr uint32_t kColourBlindModes = 4;
 
 struct Settings {
     std::string monitor;  // its device name, \\.\DISPLAY2; empty the primary
     bool fps_counter = false;
+    uint32_t colour_blind = 0;  // off, protanopia, deuteranopia, tritanopia
     bool pc_hud = true;  // Call of Duty 2's PC layout
     bool hit_indicator = true;
     uint32_t draw_distance = 1;  // times the game's own

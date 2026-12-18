@@ -24,6 +24,7 @@ This port was created using the [Xbox 360 XEX Recomp](https://github.com/TGP482/
 - **HDR Output** - Enables HDR10 output on displays with Windows HDR turned on, detected automatically. Highlights extend up to the display's peak brightness.
 - **Max Frame Rate** - Caps the frame rate to your monitor's refresh rate or a custom value, or removes the cap entirely.
 - **FPS Counter** - Displays the frame rate on screen.
+- **Colour Blind Mode** - Adjusts the colours for Protanopia, Deuteranopia or Tritanopia.
 - **HUD Scale** - Switch between the Call of Duty 2 PC HUD and the original console one.
 - **Hit Indicator** - Shows the red marker pointing at whoever hit you.
 
