@@ -17,6 +17,7 @@
 #include <cctype>
 #include <cstdio>
 #include <cstring>
+#include <iterator>
 #include <span>
 #include <string>
 #include <string_view>
@@ -163,7 +164,9 @@ constexpr uint32_t kDeleteRows = 0x824D74E8;
 constexpr uint32_t kNewPicture = 0x824C8498;  // (memory)
 constexpr uint32_t kPictureBytes = 80;
 constexpr uint32_t kPushBack = 0x820AF568;  // (vector, item pointer)
-constexpr uint32_t kPanelPictures = 0x0;  // a vector of them, the panel draws and deletes them
+// vectors of the panel's parts, which it draws and deletes
+constexpr uint32_t kPanelPictures = 0x0;
+constexpr uint32_t kPanelTexts = 0xC;
 // (handle out, entity, name, 0, 0, 0, place, velocity, four floats)
 constexpr uint32_t kStartSound = 0x82487DC8;
 constexpr uint32_t kSoundEntity = 0x82A2A2C4;
@@ -184,6 +187,9 @@ constexpr O::Row kAchievements{O::Row::Heading, -4, "ACHIEVEMENTS"};
 constexpr O::Row kAchievementCount{O::Row::Heading, -5, "SINGLE PLAYER"};
 constexpr O::Row kResetAchievements{O::Row::Heading, -6, "RESET ACHIEVEMENTS"};
 constexpr int kFirstAchievement = 1000;
+constexpr uint16_t kMultiplayerIds[] = {53, 54, 55, 56, 60, 63, 66, 68, 72};  // ranked matches, left off
+// the save's mask of awarded achievements, which the game awards again on loading it and at each level's start
+constexpr uint32_t kAwardedMask = 0x82A8E7A4;
 
 bool g_open = false;  // asked for, the page shows it as it opens
 O::Page g_open_page = O::Page::Settings;  // the list it opens on
@@ -209,7 +215,7 @@ uint64_t CallSlot(PPCContext& ctx, uint32_t object, uint32_t slot, uint32_t a = 
 
 // good until the next one
 uint32_t GuestText(std::string_view text) {
-    constexpr size_t kBytes = 128;
+    constexpr size_t kBytes = 256;
     static const uint32_t at = mem::AllocSystem(kBytes);
     char* out = reinterpret_cast<char*>(kernel::HostPtr(at));
     out[text.copy(out, kBytes - 1)] = 0;
@@ -255,11 +261,16 @@ double PictureY(PPCContext& ctx, uint32_t picture) {
     return ctx.f[1];
 }
 
+void AddToPanel(PPCContext& ctx, uint32_t vector, uint32_t part) {
+    static const uint32_t item = mem::AllocSystem(4);
+    W32(item, part);
+    CallGuest(ctx, kPushBack, {vector, item});
+}
+
 // shown a row below (from), as far below as it is below (above)
 void CopyPictureBelow(PPCContext& ctx, uint32_t panel, uint32_t from, uint32_t above) {
-    static const uint32_t item = mem::AllocSystem(4);
     uint32_t picture = uint32_t(CallGuest(ctx, kAlloc, {kPictureBytes}));
-    if (!picture || !item) return;
+    if (!picture) return;
     CallGuest(ctx, kNewPicture, {picture});
     CallSlot(ctx, picture, kCopyPicture, from);
     double y = PictureY(ctx, from) * 2 - PictureY(ctx, above);
@@ -267,8 +278,7 @@ void CopyPictureBelow(PPCContext& ctx, uint32_t panel, uint32_t from, uint32_t a
     ctx.f[2] = y;
     CallSlot(ctx, picture, kSetPictureAt);
     CallSlot(ctx, picture, kShow, 1);
-    W32(item, picture);
-    CallGuest(ctx, kPushBack, {panel + kPanelPictures, item});
+    AddToPanel(ctx, panel + kPanelPictures, picture);
 }
 
 void AddControlsRow(PPCContext& ctx, uint32_t menu, uint32_t panel) {
@@ -276,7 +286,8 @@ void AddControlsRow(PPCContext& ctx, uint32_t menu, uint32_t panel) {
     uint32_t text = uint32_t(CallSlot(ctx, fifth, kCloneText));
     ctx.f[1] = TextY(ctx, fifth) * 2 - TextY(ctx, FindText(ctx, panel, kFourthText));
     CallSlot(ctx, text, kSetTextY);
-    CallSlot(ctx, menu, kAddRow, kControlsRow, text, 1);
+    AddToPanel(ctx, panel + kPanelTexts, text);  // as the game's rows, a menu's own text is placed by the menu
+    CallSlot(ctx, menu, kAddRow, kControlsRow, text, 0);
     CallSlot(ctx, RowAt(menu, kControlsRow), kSetRowText, GuestText(kControls.label));
     for (const auto& [from, above] : kSixthPictures) {
         CopyPictureBelow(ctx, panel, FindPicture(ctx, panel, from), FindPicture(ctx, panel, above));
@@ -331,6 +342,9 @@ const xam::Achievement* AchievementOf(const O::Row& row) {
 // the count, the earned ones first, then the reset
 std::vector<O::Row> AchievementRows() {
     g_achievements = xam::Achievements();
+    std::erase_if(g_achievements, [](const xam::Achievement& a) {
+        return std::find(std::begin(kMultiplayerIds), std::end(kMultiplayerIds), a.id) != std::end(kMultiplayerIds);
+    });
     std::stable_partition(g_achievements.begin(), g_achievements.end(),
                           [](const xam::Achievement& a) { return a.unlocked != 0; });
     g_achievement_names.clear();
@@ -358,9 +372,32 @@ std::string AchievementCount() {
     return text;
 }
 
+// broken into lines at spaces, as the line under the rows holds about 60 characters
+std::string Wrapped(const std::string& text) {
+    constexpr size_t kLineChars = 56;
+    std::string out;
+    size_t line = 0;
+    size_t at = 0;
+    while (at < text.size()) {
+        size_t end = std::min(text.find(' ', at), text.size());
+        size_t word = end - at;
+        if (line && line + 1 + word > kLineChars) {
+            out += '\n';
+            line = 0;
+        } else if (line) {
+            out += ' ';
+            line++;
+        }
+        out.append(text, at, word);
+        line += word;
+        at = end + 1;
+    }
+    return out;
+}
+
 std::string AchievementDescription(const xam::Achievement& a) {
     bool hidden = !a.unlocked && !a.locked_description.empty();
-    return hidden ? a.locked_description : a.description;
+    return Wrapped(hidden ? a.locked_description : a.description);
 }
 
 std::vector<O::Row> CategoryRows(int category) {
@@ -623,6 +660,7 @@ void AskToReset(PPCContext& ctx, uint32_t menu) {
 
 void ResetAchievementsPage(PPCContext& ctx, uint8_t*) {
     xam::ResetAchievements();
+    W32(kAwardedMask, 0);
     ShowRows(ctx, g_asking, AchievementRows(), int(g_achievements.size()) + 1);
     ctx.r[3] = 1;
 }
