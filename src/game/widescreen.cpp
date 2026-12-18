@@ -39,11 +39,15 @@ float g_narrow = 1;
 constexpr uint32_t kBinocularFlags = 0x82A578F4;
 constexpr uint32_t kBinocularsUp = 2;
 
-bool g_text_narrowed = false;
-bool g_lines_narrowed = false;
+// the x scale a text is drawn at over the x scale it is measured with, 0 outside a text's measuring
+double g_text_ratio = 0;
+double g_lines_ratio = 0;
 
-// some of the menus' text has been narrowed by the game, by its x scale alone
-bool Narrowed(uint32_t text) { return GF(text + kTextScaleX) < GF(text + kTextScaleY); }
+// a text is measured with its x scale for both and drawn narrowed by hud.cpp; some of the game's are narrowed already
+double DrawnRatio(uint32_t text) {
+    float x = GF(text + kTextScaleX);
+    return x > 0 ? NarrowText(x, GF(text + kTextScaleY)) / x : 1;
+}
 
 void DrawAround(Around around, PPCFunc* draw, PPCContext& ctx, uint8_t* base) {
     Around before = g_around;
@@ -68,9 +72,9 @@ void NarrowPicture(uint32_t quad) {
 }  // namespace
 
 void cod3::LayOutLines(PPCFunc* lay_out, PPCContext& ctx, uint8_t* base) {
-    g_lines_narrowed = Narrowed(uint32_t(ctx.r[3]));
+    g_lines_ratio = DrawnRatio(uint32_t(ctx.r[3]));
     lay_out(ctx, base);
-    g_lines_narrowed = false;
+    g_lines_ratio = 0;
 }
 
 // nglListAddQuad (quad)
@@ -122,22 +126,22 @@ PPC_FUNC(sub_8243D390) {
 
 // nglGetStringDimensions (font, text, out width, out height, x scale, y scale)
 PPC_FUNC(sub_82134B90) {
-    if (!g_text_narrowed) ctx.f[1] = NarrowText(ctx.f[1], ctx.f[2]);
+    ctx.f[1] = g_text_ratio ? ctx.f[1] * g_text_ratio : NarrowText(ctx.f[1], ctx.f[2]);
     __imp__sub_82134B90(ctx, base);
 }
 
 // (FEText): its width, measured with the x scale for both
 PPC_FUNC(sub_824CFBE8) {
-    g_text_narrowed = Narrowed(uint32_t(ctx.r[3]));
+    g_text_ratio = DrawnRatio(uint32_t(ctx.r[3]));
     __imp__sub_824CFBE8(ctx, base);
-    g_text_narrowed = false;
+    g_text_ratio = 0;
 }
 
 // (text, _, font, scale): a piece of a line, measured with the x scale for both
 PPC_FUNC(sub_824BEEF8) {
-    g_text_narrowed = g_lines_narrowed;
+    g_text_ratio = g_lines_ratio;
     __imp__sub_824BEEF8(ctx, base);
-    g_text_narrowed = false;
+    g_text_ratio = 0;
 }
 
 // (text, characters, width, _): breaks them into lines
