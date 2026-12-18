@@ -250,6 +250,7 @@ struct Shown {
 struct ResolveShift {
     uint32_t slots = 0;
     uint32_t point = 0;  // of slots, those point filtered (DrawConstants::point_ps)
+    uint32_t depth = 0;  // of point, depth textures (DrawConstants::depth_ps)
     float shift = 0;
 };
 
@@ -951,6 +952,7 @@ private:
     uint64_t frame_ = 0;
     uint64_t presents_ = 0;
     bool tearing_ = false;
+    bool barycentrics_ = false;  // SV_Barycentrics, for ShaderOptions::barycentrics
     uint32_t swap_w_ = 0, swap_h_ = 0;
     // HDR10 output: the window's display, the back buffers asked for and had, the frame and overlay drawn first
     HdrDisplay hdr_;
@@ -1229,6 +1231,10 @@ bool D3D12Backend::CreateDevice() {
     BOOL tear = FALSE;
     if (SUCCEEDED(factory_.As(&f5))) f5->CheckFeatureSupport(DXGI_FEATURE_PRESENT_ALLOW_TEARING, &tear, sizeof(tear));
     tearing_ = tear;
+    D3D12_FEATURE_DATA_D3D12_OPTIONS3 o3{};
+    if (SUCCEEDED(dev_->CheckFeatureSupport(D3D12_FEATURE_D3D12_OPTIONS3, &o3, sizeof(o3)))) {
+        barycentrics_ = o3.BarycentricsSupported;
+    }
     return true;
 }
 
@@ -1870,7 +1876,7 @@ Variant* D3D12Backend::FindVariant(Shader* s, const ShaderOptions& opt) {
     v->source = s;
     v->opt = opt;
     std::string hlsl = TranslateShader(s->stage, s->code.data(), s->code.size(), opt, v->info);
-    const wchar_t* profile = s->stage == ShaderStage::Vertex ? L"vs_6_0" : L"ps_6_0";
+    const wchar_t* profile = s->stage == ShaderStage::Vertex ? L"vs_6_0" : (opt.barycentrics ? L"ps_6_1" : L"ps_6_0");
     g_perf.shaders++;
     if (FindHlsl(hlsl, profile, v->dxil)) {
         v->key = Hash64(v->dxil.data(), v->dxil.size());
@@ -2676,6 +2682,8 @@ uint32_t D3D12Backend::BindTextures(const State& s, const ShaderInfo& info, Shad
                              D3D12_DECODE_MAG_FILTER(d.Filter) == D3D12_FILTER_TYPE_POINT;
                 t.resolves.slots |= 1u << i;
                 if (point) t.resolves.point |= 1u << i;
+                bool depth = xenos::IsDepthFormat(xenos::DecodeTextureFetch(t.fetch[i]).format);
+                if (point && depth) t.resolves.depth |= 1u << i;
                 t.resolves.shift = t.shown[i].shift;
             }
         }
@@ -3384,6 +3392,7 @@ void D3D12Backend::Draw(const State& s, const DrawArgs& a) {
     vs_opt.title_depth = true;
     ShaderOptions ps_opt;
     ps_opt.sampler_heap = true;
+    ps_opt.barycentrics = barycentrics_;
     ps_opt.title_depth = true;
     ps_opt.vpos_reg = s.link.vpos_reg;
     ps_opt.alpha_test = Bits(s.Reg(kRbColorControl), 3, 1) && Bits(s.Reg(kRbColorControl), 0, 3) != 7;
@@ -3464,6 +3473,7 @@ void D3D12Backend::Draw(const State& s, const DrawArgs& a) {
     c.resolved_ps = L().draw_resolves[1].slots;
     c.resolve_shift = L().draw_resolves[1].shift;
     c.point_ps = L().draw_resolves[1].point;
+    c.depth_ps = L().draw_resolves[1].depth;
     // the source factor of colour 0, 1 without blending
     uint32_t b0 = k.blend[0];
     uint32_t src_blend = (b0 & 0x1FFF1FFF) != 0x00010001 ? Bits(b0, 0, 5) : 1;
