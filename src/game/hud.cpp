@@ -62,11 +62,10 @@ struct Place {
 const Place* g_pictures = nullptr;
 const Place* g_text = nullptr;
 
-// game messages: Call of Duty 2's window on PC, lines 12 high from 6, 100, the oldest on top
+// game messages: Call of Duty 2's window on PC, lines 12 high at 6, the newest ending at 100
 constexpr uint32_t kMessageLines = 4;
 constexpr uint32_t kFirstMessage = 8;
 constexpr uint32_t kMessageBytes = 380;
-constexpr uint32_t kMessageText = 116;
 constexpr uint32_t kMessageRow = 376;  // 3 is the newest
 constexpr uint32_t kFontHeight = 28;
 constexpr double kMessageX = 6;
@@ -143,7 +142,7 @@ void PlaceMessage(PPCContext& ctx) {
     MessageLine& line = *g_message;
     if (!line.placed) line = {line.row, true, ctx.f[1], ctx.f[2], scale / ctx.f[5]};
     ctx.f[1] = FromLeft(kMessageX) + (ctx.f[1] - line.x) * line.ratio;
-    ctx.f[2] = kMessageY + line.row * kMessageHeight + (ctx.f[2] - line.y) * line.ratio;
+    ctx.f[2] = kMessageY - (kMessageLines - line.row) * kMessageHeight + (ctx.f[2] - line.y) * line.ratio;
     ctx.f[4] = cod3::NarrowText(scale, scale);
     ctx.f[5] = scale;
 }
@@ -185,15 +184,13 @@ PPC_FUNC(sub_82134F70) {
     cod3::NoteMenuText(ctx, text);
 }
 
-// game messages, such as Objectives updated; the newest at the bottom, the console's rows packed up to the top
+// game messages, such as Objectives updated
 PPC_FUNC(sub_824C08A8) {
     if (!cod3::Get().pc_hud) return __imp__sub_824C08A8(ctx, base);
     uint32_t first = uint32_t(ctx.r[3]) + kFirstMessage;
-    int empty = 0;
-    for (uint32_t i = 0; i < kMessageLines; i++) empty += !R8(first + i * kMessageBytes + kMessageText);
     for (uint32_t i = 0; i < kMessageLines; i++) {
         uint32_t line = first + i * kMessageBytes;
-        MessageLine placing{int(R32(line + kMessageRow)) - empty};
+        MessageLine placing{int(R32(line + kMessageRow))};
         g_message = &placing;
         CallGuest(ctx, R32(R32(line) + 4), {line});
     }
