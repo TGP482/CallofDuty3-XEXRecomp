@@ -3410,7 +3410,7 @@ void D3D12Backend::Draw(const State& s, const DrawArgs& a) {
         if (!BindTargets(s, ps_info, k, bound)) return;
     }
     // the occlusion passes bound their own views and targets
-    if (cod3::Get().ssao && SsaoBefore(s, bound)) {
+    if (cod3::Get().ambient_occlusion && SsaoBefore(s, bound)) {
         k = unbound;
         BindViews(s, vs->info, ps_info);
         if (!BindTargets(s, ps_info, k, bound)) return;
@@ -4056,7 +4056,7 @@ void D3D12Backend::Ssao(Target& rt, Target& ds) {
         Transition(ao_[i].Get(), ao_state_[i], D3D12_RESOURCE_STATE_RENDER_TARGET);
         ID3D12Resource* const src[3] = {ds.res.Get(), i ? ao_[0].Get() : nullptr, nullptr};
         const DXGI_FORMAT fmt[3] = {kDepthRead, kAoFormat, kAoFormat};
-        SsaoPass pass = i ? SsaoPass::BlurX : SsaoPass::Occlusion;
+        SsaoPass pass = i ? SsaoPass::BlurX : SsaoRaw(cod3::Get().ambient_occlusion);
         Pass(hlsl.c_str(), SsaoEntry(pass), kAoFormat, Rtv(kAoRtv + i), w, h, src, fmt, p, -1);
         Transition(ao_[i].Get(), ao_state_[i], D3D12_RESOURCE_STATE_ALL_SHADER_RESOURCE);
     }

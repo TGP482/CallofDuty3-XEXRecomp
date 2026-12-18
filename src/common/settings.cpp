@@ -23,7 +23,7 @@ void LoadSettings(const void* table) {
     s.pc_hud = t["pc_hud"].value_or(s.pc_hud);
     s.hit_indicator = t["hit_indicator"].value_or(s.hit_indicator);
     s.smaa = t["smaa"].value_or(s.smaa);
-    s.ssao = t["ssao"].value_or(s.ssao);
+    s.ambient_occlusion = std::min(t["ambient_occlusion"].value_or(s.ambient_occlusion), kAoMethods - 1);
     s.draw_distance = std::clamp(t["draw_distance"].value_or(s.draw_distance), 1u, kMaxDrawDistance);
     s.objective_glow = t["objective_glow"].value_or(s.objective_glow);
     s.shadows = t["shadows"].value_or(s.shadows);
@@ -54,7 +54,7 @@ void SaveSettings(void* table) {
     t.insert_or_assign("pc_hud", s.pc_hud);
     t.insert_or_assign("hit_indicator", s.hit_indicator);
     t.insert_or_assign("smaa", s.smaa);
-    t.insert_or_assign("ssao", s.ssao);
+    t.insert_or_assign("ambient_occlusion", s.ambient_occlusion);
     t.insert_or_assign("draw_distance", s.draw_distance);
     t.insert_or_assign("objective_glow", s.objective_glow);
     t.insert_or_assign("shadows", s.shadows);

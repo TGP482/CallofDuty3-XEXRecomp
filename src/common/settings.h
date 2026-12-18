@@ -12,6 +12,7 @@ inline constexpr uint32_t kMaxDrawDistance = 8;
 inline constexpr uint32_t kMaxDynamicLights = 8;
 inline constexpr uint32_t kMaxCorpses = 64;
 inline constexpr uint32_t kColourBlindModes = 4;
+inline constexpr uint32_t kAoMethods = 3;  // off, SSAO, GTAO
 
 struct Settings {
     std::string monitor;  // its device name, \\.\DISPLAY2; empty the primary
@@ -20,7 +21,7 @@ struct Settings {
     bool pc_hud = true;  // Call of Duty 2's PC layout
     bool hit_indicator = true;
     bool smaa = false;
-    bool ssao = false;
+    uint32_t ambient_occlusion = 0;  // off, SSAO, GTAO
     uint32_t draw_distance = 1;  // times the game's own
     bool objective_glow = true;
     bool shadows = true;

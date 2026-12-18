@@ -597,7 +597,7 @@ private:
     ComPtr<ID3D11ShaderResourceView> ao_srv_[2];
     uint32_t ao_w_ = 0, ao_h_ = 0;
     ComPtr<ID3D11VertexShader> ao_vs_[2];
-    ComPtr<ID3D11PixelShader> ao_ps_[2][3];
+    ComPtr<ID3D11PixelShader> ao_ps_[2][4];  // by SsaoPass
     ComPtr<ID3D11BlendState> multiply_;
     bool ao_failed_ = false;
     uint32_t guest_w_ = 0, guest_h_ = 0;
@@ -1924,7 +1924,7 @@ void D3D11Backend::Draw(const State& s, const DrawArgs& a) {
     // saving the last target drew passes over what this draw set
     if (cap_ && bound.rt && CapStep(bound.rt)) BindTargets(s, ps_info, k, bound);
     // the occlusion passes bound their own targets
-    if (cod3::Get().ssao && SsaoBefore(s, bound)) BindTargets(s, ps_info, k, bound);
+    if (cod3::Get().ambient_occlusion && SsaoBefore(s, bound)) BindTargets(s, ps_info, k, bound);
     FillKeyStates(s, bound.scale, k);
     // a point's quad faces either way
     if (a.prim == kPrimPointList) k.su_mode &= ~3u;
@@ -2439,7 +2439,7 @@ bool D3D11Backend::EnsureAo(bool ms, uint32_t w, uint32_t h) {
         std::vector<uint8_t> code;
         bool built = CompileHlsl("#define vs main\n" + src, L"vs_5_0", code, ShaderTarget::Dxbc) &&
                      SUCCEEDED(dev_->CreateVertexShader(code.data(), code.size(), nullptr, &ao_vs_[ms]));
-        for (int i = 0; built && i < 3; i++) {
+        for (int i = 0; built && i < 4; i++) {
             std::string ps = std::string("#define ") + SsaoEntry(SsaoPass(i)) + " main\n" + src;
             built = CompileHlsl(ps, L"ps_5_0", code, ShaderTarget::Dxbc) &&
                     SUCCEEDED(dev_->CreatePixelShader(code.data(), code.size(), nullptr, &ao_ps_[ms][i]));
@@ -2527,7 +2527,8 @@ void D3D11Backend::Ssao(Target& rt, Target& ds) {
     for (int i = 0; i < 3; i++) {
         ctx_->OMSetRenderTargets(1, &targets[i], nullptr);
         ctx_->OMSetBlendState(i == 2 ? multiply_.Get() : nullptr, nullptr, 0xFFFFFFFF);
-        ctx_->PSSetShader(ao_ps_[ms][i].Get(), nullptr, 0);
+        int pass = i ? i : int(SsaoRaw(cod3::Get().ambient_occlusion));
+        ctx_->PSSetShader(ao_ps_[ms][pass].Get(), nullptr, 0);
         ctx_->PSSetShaderResources(0, 2, inputs[i]);
         ctx_->Draw(3, 0);
         ctx_->PSSetShaderResources(0, 2, none);

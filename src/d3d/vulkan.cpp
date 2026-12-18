@@ -723,6 +723,7 @@ enum class Pass : uint32_t {
     SsaoOcclusion,
     SsaoBlurX,
     SsaoBlurY,  // multiplied into its target
+    SsaoGtao,
     Count
 };
 
@@ -2558,7 +2559,7 @@ VkPipeline VulkanBackend::EnsurePass(Pass p, VkFormat format, uint32_t samples, 
     if (!added) return it->second;
     static const char* const kEntries[] = {"resolve", "resolve", "resolve", "blit", "hdr10",
                                            "smaa_edges", "smaa_weights", "smaa_blend",
-                                           "occlusion", "blur_x", "blur_y"};
+                                           "occlusion", "blur_x", "blur_y", "gtao"};
     std::string defs = std::string("#define MS ") + (p == Pass::ResolveMs ? "1" : "0") + "\n#define FILTER " +
                        (p == Pass::ResolveFilter ? "1" : "0") + "\n";
     std::string body = p == Pass::Hdr10 ? std::string(kHdr10Hlsl) : defs + kPassHlsl;
@@ -3470,7 +3471,7 @@ void VulkanBackend::Draw(const State& s, const DrawArgs& a) {
         BindTargets(s, ps_info, bound);
     }
     // the occlusion passes bound their own views and targets
-    if (cod3::Get().ssao && SsaoBefore(s, bound)) {
+    if (cod3::Get().ambient_occlusion && SsaoBefore(s, bound)) {
         vs_set = BindTextures(s, vs->info, ShaderStage::Vertex, kVsTextures);
         ps_set = BindTextures(s, ps_info, ShaderStage::Pixel, kPsTextures);
         if (!vs_set || !ps_set || !BindTargets(s, ps_info, bound)) return;
@@ -3991,7 +3992,8 @@ void VulkanBackend::Ssao(Target& rt, Target& ds) {
     VkDescriptorBufferInfo buffer{cb.buffer, cb.offset, sizeof(p)};
     VkRect2D sc{{0, 0}, {w, h}};
     Image* targets[3] = {&ao_[0], &ao_[1], &rt.img};
-    const Pass passes[3] = {Pass::SsaoOcclusion, Pass::SsaoBlurX, Pass::SsaoBlurY};
+    Pass raw = cod3::Get().ambient_occlusion == 2 ? Pass::SsaoGtao : Pass::SsaoOcclusion;
+    const Pass passes[3] = {raw, Pass::SsaoBlurX, Pass::SsaoBlurY};
     for (int i = 0; i < 3; i++) {
         Image& dst = *targets[i];
         VkPipeline pipeline = EnsurePass(passes[i], dst.format, i == 2 ? rt.samples : 1, ms);

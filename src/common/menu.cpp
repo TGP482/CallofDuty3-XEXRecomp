@@ -49,6 +49,7 @@ const char* const kAnisoNames[] = {"OFF", "2x", "4x", "8x", "16x"};
 constexpr uint32_t kMsaaValues[] = {0, 2, 4, 8};
 const char* const kMsaaNames[] = {"OFF", "2x", "4x", "8x"};
 const char* const kColourBlindNames[] = {"OFF", "PROTANOPIA", "DEUTERANOPIA", "TRITANOPIA"};
+const char* const kAoNames[] = {"OFF", "SSAO", "GTAO"};
 constexpr uint32_t kDrawDistances[] = {1, 2, 4, 6, kMaxDrawDistance};
 const char* const kDrawDistanceNames[] = {"1x (DEFAULT)", "2x", "4x", "6x", "8x"};
 constexpr uint32_t kDynamicLightCounts[] = {0, 2, 4, kMaxDynamicLights};
@@ -129,7 +130,7 @@ enum RowId {
     kMsaa,
     kSmaa,
     kAniso,
-    kSsao,
+    kAmbientOcclusion,
     kDrawDistance,
     kObjectiveGlow,
     kShadows,
@@ -172,7 +173,7 @@ constexpr Row kSettingsRows[] = {
     {Kind::Value, kMsaa, "MSAA"},
     {Kind::Value, kSmaa, "SMAA"},
     {Kind::Value, kAniso, "ANISOTROPIC FILTERING"},
-    {Kind::Value, kSsao, "AMBIENT OCCLUSION"},
+    {Kind::Value, kAmbientOcclusion, "AMBIENT OCCLUSION"},
     {Kind::Value, kDrawDistance, "DRAW DISTANCE"},
     {Kind::Value, kObjectiveGlow, "OBJECTIVE GLOW"},
     {Kind::Value, kShadows, "SHADOWS"},
@@ -467,10 +468,12 @@ void StepRow(int id, int step, app::Settings& s, char (&text)[64]) {
         case kAniso:
             std::snprintf(text, sizeof(text), "%s", kAnisoNames[StepTable(kAnisoValues, s.aniso, step)]);
             break;
-        case kSsao:
-            Flip(Get().ssao, step);
-            std::snprintf(text, sizeof(text), "%s", Get().ssao ? "SSAO" : "OFF");
+        case kAmbientOcclusion: {
+            uint32_t& method = Get().ambient_occlusion;
+            if (step) method = uint32_t(StepIndex(int(std::min(method, kAoMethods - 1)), step, kAoMethods));
+            std::snprintf(text, sizeof(text), "%s", kAoNames[std::min(method, kAoMethods - 1)]);
             break;
+        }
         case kDrawDistance: {
             int i = StepTable(kDrawDistances, Get().draw_distance, step);
             std::snprintf(text, sizeof(text), "%s", kDrawDistanceNames[i]);
@@ -593,7 +596,7 @@ void RestoreDefaults() {
     s.msaa = def.msaa;
     s.aniso = def.aniso;
     Get().smaa = Settings{}.smaa;
-    Get().ssao = Settings{}.ssao;
+    Get().ambient_occlusion = Settings{}.ambient_occlusion;
     Get().draw_distance = Settings{}.draw_distance;
     Get().objective_glow = Settings{}.objective_glow;
     Get().shadows = Settings{}.shadows;
