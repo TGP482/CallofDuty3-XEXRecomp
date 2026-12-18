@@ -53,6 +53,7 @@ constexpr ActionInfo kActions[kActionCount] = {
     {"turn_left", "Turn Left", 0, 0},
     {"turn_right", "Turn Right", 0, 0},
     {"strafe", "Strafe", 0, 0},
+    {"sprint", "Sprint", VK_MENU, 0},
     {"attack", "Attack", VK_LBUTTON, 0},
     {"toggle_aim", "Toggle Aim Down the Sight", VK_RBUTTON, 0},
     {"aim", "Aim Down the Sight", 0, 0},

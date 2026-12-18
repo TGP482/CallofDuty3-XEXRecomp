@@ -143,6 +143,7 @@ enum RowId {
     kViewmodelFieldOfView,
     kShowBlood,
     kSkipIntros,
+    kSprint,
     kPauseOnFocusLoss,
     kAudioOutput,
     kPlayer1,
@@ -190,6 +191,7 @@ constexpr Row kSettingsRows[] = {
     {Kind::Heading, -1, "GENERAL"},
     {Kind::Value, kShowBlood, "SHOW BLOOD"},
     {Kind::Value, kSkipIntros, "SKIP INTROS"},
+    {Kind::Value, kSprint, "SPRINT"},
     {Kind::Value, kPauseOnFocusLoss, "PAUSE ON FOCUS LOSS"},
     {Kind::Value, kAudioOutput, "AUDIO OUTPUT"},
     {Kind::Heading, -1, "INPUT DEVICES"},
@@ -527,6 +529,10 @@ void StepRow(int id, int step, app::Settings& s, char (&text)[64]) {
             Flip(Get().skip_intros, step);
             std::snprintf(text, sizeof(text), "%s", OnOff(Get().skip_intros));
             break;
+        case kSprint:
+            Flip(Get().sprint, step);
+            std::snprintf(text, sizeof(text), "%s", OnOff(Get().sprint));
+            break;
         case kPauseOnFocusLoss:
             Flip(s.pause_on_focus_loss, step);
             std::snprintf(text, sizeof(text), "%s", OnOff(s.pause_on_focus_loss));
@@ -621,6 +627,7 @@ void RestoreDefaults() {
     Get().viewmodel_field_of_view = Settings{}.viewmodel_field_of_view;
     Get().show_blood = Settings{}.show_blood;
     Get().skip_intros = Settings{}.skip_intros;
+    Get().sprint = Settings{}.sprint;
     s.pause_on_focus_loss = def.pause_on_focus_loss;
     s.audio_output = def.audio_output;
     audio::SetOutputMode(s.audio_output);

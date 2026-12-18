@@ -37,6 +37,7 @@ void LoadSettings(const void* table) {
     s.viewmodel_field_of_view = std::clamp(viewmodel_fov, kMinFov, kMaxFov);
     s.show_blood = t["show_blood"].value_or(s.show_blood);
     s.skip_intros = t["skip_intros"].value_or(s.skip_intros);
+    s.sprint = t["sprint"].value_or(s.sprint);
     s.invert_mouse = t["invert_mouse"].value_or(s.invert_mouse);
     s.free_look = t["free_look"].value_or(s.free_look);
     s.smooth_mouse = t["smooth_mouse"].value_or(s.smooth_mouse);
@@ -69,6 +70,7 @@ void SaveSettings(void* table) {
     t.insert_or_assign("viewmodel_field_of_view", s.viewmodel_field_of_view);
     t.insert_or_assign("show_blood", s.show_blood);
     t.insert_or_assign("skip_intros", s.skip_intros);
+    t.insert_or_assign("sprint", s.sprint);
     t.insert_or_assign("invert_mouse", s.invert_mouse);
     t.insert_or_assign("free_look", s.free_look);
     t.insert_or_assign("smooth_mouse", s.smooth_mouse);

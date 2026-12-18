@@ -46,6 +46,7 @@ constexpr Command kCommands[keys::kActionCount] = {
     {0x8250CC28, 0x8250BAF8},  // +left
     {0x8250CC10, 0x8250BAE0},  // +right
     {0x8250CB50, 0x8250BA20},  // +strafe
+    {0x8250A030, 0x8250A028},  // +sprint, a stub till sprint.cpp
     {0x8250CB18, 0x8250BA08},  // +attack
     {0x8250A048, 0},           // toggle cl_run, toggleads by its old name
     {0x8250CB68, 0x8250BA38},  // +speed
