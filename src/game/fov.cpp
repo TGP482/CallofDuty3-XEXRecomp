@@ -49,12 +49,15 @@ float g_gun_scale = 1.0f;  // how much larger the view weapon is drawn than the 
 
 void StoreFloat(uint32_t at, float v) { W32(at, std::bit_cast<uint32_t>(v)); }
 
+// a struggle frames its shot as a cutscene does; the grenade throw back looks as in play
+bool ConsoleView() { return InCutscene() || (InBattleAction() && !ReturningGrenade()); }
+
 void StepBlend() {
     float step = float(R32(kViewMs)) / kBlendMs;
-    g_cutscene = std::clamp(g_cutscene + (InCutscene() ? step : -step), 0.0f, 1.0f);
+    g_cutscene = std::clamp(g_cutscene + (ConsoleView() ? step : -step), 0.0f, 1.0f);
 }
 
-// cutscenes keep the console's view, they show what is past its edges
+// cutscenes and struggles keep the console's view, they show what is past its edges
 float Blended(int setting) {
     float eased = g_cutscene * g_cutscene * (3.0f - 2.0f * g_cutscene);
     return std::lerp(float(setting), float(kStockFov), eased);
