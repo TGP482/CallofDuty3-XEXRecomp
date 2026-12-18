@@ -529,6 +529,7 @@ private:
     bool EnsureSmaa(uint32_t w, uint32_t h);
     ID3D11ShaderResourceView* Smaa(ID3D11ShaderResourceView* src);
     bool SsaoBefore(const State& s, const Bound& b);
+    void SsaoAtResolve(const State& s, Target& ds, uint32_t height);
     bool EnsureAo(bool ms, uint32_t w, uint32_t h);
     void Ssao(Target& rt, Target& ds);
     void BlitToSwap(ID3D11ShaderResourceView* src, uint32_t swizzle, uint32_t w, uint32_t h,
@@ -2046,6 +2047,7 @@ void D3D11Backend::Resolve(const State& s, const ResolveArgs& r) {
     uint32_t height = std::max<uint32_t>(TargetHeight(s), uint32_t(r.rect.y2));
     Target* src = r.source < 4 ? ColorTarget(s, r.source, height) : DepthTarget(s, height);
     if (src) ApplySpanClear(*src);
+    if (src && src->depth && cod3::Get().ambient_occlusion) SsaoAtResolve(s, *src, height);
     const xenos::FormatInfo& fi = xenos::Info(xenos::TexFormat(r.dst_format));
     if (src && cap_) {
         std::fprintf(cap_, "%04u resolve %s %u to %08X format %u\n", cap_i_, src->depth ? "depth" : "colour",
@@ -2431,9 +2433,17 @@ bool D3D11Backend::SsaoBefore(const State& s, const Bound& b) {
     if (!b.rt || !b.ds || b.rt->width < guest_w_ || b.rt->height < guest_h_ || b.ds->samples != b.rt->samples) {
         return false;
     }
-    if (!ssao_.Before(s.Reg(kRbDepthControl), s.Reg(kRbBlendControl0), s.Reg(kRbColorMask))) return false;
+    if (!ssao_.Before(s.Reg(kRbDepthControl), s.Reg(kRbColorMask))) return false;
     Ssao(*b.rt, *b.ds);
     return true;
+}
+
+// the scene's depth copied out: the occlusion goes into the frame's colour target
+void D3D11Backend::SsaoAtResolve(const State& s, Target& ds, uint32_t height) {
+    if (ds.width < guest_w_ || ds.height < guest_h_) return;
+    Target* rt = ColorTarget(s, 0, height);
+    if (!rt || rt->width < guest_w_ || rt->height < guest_h_ || rt->samples != ds.samples) return;
+    if (ssao_.AtResolve()) Ssao(*rt, ds);
 }
 
 // the shaders for a depth multisampled or not, the blend once, the targets at w x h

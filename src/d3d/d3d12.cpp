@@ -901,6 +901,7 @@ private:
     ID3D12PipelineState* EnsurePassPipeline(const std::string& hlsl, const char* entry, DXGI_FORMAT rtv, float blend,
                                             uint32_t samples = 1);
     bool SsaoBefore(const State& s, const Bound& b);
+    void SsaoAtResolve(const State& s, Target& ds, uint32_t height);
     bool EnsureAo(uint32_t w, uint32_t h);
     void Ssao(Target& rt, Target& ds);
     void ShaderView(ID3D12Resource* res, DXGI_FORMAT fmt, uint32_t slot);
@@ -3582,6 +3583,7 @@ void D3D12Backend::Resolve(const State& s, const ResolveArgs& r) {
     uint32_t height = std::max<uint32_t>(TargetHeight(s), uint32_t(r.rect.y2));
     Target* src = r.source < 4 ? ColorTarget(s, r.source, height) : DepthTarget(s, height);
     if (src) ApplySpanClear(*src);
+    if (src && src->depth && cod3::Get().ambient_occlusion) SsaoAtResolve(s, *src, height);
     const xenos::FormatInfo& fi = xenos::Info(xenos::TexFormat(r.dst_format));
     if (src && src->range != 1 && ext_) ext_->Resolve(*this, *src);
     if (src && cap_) {
@@ -4016,9 +4018,17 @@ bool D3D12Backend::SsaoBefore(const State& s, const Bound& b) {
     if (!b.rt || !b.ds || b.rt->width < guest_w_ || b.rt->height < guest_h_ || b.ds->samples != b.rt->samples) {
         return false;
     }
-    if (!ssao_.Before(s.Reg(kRbDepthControl), s.Reg(kRbBlendControl0), s.Reg(kRbColorMask))) return false;
+    if (!ssao_.Before(s.Reg(kRbDepthControl), s.Reg(kRbColorMask))) return false;
     Ssao(*b.rt, *b.ds);
     return true;
+}
+
+// the scene's depth copied out: the occlusion goes into the frame's colour target
+void D3D12Backend::SsaoAtResolve(const State& s, Target& ds, uint32_t height) {
+    if (ds.width < guest_w_ || ds.height < guest_h_) return;
+    Target* rt = ColorTarget(s, 0, height);
+    if (!rt || rt->width < guest_w_ || rt->height < guest_h_ || rt->samples != ds.samples) return;
+    if (ssao_.AtResolve()) Ssao(*rt, ds);
 }
 
 bool D3D12Backend::EnsureAo(uint32_t w, uint32_t h) {

@@ -1,6 +1,6 @@
 // Ambient occlusion as Overlord Fix and Pavlov Fix draw it: SAO with 16 spiral taps from the scene depth, a depth
-// aware 9 tap blur each way, the second one multiplied into the frame once the opaque surfaces are drawn, so smoke,
-// glass, effects and the HUD land on top. GTAO as Saints Row draws it in the first pass's place. For every renderer
+// aware 9 tap blur each way, the second one multiplied into the frame once the scene's surfaces are drawn, so smoke,
+// effects and the HUD land on top. GTAO as Saints Row draws it in the first pass's place. For every renderer
 #pragma once
 #include <cstdint>
 #include <string>
@@ -189,24 +189,26 @@ inline const std::string& SsaoSource(bool ms, bool reversed) {
     return kSources[(ms ? 1 : 0) + (reversed ? 2 : 0)];
 }
 
-// once a frame, on the frame's own targets: after the scene wrote depth, the first blended draw that tests depth
-// without writing it (smoke, glass, effects), or the first that doesn't test depth (the HUD) when the scene has none
+// once a frame, on the frame's own targets: when the scene's depth is copied out, which comes after all its surfaces
+// in every frame and before smoke and effects, or before the first draw not testing depth (the HUD) if none is
 struct SsaoFrame {
     bool scene = false;
     bool done = false;
 
-    // RB_DEPTHCONTROL, RB_BLENDCONTROL0 and RB_COLOR_MASK; true runs it before this draw
-    bool Before(uint32_t depth, uint32_t blend, uint32_t mask) {
+    // RB_DEPTHCONTROL and RB_COLOR_MASK of a draw; true runs it before this draw
+    bool Before(uint32_t depth, uint32_t mask) {
         if (done || !(mask & 0xF)) return false;
         bool test = depth >> 1 & 1;
         bool write = depth >> 2 & 1;
-        if (test && write) {
-            scene = true;
-            return false;
-        }
-        // one, zero, add on both is no blending
-        bool blended = (blend & 0x1FFF1FFF) != 0x00010001;
-        if (!scene || (test && !blended)) return false;
+        if (test && write) scene = true;
+        if (!scene || test) return false;
+        done = true;
+        return true;
+    }
+
+    // the scene's depth copied out; true runs it now
+    bool AtResolve() {
+        if (done || !scene) return false;
         done = true;
         return true;
     }
