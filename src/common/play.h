@@ -20,6 +20,7 @@ bool InCutscene();  // a scene in the level shows through its own camera
 bool InBattleAction();
 bool ReturningGrenade();  // the one that looks and moves as in play
 bool Rowing();  // each stroke is a turn of the stick
+bool AimingMortar();  // the stick turns and tilts it
 // the picture of the button it waits for, "~cross", "" for none; texts name it by the token
 const char* BattleButton();
 // it waits for the left and right triggers in turn, their pictures on their own sides

@@ -13,6 +13,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <mutex>
+#include <numbers>
 
 #include "app/app.h"
 #include "common/keys.h"
@@ -31,6 +32,7 @@ constexpr float kFullStick = 32767.0f;
 constexpr uint64_t kWheelTapMs = 50;  // a notch holds the d-pad this long, then lets go as long
 constexpr float kStickCounts = 200.0f;  // mouse counts from the virtual stick's centre to its edge
 constexpr float kRowSpringMs = 100.0f;  // rowing: the stick springs back, so it points where the mouse swings
+constexpr float kMortarTurnsPerMs = 3.0f / 1000;  // the mortar: A or D held spins the left stick round this fast
 
 // keys that work the menus whatever they are bound to
 struct MenuKey {
@@ -175,6 +177,14 @@ void BattleSticks(input::Pad& pad) {
     float reach = std::max(std::hypot(mouse_x, mouse_y), 1.0f);
     mouse_x /= reach;
     mouse_y /= reach;
+    // the mortar is cranked round by spinning the left stick and up and down by spinning the right one
+    if (AimingMortar()) {
+        static float turn = 0;
+        turn += push.x * float(since) * kMortarTurnsPerMs * 2 * std::numbers::pi_v<float>;
+        if (push.x) PushStick(pad.lx, pad.ly, {std::sin(turn), std::cos(turn)});
+        PushStick(pad.rx, pad.ry, {mouse_x, mouse_y});
+        return;
+    }
     if (!push.x && !push.y) push = {mouse_x, mouse_y};
     PushStick(pad.lx, pad.ly, push);
     PushStick(pad.rx, pad.ry, push);

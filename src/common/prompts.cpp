@@ -39,6 +39,8 @@ constexpr Command kCommands[] = {
     {"GAS", {keys::kForward, keys::kForward, keys::kForward}},
     {"HANDBRAKE", {keys::kStandJump, keys::kStandJump, keys::kStandJump}},
     {"REVERSE", {keys::kBackpedal, keys::kBackpedal, keys::kBackpedal}},
+    {"MOVE_LEFT", {keys::kMoveLeft, keys::kMoveLeft, keys::kMoveLeft}},
+    {"MOVE_RIGHT", {keys::kMoveRight, keys::kMoveRight, keys::kMoveRight}},
 };
 
 // the game's wording and Call of Duty 2's, in this order
@@ -63,8 +65,9 @@ constexpr Phrase kStickPhrases[] = {
     {"Rotate right stick \nin a half circle to row.", "Move the [MOUSE] \nin a half circle to row."},
     {"Rotate right stick to turn up and down. \n Rotate left stick to turn left and right.",
      "Move the [MOUSE] to turn up, down, left and right."},
-    {"Rotate the left stick to move barrel left and right", "Move the [MOUSE] left and right to move barrel"},
-    {"Rotate the right stick to raise and lower barrel", "Move the [MOUSE] up and down to raise and lower barrel"},
+    {"Rotate the left stick to move barrel left and right",
+     "Hold [MOVE_LEFT] or [MOVE_RIGHT] to move barrel left and right"},
+    {"Rotate the right stick to raise and lower barrel", "Move the [MOUSE] in circles to raise and lower barrel"},
     {"Rotate right stick counterclockwise", "Circle the [MOUSE] counterclockwise"},
     {"Rotate right stick clockwise", "Circle the [MOUSE] clockwise"},
     {"Move right stick up and down", "Move the [MOUSE] up and down"},
