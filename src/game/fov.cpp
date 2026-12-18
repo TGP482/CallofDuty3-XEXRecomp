@@ -143,10 +143,10 @@ PPC_FUNC(sub_82443A98) {
     g_gun_scale = HalfTan(ViewFov(setting, ctx, base)) / HalfTan(gun);
     __imp__sub_82443A98(ctx, base);
     StoreFloat(kDetailScale, GF(kDetailScale) / float(Get().draw_distance));
-    // a frame wider than the console's shows more at the sides
+    // the frame's shape shows more or less at the sides, the height stays
     uint32_t fov_x = kCgame + ClientIndex() * kCgameBytes + kFovX;
     float wider = FrameAspect() / GameAspect();
-    if (wider > 1) StoreFloat(fov_x, FromHalfTan(HalfTan(GF(fov_x)) * wider));
+    StoreFloat(fov_x, FromHalfTan(HalfTan(GF(fov_x)) * wider));
 }
 
 // (scene view): draws the view weapon, a scene of its own

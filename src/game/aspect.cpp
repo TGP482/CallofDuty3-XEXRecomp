@@ -9,6 +9,7 @@
 #include <windows.h>
 
 #include <algorithm>
+#include <atomic>
 #include <bit>
 
 #include "app/app.h"
@@ -20,7 +21,14 @@ using kernel::CallGuest;
 using kernel::R32;
 using kernel::W32;
 
+PPC_EXTERN_FUNC(__imp__sub_8212AEA8);
+
 namespace {
+
+constexpr float kWide = 16.0f / 9.0f;
+constexpr float kNarrow = 4.0f / 3.0f;
+
+std::atomic<float> g_game_aspect{0};  // the shape the game last gave its view, 0 before it has
 
 constexpr double kWidth = 640;
 constexpr double kCentre = kWidth / 2;
@@ -58,12 +66,16 @@ double TextWidth(PPCContext& ctx) {
 
 namespace cod3 {
 
-float GameAspect() { return app::Widescreen() ? 16.0f / 9.0f : 4.0f / 3.0f; }
+float GameAspect() {
+    float aspect = g_game_aspect;
+    if (aspect) return aspect;
+    return app::Widescreen() ? kWide : kNarrow;
+}
 
 float FrameAspect() {
     app::Mode m = app::CachedOutput();
-    float output = m.height ? float(m.width) / float(m.height) : 0.0f;
-    return std::max(output, GameAspect());
+    if (!m.height) return GameAspect();
+    return std::max(float(m.width) / float(m.height), kNarrow);
 }
 
 double FitScale() {
@@ -114,3 +126,13 @@ void FitText(PPCContext& ctx) {
 }
 
 }  // namespace cod3
+
+// (aspect): the view's width over its height; the game's own shape, which it set at boot, becomes the frame's
+PPC_FUNC(sub_8212AEA8) {
+    float aspect = float(ctx.f[1]);
+    if (aspect == kWide || aspect == kNarrow) {
+        g_game_aspect = aspect;
+        ctx.f[1] = cod3::FrameAspect();
+    }
+    __imp__sub_8212AEA8(ctx, base);
+}
