@@ -1,5 +1,6 @@
-// Lamp flares hidden behind walls. The game looks the depth under each one up in the depth texture, which stays on the
-// GPU here, so a query counts the pixels of a small mark at the flare's depth instead.
+// Lamp flares hidden behind walls. The game looks the depth under each one up in the depth texture, which reaches guest
+// memory a frame late here, so a query counts the pixels of a small mark at the flare's depth instead. The depth of
+// field's focus reads the texture itself.
 #include <algorithm>
 #include <array>
 #include <bit>
@@ -37,6 +38,11 @@ constexpr uint32_t kBoundPixelShader = 0x825A2230;
 constexpr uint32_t kVertexFormat = 0x8290F910;  // position, colour, texture coordinate
 constexpr uint32_t kDeviceDepth = 10420;        // bit 2 writes, bits 4 to 6 the test
 constexpr uint32_t kDeviceColourWrite = 11588;
+
+constexpr uint32_t kLockRect = 0x822EB938;    // (texture, level, out locked rect, rect, flags)
+constexpr uint32_t kUnlockRect = 0x822E9F58;  // (texture, level)
+constexpr uint32_t kDepthCopy = 0x82A2ABDC;   // the scene's depth texture, width and height first
+constexpr uint32_t kDepthCopyTexture = 20;
 
 constexpr uint32_t kView = 0x8290E9A4;
 constexpr uint32_t kViewNear = 1044;
@@ -121,6 +127,23 @@ void TestFlares(PPCContext& ctx) {
     CallGuest(ctx, kSetDepthWrite, {device, depth >> 2 & 1});
 }
 
+// a lock tells the renderer the CPU reads the texture (d3d9 LockRect), so its resolves come back to guest memory
+void MarkDepthRead(PPCContext& ctx) {
+    static uint32_t marked = 0;
+    static const uint32_t locked = mem::AllocSystem(8);
+    uint32_t copy = R32(kDepthCopy);
+    uint32_t texture = copy ? R32(copy + kDepthCopyTexture) : 0;
+    if (!texture || texture == marked) return;
+    marked = texture;
+    // the point asked about rides in f1 and f2, which the calls overwrite
+    double x = ctx.f[1];
+    double y = ctx.f[2];
+    CallGuest(ctx, kLockRect, {texture, 0, locked, 0, 0});
+    CallGuest(ctx, kUnlockRect, {texture, 0});
+    ctx.f[1] = x;
+    ctx.f[2] = y;
+}
+
 }  // namespace
 
 // draws every flare
@@ -136,6 +159,7 @@ PPC_FUNC(sub_82420F48) {
     float y = float(ctx.f[2]);
     bool on_screen = x >= 0 && x < kWidth && y >= 0 && y < kHeight;
     if (!g_drawing_flares || !on_screen) {
+        MarkDepthRead(ctx);
         __imp__sub_82420F48(ctx, base);
         return;
     }
