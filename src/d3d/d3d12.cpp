@@ -299,7 +299,7 @@ struct Resolved {
     int32_t copied = -1;  // the guest format a D3DX copy wrote, which block compressed fetches may read
 };
 
-constexpr uint32_t kReadSlots = 4;  // copies of one texture on their way back: frames in flight plus one
+constexpr uint32_t kReadSlots = 5;  // copies of one texture on their way back: frames in flight, one landing, one spare
 
 // a texture the title's CPU reads: each resolve to it copied back and written to guest memory once the GPU finished
 // it, as the console's resolve lands in RAM
@@ -310,6 +310,37 @@ struct CpuRead {
     uint32_t row_pitch[kReadSlots] = {};
     float scale[kReadSlots] = {};  // host texels per title texel in the copy
     uint32_t next = 0;
+    Resolved texels;  // a scaled resolve at title size, read back in its place
+};
+
+// where a read back puts a level's texels in guest memory
+struct TexelLayout {
+    uint8_t* memory;
+    uint32_t pitch;  // in texels
+    uint32_t log2;   // of the bytes per texel
+    bool tiled;
+    bool depth;  // the host holds 20e4 depth as 32 bit floats
+    xenos::Endian endian;
+};
+
+constexpr uint64_t kLanding = UINT64_MAX;  // CpuRead::fence of a copy being written to guest memory
+
+// a finished copy the lane pool writes to guest memory, unmapped at the next Present
+struct Landing {
+    CpuRead* read = nullptr;
+    uint32_t slot = 0;
+    const uint8_t* texels = nullptr;  // the mapped copy
+    uint32_t row_pitch = 0;
+    float scale = 1;
+    TexelLayout out{};
+    std::vector<size_t> columns;  // byte offset of each title texel in a host row
+};
+
+// rows [first, end) of a landing, written by one lane
+struct LandingBand {
+    uint32_t landing;
+    uint32_t first;
+    uint32_t end;
 };
 
 // everything a pipeline depends on beyond the root signature
@@ -561,6 +592,20 @@ float4 ps(O i) : SV_Target {
 #endif
     return c;
 }
+)";
+
+// each title texel the host texel a read back picks, p.x host texels per title texel
+const char* kTitleTexelsHlsl = R"(
+cbuffer P : register(b1) { float4 p; float4 unused; };
+Texture2D<float4> img : register(t0);
+struct O { float4 p : SV_Position; };
+O vs(uint id : SV_VertexID) {
+    O o;
+    float2 t = float2((id << 1) & 2, id & 2);
+    o.p = float4(t * float2(2, -2) + float2(-1, 1), 0, 1);
+    return o;
+}
+float4 texels(O i) : SV_Target { return img.Load(int3(i.p.xy * p.x, 0)); }
 )";
 
 // Context::Blit: taps per axis averaged, colour times mul, sRGB encoded when asked
@@ -891,7 +936,12 @@ private:
     void CopyResolve(Target& src, Resolved& dst, const ResolveArgs& r);
     void LatchCpuRead(const uint32_t fetch[6]);
     void ReadBackResolve(CpuRead& read, Resolved& from);
+    bool EnsureTitleTexels(Resolved& texels, const Resolved& from);
+    void DrawTitleTexels(Resolved& texels, Resolved& from);
+    void DropCpuRead(uint32_t base);
     void LandCpuReads();
+    void StartLanding(CpuRead& read, uint32_t slot);
+    void FinishLanding();
     Resolved& EnsureResolved(uint64_t key, DXGI_FORMAT format, uint32_t w, uint32_t h, uint32_t faces = 1,
                              uint32_t levels = 1);
     void DropSpare(std::unordered_multimap<uint64_t, Resolved>::iterator it);
@@ -1139,6 +1189,9 @@ private:
     uint64_t unbinds_ = 0;  // the render thread's Unbinds, which lanes follow at their next batch
     std::vector<std::pair<const State*, const DrawArgs*>> batch_;
     std::shared_mutex shared_lock_;  // variants, pipelines, samplers and texture views, which lanes find or make
+    std::vector<Landing> landings_;
+    std::vector<LandingBand> landing_bands_;
+    std::function<void(size_t)> landing_job_;
     WorkPool lane_pool_;  // after what its jobs use, so it stops first
     Lane& L() const { return t_lane_ ? *t_lane_ : *lanes_[0]; }
     bool OnRenderThread() const { return !t_lane_; }
@@ -1166,6 +1219,7 @@ std::shared_mutex g_d3d12_lock;
 D3D12Backend* g_d3d12 = nullptr;
 
 D3D12Backend::~D3D12Backend() {
+    FinishLanding();
     {
         // a build job using this renderer finishes first
         std::unique_lock lock(g_d3d12_lock);
@@ -3720,7 +3774,7 @@ void D3D12Backend::Copy(const CopyArgs& c) {
     // no source: the CPU wrote dst, guest memory holds it again and a read back would land on what it wrote
     if (!src.base) {
         DropResolved(dst.base);
-        cpu_reads_.erase(dst.base);
+        DropCpuRead(dst.base);
         return;
     }
     if (dst.mip_min || src.base == dst.base) return;
@@ -3780,7 +3834,11 @@ void D3D12Backend::ReadBackResolve(CpuRead& read, Resolved& from) {
     xenos::TextureFetch t = xenos::DecodeTextureFetch(read.fetch);
     // another texture took the address
     if (read.fence[slot] || !from.res || xenos::Info(t.format).host != from.format) return;
-    D3D12_RESOURCE_DESC rd = from.res->GetDesc();
+    bool scaled = from.scale != 1;
+    if (scaled && !EnsureTitleTexels(read.texels, from)) return;
+    if (scaled) DrawTitleTexels(read.texels, from);
+    Resolved& copy = scaled ? read.texels : from;
+    D3D12_RESOURCE_DESC rd = copy.res->GetDesc();
     D3D12_PLACED_SUBRESOURCE_FOOTPRINT fp;
     UINT64 bytes = 0;
     dev_->GetCopyableFootprints(&rd, 0, 1, 0, &fp, nullptr, nullptr, &bytes);
@@ -3793,61 +3851,169 @@ void D3D12Backend::ReadBackResolve(CpuRead& read, Resolved& from) {
                                                    nullptr, IID_PPV_ARGS(&buffer));
         if (FAILED(hr)) return;
     }
-    Transition(from.res.Get(), from.state, D3D12_RESOURCE_STATE_COPY_SOURCE);
+    Transition(copy.res.Get(), copy.state, D3D12_RESOURCE_STATE_COPY_SOURCE);
     D3D12_TEXTURE_COPY_LOCATION to{buffer.Get(), D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT, {}};
     to.PlacedFootprint = fp;
-    D3D12_TEXTURE_COPY_LOCATION texels{from.res.Get(), D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX, {}};
+    D3D12_TEXTURE_COPY_LOCATION texels{copy.res.Get(), D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX, {}};
     L().cl->CopyTextureRegion(&to, 0, 0, 0, &texels, nullptr);
     read.fence[slot] = fence_value_ + 1;
     read.row_pitch[slot] = fp.Footprint.RowPitch;
-    read.scale[slot] = from.scale;
+    read.scale[slot] = copy.scale;
     read.next = (slot + 1) % kReadSlots;
 }
 
-// a host copy at scale into guest memory as the texture lays it out, each title texel the host texel at its centre
-void WriteTexels(const uint8_t* p, uint32_t row_pitch, float scale, const xenos::TextureFetch& t) {
-    uint32_t bytes = xenos::Info(t.format).bytes;
-    uint32_t log2 = uint32_t(std::countr_zero(bytes));
-    // the host holds 20e4 depth as 32 bit floats
-    bool depth = xenos::Info(t.format).convert == xenos::Convert::kDepth24Float;
-    xenos::Level l = xenos::Levels(t)[0];
-    uint8_t* memory = const_cast<uint8_t*>(Guest(l.address));
-    uint32_t w = std::min(t.width, l.pitch_blocks);
-    uint32_t h = std::min(t.height, l.rows_blocks);
-    for (uint32_t y = 0; y < h; y++) {
-        const uint8_t* row = p + size_t((y + 0.5f) * scale) * row_pitch;
-        for (uint32_t x = 0; x < w; x++) {
-            uint8_t texel[16];
-            std::memcpy(texel, row + size_t((x + 0.5f) * scale) * bytes, bytes);
-            if (depth) {
-                float d;
-                std::memcpy(&d, texel, 4);
-                uint32_t v = xenos::Depth24FloatBits(d) << 8;
-                std::memcpy(texel, &v, 4);
-            }
-            xenos::SwapEndian(texel, bytes, t.endian);
-            uint32_t index = t.tiled ? xenos::TiledOffset2D(x, y, l.pitch_blocks, log2) : y * l.pitch_blocks + x;
-            std::memcpy(memory + (size_t(index) << log2), texel, bytes);
-        }
+// a texture of from's title size and format, its RTV slot kept while the CpuRead lives
+bool D3D12Backend::EnsureTitleTexels(Resolved& texels, const Resolved& from) {
+    bool same_size = texels.width == from.width && texels.height == from.height;
+    if (texels.res && texels.format == from.format && same_size) return true;
+    if (texels.res) {
+        Release(std::move(texels.res));
+    } else {
+        if (free_rtv_.empty()) return false;
+        texels.view = free_rtv_.back();
+        free_rtv_.pop_back();
+    }
+    texels.format = from.format;
+    texels.width = from.width;
+    texels.height = from.height;
+    texels.state = D3D12_RESOURCE_STATE_RENDER_TARGET;
+    D3D12_RESOURCE_DESC d = TextureDesc(from.format, from.width, from.height);
+    d.Flags = D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET;
+    D3D12_HEAP_PROPERTIES hp{D3D12_HEAP_TYPE_DEFAULT};
+    HRESULT hr = dev_->CreateCommittedResource(&hp, D3D12_HEAP_FLAG_NONE, &d, texels.state, nullptr,
+                                               IID_PPV_ARGS(&texels.res));
+    if (FAILED(hr)) {
+        free_rtv_.push_back(texels.view);
+        return false;
+    }
+    dev_->CreateRenderTargetView(texels.res.Get(), nullptr, Rtv(texels.view));
+    return true;
+}
+
+// read back at title size, not at the render scale
+void D3D12Backend::DrawTitleTexels(Resolved& texels, Resolved& from) {
+    Transition(from.res.Get(), from.state, D3D12_RESOURCE_STATE_ALL_SHADER_RESOURCE);
+    Transition(texels.res.Get(), texels.state, D3D12_RESOURCE_STATE_RENDER_TARGET);
+    ID3D12Resource* const src[3] = {from.res.Get(), nullptr, nullptr};
+    const DXGI_FORMAT fmt[3] = {from.format, from.format, from.format};
+    float p[8] = {from.scale};
+    Pass(kTitleTexelsHlsl, "texels", from.format, Rtv(texels.view), from.width, from.height, src, fmt, p, -1);
+}
+
+void D3D12Backend::DropCpuRead(uint32_t base) {
+    FinishLanding();
+    auto read = cpu_reads_.find(base);
+    if (read == cpu_reads_.end()) return;
+    Resolved& texels = read->second.texels;
+    if (texels.res) {
+        Release(std::move(texels.res));
+        free_rtv_.push_back(texels.view);
+    }
+    cpu_reads_.erase(read);
+}
+
+// a 32 bit texel's bytes in the order SwapEndian puts them
+uint32_t SwapTexel32(uint32_t v, xenos::Endian e) {
+    switch (e) {
+        case xenos::Endian::Swap8In16: return (v >> 8 & 0x00FF00FF) | (v << 8 & 0xFF00FF00);
+        case xenos::Endian::Swap8In32: return __builtin_bswap32(v);
+        case xenos::Endian::Swap16In32: return v >> 16 | v << 16;
+        default: return v;
     }
 }
 
-// copies the GPU finished, oldest first per texture
+// row y from the host row, columns[x] the byte offset of title texel x in it
+void WriteTexelRow(const TexelLayout& out, const uint8_t* row, const std::vector<size_t>& columns, uint32_t y) {
+    uint32_t bytes = 1u << out.log2;
+    for (uint32_t x = 0; x < columns.size(); x++) {
+        uint32_t index = out.tiled ? xenos::TiledOffset2D(x, y, out.pitch, out.log2) : y * out.pitch + x;
+        uint8_t* to = out.memory + (size_t(index) << out.log2);
+        const uint8_t* from = row + columns[x];
+        if (bytes == 4) {
+            uint32_t v;
+            std::memcpy(&v, from, 4);
+            if (out.depth) v = xenos::Depth24FloatBits(std::bit_cast<float>(v)) << 8;
+            v = SwapTexel32(v, out.endian);
+            std::memcpy(to, &v, 4);
+            continue;
+        }
+        uint8_t texel[16];
+        std::memcpy(texel, from, bytes);
+        xenos::SwapEndian(texel, bytes, out.endian);
+        std::memcpy(to, texel, bytes);
+    }
+}
+
+// rows of a host copy into guest memory as the texture lays it out, each title texel the host texel at its centre
+void WriteBand(const Landing& land, const LandingBand& band) {
+    for (uint32_t y = band.first; y < band.end; y++) {
+        WriteTexelRow(land.out, land.texels + size_t((y + 0.5f) * land.scale) * land.row_pitch, land.columns, y);
+    }
+}
+
+// the newest finished copy of each texture the CPU reads goes to guest memory on the lane pool while the render
+// thread goes on; an older finished one would only be overwritten by it
 void D3D12Backend::LandCpuReads() {
+    FinishLanding();
     uint64_t done = fence_->GetCompletedValue();
     for (auto& [base, read] : cpu_reads_) {
-        xenos::TextureFetch t = xenos::DecodeTextureFetch(read.fetch);
+        int newest = -1;
+        // oldest first
         for (uint32_t i = 0; i < kReadSlots; i++) {
             uint32_t slot = (read.next + i) % kReadSlots;
             if (!read.fence[slot] || read.fence[slot] > done) continue;
-            read.fence[slot] = 0;
-            uint8_t* p = nullptr;
-            if (FAILED(read.buffer[slot]->Map(0, nullptr, reinterpret_cast<void**>(&p)))) continue;
-            WriteTexels(p, read.row_pitch[slot], read.scale[slot], t);
-            D3D12_RANGE none{0, 0};
-            read.buffer[slot]->Unmap(0, &none);
+            if (newest >= 0) read.fence[newest] = 0;
+            newest = int(slot);
         }
+        if (newest >= 0) StartLanding(read, uint32_t(newest));
     }
+    if (landing_bands_.empty()) return;
+    landing_job_ = [this](size_t i) {
+        const LandingBand& band = landing_bands_[i];
+        WriteBand(landings_[band.landing], band);
+    };
+    lane_pool_.Start(landing_bands_.size(), landing_job_);
+}
+
+// the copy in slot mapped and split into bands; the slot stays out of use until FinishLanding
+void D3D12Backend::StartLanding(CpuRead& read, uint32_t slot) {
+    constexpr uint32_t kBandRows = 32;
+    uint8_t* p = nullptr;
+    if (FAILED(read.buffer[slot]->Map(0, nullptr, reinterpret_cast<void**>(&p)))) {
+        read.fence[slot] = 0;
+        return;
+    }
+    read.fence[slot] = kLanding;
+    xenos::TextureFetch t = xenos::DecodeTextureFetch(read.fetch);
+    const xenos::FormatInfo& fi = xenos::Info(t.format);
+    xenos::Level l = xenos::Levels(t)[0];
+    Landing& land = landings_.emplace_back();
+    land.read = &read;
+    land.slot = slot;
+    land.texels = p;
+    land.row_pitch = read.row_pitch[slot];
+    land.scale = read.scale[slot];
+    land.out = {const_cast<uint8_t*>(Guest(l.address)), l.pitch_blocks, uint32_t(std::countr_zero(fi.bytes)), t.tiled,
+                fi.convert == xenos::Convert::kDepth24Float, t.endian};
+    uint32_t w = std::min(t.width, l.pitch_blocks);
+    uint32_t h = std::min(t.height, l.rows_blocks);
+    land.columns.resize(w);
+    for (uint32_t x = 0; x < w; x++) land.columns[x] = size_t((x + 0.5f) * land.scale) * fi.bytes;
+    uint32_t at = uint32_t(landings_.size() - 1);
+    for (uint32_t y = 0; y < h; y += kBandRows) landing_bands_.push_back({at, y, std::min(h, y + kBandRows)});
+}
+
+// the lane pool done with the landings: their copies unmapped and their slots free again
+void D3D12Backend::FinishLanding() {
+    if (landings_.empty()) return;
+    lane_pool_.Wait();
+    D3D12_RANGE none{0, 0};
+    for (Landing& land : landings_) {
+        land.read->buffer[land.slot]->Unmap(0, &none);
+        land.read->fence[land.slot] = 0;
+    }
+    landings_.clear();
+    landing_bands_.clear();
 }
 
 void D3D12Backend::CopyResolve(Target& src, Resolved& dst, const ResolveArgs& r) {
