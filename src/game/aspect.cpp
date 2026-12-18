@@ -1,0 +1,116 @@
+#include "common/aspect.h"
+
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+
+#include <algorithm>
+#include <bit>
+
+#include "app/app.h"
+#include "common/play.h"
+#include "kernel/memory.h"
+#include "xdk/hle.h"
+
+using kernel::CallGuest;
+using kernel::R32;
+using kernel::W32;
+
+namespace {
+
+constexpr double kWidth = 640;
+constexpr double kCentre = kWidth / 2;
+constexpr double kEdge = 1;  // a quad this close to a side reaches it
+
+// nglListAddQuad's quad: four corners of x, y, u, v, colour
+constexpr uint32_t kCorners = 4;
+constexpr uint32_t kCornerBytes = 20;
+constexpr uint32_t kTexture = 0x60;
+
+constexpr uint32_t kMeasure = 0x82134B90;  // (font, characters, width out, height out, x scale, y scale)
+constexpr uint64_t kCheckMs = 250;  // the output's shape is looked up again after this
+
+// in play the HUD keeps its distance from the side it is nearest, by thirds of the screen
+double Anchor(double centre) {
+    if (centre < kWidth / 3) return 0;
+    if (centre > kWidth * 2 / 3) return kWidth;
+    return kCentre;
+}
+
+double Fit(double x, double anchor, double k) { return anchor + (x - anchor) * k; }
+
+// the arguments survive the measuring
+double TextWidth(PPCContext& ctx) {
+    static const uint32_t size = mem::AllocSystem(8);
+    PPCContext saved = ctx;
+    ctx.f[1] = saved.f[4];
+    ctx.f[2] = saved.f[5];
+    CallGuest(ctx, kMeasure, {uint32_t(saved.r[3]), uint32_t(saved.r[4]), size, size + 4});
+    ctx = saved;
+    return double(R32(size));
+}
+
+}  // namespace
+
+namespace cod3 {
+
+float GameAspect() { return app::Widescreen() ? 16.0f / 9.0f : 4.0f / 3.0f; }
+
+float FrameAspect() {
+    app::Mode m = app::CachedOutput();
+    float output = m.height ? float(m.width) / float(m.height) : 0.0f;
+    return std::max(output, GameAspect());
+}
+
+double FitScale() {
+    static double k = 1;
+    static uint64_t checked = 0;
+    uint64_t now = GetTickCount64();
+    if (now - checked < kCheckMs) return k;
+    checked = now;
+    k = double(GameAspect()) / double(FrameAspect());
+    return k;
+}
+
+// fades, bars and overlays across the screen stay across the frame; a picture across it outside play (a loading
+// screen, a movie) keeps its shape, as everything there does
+void FitQuad(uint32_t quad) {
+    double k = FitScale();
+    if (k == 1) return;
+    float left = GF(quad);
+    float right = left;
+    for (uint32_t i = 1; i < kCorners; i++) {
+        left = std::min(left, GF(quad + i * kCornerBytes));
+        right = std::max(right, GF(quad + i * kCornerBytes));
+    }
+    if (left == right) return;
+    bool playing = Playing();
+    bool at_left = left <= kEdge;
+    bool at_right = right >= kWidth - kEdge;
+    bool across = at_left && at_right;
+    if (across && (playing || !R32(quad + kTexture))) return;
+    bool keep_sides = !across;
+    double anchor = playing && !at_left && !at_right ? Anchor((left + right) / 2) : kCentre;
+    for (uint32_t i = 0; i < kCorners; i++) {
+        uint32_t at = quad + i * kCornerBytes;
+        float x = GF(at);
+        bool side = (at_left && x <= kEdge) || (at_right && x >= kWidth - kEdge);
+        if (keep_sides && side) continue;
+        W32(at, std::bit_cast<uint32_t>(float(Fit(x, anchor, k))));
+    }
+}
+
+// f1 the line's left, f4 its x scale
+void FitText(PPCContext& ctx) {
+    double k = FitScale();
+    if (k == 1) return;
+    double anchor = Playing() ? Anchor(ctx.f[1] + TextWidth(ctx) / 2) : kCentre;
+    ctx.f[1] = Fit(ctx.f[1], anchor, k);
+    ctx.f[4] *= k;
+}
+
+}  // namespace cod3

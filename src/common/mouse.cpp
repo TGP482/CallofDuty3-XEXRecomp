@@ -95,7 +95,7 @@ std::optional<ScreenPoint> MenuPointer() {
     if (g_captured || !keys::Listening() || !GetCursorPos(&p) || !ScreenToClient(Hwnd(), &p)) return std::nullopt;
     if (!GetClientRect(Hwnd(), &r) || !PtInRect(&r, p)) return std::nullopt;
     // the frame sits in the middle of the window at the console's shape
-    float shape = app::Widescreen() ? 16.0f / 9.0f : 4.0f / 3.0f;
+    float shape = app::FrameAspect();
     float width = std::min(float(r.right), float(r.bottom) * shape);
     float height = width / shape;
     float x = float(p.x) - (float(r.right) - width) / 2;

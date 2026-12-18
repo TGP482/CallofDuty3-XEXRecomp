@@ -3,6 +3,7 @@
 #include <bit>
 #include <cmath>
 
+#include "common/aspect.h"
 #include "common/play.h"
 #include "common/settings.h"
 #include "xdk/hle.h"
@@ -31,6 +32,7 @@ constexpr float kBlendMs = 500.0f;
 // cgame, a struct per client
 constexpr uint32_t kCgame = 0x82A98D90;
 constexpr uint32_t kCgameBytes = 5840;
+constexpr uint32_t kFovX = 4464;  // the view's, in degrees
 constexpr uint32_t kViewOrigin = 4480;
 constexpr uint32_t kViewLeft = 4508;
 constexpr uint32_t kViewUp = 4520;
@@ -138,6 +140,10 @@ PPC_FUNC(sub_82443A98) {
     g_gun_scale = HalfTan(ViewFov(setting, ctx, base)) / HalfTan(gun);
     __imp__sub_82443A98(ctx, base);
     StoreFloat(kDetailScale, GF(kDetailScale) / float(Get().draw_distance));
+    // a frame wider than the console's shows more at the sides
+    uint32_t fov_x = kCgame + ClientIndex() * kCgameBytes + kFovX;
+    float wider = FrameAspect() / GameAspect();
+    if (wider > 1) StoreFloat(fov_x, FromHalfTan(HalfTan(GF(fov_x)) * wider));
 }
 
 // (scene view): draws the view weapon, a scene of its own
