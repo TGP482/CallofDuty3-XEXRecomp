@@ -89,6 +89,13 @@ uint16_t HeldButtons(const ActionButton (&map)[N]) {
     return buttons;
 }
 
+// keys already down, such as the use that started it, count only once pressed again
+template <size_t N>
+void SpendHeld(const ActionButton (&map)[N]) {
+    for (const ActionButton& m : map)
+        for (int slot = 0; slot < keys::kSlots; slot++) keys::Spend(keys::Key(m.action, slot));
+}
+
 // a new button press, a pulled trigger or a pushed stick; a drifting stick stays under the threshold
 bool PadUsed(const input::Pad& pad) {
     static std::atomic<uint16_t> last{0};
@@ -185,9 +192,13 @@ void BattlePad(input::Pad& pad) {
 }
 
 void PlayPad(input::Pad& pad) {
+    static bool was_battle = false;
     if (keys::Down(VK_ESCAPE)) pad.buttons |= input::kStart;
     if (keys::Held(keys::kScores)) pad.buttons |= input::kBack;
-    if (InBattleAction()) BattlePad(pad);
+    bool battle = InBattleAction();
+    if (battle && !was_battle) SpendHeld(kBattleButtons);
+    was_battle = battle;
+    if (battle) BattlePad(pad);
     else if (Driving()) pad.buttons |= HeldButtons(kDrivingButtons);
 }
 
