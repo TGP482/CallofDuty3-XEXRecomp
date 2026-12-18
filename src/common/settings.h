@@ -20,6 +20,7 @@ struct Settings {
     bool pc_hud = true;  // Call of Duty 2's PC layout
     bool hit_indicator = true;
     bool smaa = false;
+    bool ssao = false;
     uint32_t draw_distance = 1;  // times the game's own
     bool objective_glow = true;
     bool shadows = true;

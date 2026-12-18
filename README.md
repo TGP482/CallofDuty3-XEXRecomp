@@ -33,6 +33,7 @@ This port was created using the [Xbox 360 XEX Recomp](https://github.com/TGP482/
 - **Multisample Antialiasing (MSAA)** - Enables 2x, 4x or 8x MSAA to smooth jagged edges while preserving a sharp image.
 - **Subpixel Morphological Antialiasing (SMAA)** - Enables SMAA to smooth jagged edges across the whole frame with a softer image. SMAA also smooths alpha-tested edges such as fences and foliage, and can be combined with MSAA.
 - **Anisotropic Filtering** - Forces the selected anisotropic filtering level on all textures.
+- **Ambient Occlusion** - Added screen space ambient occlusion support, soft contact shadows where surfaces meet.
 - **Draw Distance** - Keeps characters, props and objects at full detail from further away, by up to 8x.
 - **Objective Glow** - Shows the pulsing gold glow on objectives such as weapons, explosives and radios.
 - **Shadows** - Toggles the shadows cast by characters and objects.

@@ -34,7 +34,9 @@
 
 #include "app/app.h"
 #include "common/settings.h"
+#include "common/ssao.h"
 #include "d3d/smaa.h"
+#include "d3d/ssao.h"
 #include "d3d/smaa_textures.h"
 #include "backends/imgui_impl_dx11.h"
 #include "backends/imgui_impl_win32.h"
@@ -523,6 +525,9 @@ private:
     bool EnsureHdrShaders();
     bool EnsureSmaa(uint32_t w, uint32_t h);
     ID3D11ShaderResourceView* Smaa(ID3D11ShaderResourceView* src);
+    bool SsaoBefore(const State& s, const Bound& b);
+    bool EnsureAo(bool ms, uint32_t w, uint32_t h);
+    void Ssao(Target& rt, Target& ds);
     void BlitToSwap(ID3D11ShaderResourceView* src, uint32_t swizzle, uint32_t w, uint32_t h,
                     ID3D11RenderTargetView* rtv);
     void DrawFront(const xenos::TextureFetch& t, ID3D11RenderTargetView* rtv);
@@ -585,6 +590,16 @@ private:
     ComPtr<ID3D11SamplerState> point_;
     uint32_t smaa_w_ = 0, smaa_h_ = 0;
     bool smaa_failed_ = false;  // its shaders didn't compile, so not tried every frame
+    // ambient occlusion: this frame's point for it, its targets at the frame's size, shaders by multisampled depth
+    SsaoFrame ssao_;
+    ComPtr<ID3D11Texture2D> ao_[2];
+    ComPtr<ID3D11RenderTargetView> ao_rtv_[2];
+    ComPtr<ID3D11ShaderResourceView> ao_srv_[2];
+    uint32_t ao_w_ = 0, ao_h_ = 0;
+    ComPtr<ID3D11VertexShader> ao_vs_[2];
+    ComPtr<ID3D11PixelShader> ao_ps_[2][3];
+    ComPtr<ID3D11BlendState> multiply_;
+    bool ao_failed_ = false;
     uint32_t guest_w_ = 0, guest_h_ = 0;
     float scale_ = 1;
     uint32_t msaa_ = 1;      // host samples of the title's multisampled targets
@@ -1908,6 +1923,8 @@ void D3D11Backend::Draw(const State& s, const DrawArgs& a) {
     if (!BindTargets(s, ps_info, k, bound)) return;
     // saving the last target drew passes over what this draw set
     if (cap_ && bound.rt && CapStep(bound.rt)) BindTargets(s, ps_info, k, bound);
+    // the occlusion passes bound their own targets
+    if (cod3::Get().ssao && SsaoBefore(s, bound)) BindTargets(s, ps_info, k, bound);
     FillKeyStates(s, bound.scale, k);
     // a point's quad faces either way
     if (a.prim == kPrimPointList) k.su_mode &= ~3u;
@@ -2403,6 +2420,121 @@ void D3D11Backend::DrawFront(const xenos::TextureFetch& t, ID3D11RenderTargetVie
     }
 }
 
+// on the frame's own targets, the draw SsaoFrame picks: the occlusion drawn before it
+bool D3D11Backend::SsaoBefore(const State& s, const Bound& b) {
+    if (!b.rt || !b.ds || b.rt->width < guest_w_ || b.rt->height < guest_h_ || b.ds->samples != b.rt->samples) {
+        return false;
+    }
+    if (!ssao_.Before(s.Reg(kRbDepthControl), s.Reg(kRbBlendControl0), s.Reg(kRbColorMask))) return false;
+    Ssao(*b.rt, *b.ds);
+    return true;
+}
+
+// the shaders for a depth multisampled or not, the blend once, the targets at w x h
+bool D3D11Backend::EnsureAo(bool ms, uint32_t w, uint32_t h) {
+    if (ao_failed_) return false;
+    if (!ao_vs_[ms]) {
+        // the host holds the title's depth flipped: far at 1
+        const std::string& src = SsaoSource(ms, false);
+        std::vector<uint8_t> code;
+        bool built = CompileHlsl("#define vs main\n" + src, L"vs_5_0", code, ShaderTarget::Dxbc) &&
+                     SUCCEEDED(dev_->CreateVertexShader(code.data(), code.size(), nullptr, &ao_vs_[ms]));
+        for (int i = 0; built && i < 3; i++) {
+            std::string ps = std::string("#define ") + SsaoEntry(SsaoPass(i)) + " main\n" + src;
+            built = CompileHlsl(ps, L"ps_5_0", code, ShaderTarget::Dxbc) &&
+                    SUCCEEDED(dev_->CreatePixelShader(code.data(), code.size(), nullptr, &ao_ps_[ms][i]));
+        }
+        if (!built) {
+            LOGE("D3D11: ambient occlusion's shaders failed");
+            ao_vs_[ms].Reset();
+            ao_failed_ = true;
+            return false;
+        }
+    }
+    if (!multiply_) {
+        D3D11_BLEND_DESC bd{};
+        D3D11_RENDER_TARGET_BLEND_DESC& b = bd.RenderTarget[0];
+        b.BlendEnable = TRUE;
+        b.SrcBlend = D3D11_BLEND_ZERO;
+        b.DestBlend = D3D11_BLEND_SRC_COLOR;
+        b.SrcBlendAlpha = D3D11_BLEND_ZERO;
+        b.DestBlendAlpha = D3D11_BLEND_ONE;
+        b.BlendOp = b.BlendOpAlpha = D3D11_BLEND_OP_ADD;
+        b.RenderTargetWriteMask = D3D11_COLOR_WRITE_ENABLE_RED | D3D11_COLOR_WRITE_ENABLE_GREEN |
+                                  D3D11_COLOR_WRITE_ENABLE_BLUE;
+        if (FAILED(dev_->CreateBlendState(&bd, &multiply_))) return false;
+    }
+    if (ao_[1] && ao_w_ == w && ao_h_ == h) return true;
+    ao_w_ = ao_h_ = 0;
+    for (int i = 0; i < 2; i++) {
+        ao_rtv_[i].Reset();
+        ao_srv_[i].Reset();
+        ao_[i].Reset();
+        D3D11_TEXTURE2D_DESC d{};
+        d.Width = w;
+        d.Height = h;
+        d.MipLevels = d.ArraySize = 1;
+        d.Format = DXGI_FORMAT_R8_UNORM;
+        d.SampleDesc.Count = 1;
+        d.BindFlags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE;
+        if (FAILED(dev_->CreateTexture2D(&d, nullptr, &ao_[i])) ||
+            FAILED(dev_->CreateRenderTargetView(ao_[i].Get(), nullptr, &ao_rtv_[i])) ||
+            FAILED(dev_->CreateShaderResourceView(ao_[i].Get(), nullptr, &ao_srv_[i]))) {
+            LOGE("D3D11: no %ux%u ambient occlusion target", w, h);
+            ao_[1].Reset();
+            return false;
+        }
+    }
+    ao_w_ = w;
+    ao_h_ = h;
+    return true;
+}
+
+// occlusion from ds, blurred across into ao_[1], then blurred down into rt
+void D3D11Backend::Ssao(Target& rt, Target& ds) {
+    float p[8];
+    if (!cod3::SsaoView(p + 4) || !ds.srv) return;
+    uint32_t w = uint32_t(std::ceil(guest_w_ * rt.scale));
+    uint32_t h = uint32_t(std::ceil(guest_h_ * rt.scale));
+    bool ms = ds.samples > 1;
+    if (!EnsureAo(ms, w, h)) return;
+    p[0] = 1.0f / w;
+    p[1] = 1.0f / h;
+    p[2] = float(w);
+    p[3] = float(h);
+    Reserve(consts_, kDrawConsts);
+    Alloc a = Upload(consts_, sizeof(p), kCbAlign);
+    if (a.cpu) std::memcpy(a.cpu, p, sizeof(p));
+    Unmap();
+    UINT first = a.offset / 16;
+    UINT count = kCbAlign / 16;
+    D3D11_VIEWPORT vp{0, 0, float(w), float(h), 0, 1};
+    RECT sc{0, 0, LONG(w), LONG(h)};
+    // the depth is read, so nothing holds it as a target
+    ctx_->OMSetRenderTargets(0, nullptr, nullptr);
+    ctx_->VSSetShader(ao_vs_[ms].Get(), nullptr, 0);
+    ctx_->PSSetConstantBuffers1(1, 1, consts_.buffer.GetAddressOf(), &first, &count);
+    ctx_->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+    ctx_->RSSetState(pass_raster_.Get());
+    ctx_->RSSetViewports(1, &vp);
+    ctx_->RSSetScissorRects(1, &sc);
+    ctx_->OMSetDepthStencilState(pass_depth_[0].Get(), 0);
+    ID3D11RenderTargetView* targets[3] = {ao_rtv_[0].Get(), ao_rtv_[1].Get(), rt.rtv.Get()};
+    ID3D11ShaderResourceView* const inputs[3][2] = {{ds.srv.Get(), nullptr},
+                                                    {ds.srv.Get(), ao_srv_[0].Get()},
+                                                    {ds.srv.Get(), ao_srv_[1].Get()}};
+    ID3D11ShaderResourceView* none[2] = {};
+    for (int i = 0; i < 3; i++) {
+        ctx_->OMSetRenderTargets(1, &targets[i], nullptr);
+        ctx_->OMSetBlendState(i == 2 ? multiply_.Get() : nullptr, nullptr, 0xFFFFFFFF);
+        ctx_->PSSetShader(ao_ps_[ms][i].Get(), nullptr, 0);
+        ctx_->PSSetShaderResources(0, 2, inputs[i]);
+        ctx_->Draw(3, 0);
+        ctx_->PSSetShaderResources(0, 2, none);
+    }
+    Unbind();
+}
+
 // SMAA's shaders, lookups and point sampler once, its targets at w x h
 bool D3D11Backend::EnsureSmaa(uint32_t w, uint32_t h) {
     if (smaa_failed_) return false;
@@ -2578,6 +2710,7 @@ void D3D11Backend::ShowFrame(const xenos::TextureFetch& t) {
 
 void D3D11Backend::Present(const uint32_t front[6]) {
     xenos::TextureFetch t = xenos::DecodeTextureFetch(front);
+    ssao_ = {};
     if (cap_) {
         FinishCapture(t);
     } else if (g_capture.exchange(false)) {

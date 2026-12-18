@@ -30,7 +30,9 @@
 
 #include "app/app.h"
 #include "common/settings.h"
+#include "common/ssao.h"
 #include "d3d/smaa.h"
+#include "d3d/ssao.h"
 #include "d3d/smaa_textures.h"
 #include "backends/imgui_impl_dx12.h"
 #include "backends/imgui_impl_win32.h"
@@ -115,6 +117,11 @@ constexpr uint32_t kSmaaRtv = kOutRtv + kOutTargets;
 constexpr uint32_t kSmaaTargets = 3;
 constexpr DXGI_FORMAT kSmaaFormats[kSmaaTargets] = {DXGI_FORMAT_R8G8_UNORM, DXGI_FORMAT_R8G8B8A8_UNORM,
                                                     DXGI_FORMAT_R16G16B16A16_FLOAT};
+// ambient occlusion's raw pass and first blur
+constexpr uint32_t kAoRtv = kSmaaRtv + kSmaaTargets;
+constexpr uint32_t kAoTargets = 2;
+constexpr DXGI_FORMAT kAoFormat = DXGI_FORMAT_R8_UNORM;
+constexpr float kMultiplyBlend = -2;  // EnsurePassPipeline's blend: the target times the colour, alpha kept
 
 enum : uint32_t {
     kRootVsConsts,
@@ -888,7 +895,11 @@ private:
     void CopyResolved(Resolved& from, Resolved& to, const Rect& src, const Rect& dst);
 
     // passes
-    ID3D12PipelineState* EnsurePassPipeline(const std::string& hlsl, const char* entry, DXGI_FORMAT rtv, float blend);
+    ID3D12PipelineState* EnsurePassPipeline(const std::string& hlsl, const char* entry, DXGI_FORMAT rtv, float blend,
+                                            uint32_t samples = 1);
+    bool SsaoBefore(const State& s, const Bound& b);
+    bool EnsureAo(uint32_t w, uint32_t h);
+    void Ssao(Target& rt, Target& ds);
     void ShaderView(ID3D12Resource* res, DXGI_FORMAT fmt, uint32_t slot);
     void FullScreen(ID3D12PipelineState* pso, uint32_t views, const float p[8]);
 
@@ -949,6 +960,11 @@ private:
     D3D12_RESOURCE_STATES smaa_state_[kSmaaTargets] = {};
     ComPtr<ID3D12Resource> smaa_lut_[2];
     uint32_t smaa_w_ = 0, smaa_h_ = 0;
+    // ambient occlusion: this frame's point for it, then its targets at the frame's size
+    SsaoFrame ssao_;
+    ComPtr<ID3D12Resource> ao_[kAoTargets];
+    D3D12_RESOURCE_STATES ao_state_[kAoTargets] = {};
+    uint32_t ao_w_ = 0, ao_h_ = 0;
     uint32_t guest_w_ = 0, guest_h_ = 0;
     float scale_ = 1;
     uint32_t msaa_ = 1;      // host samples of the title's multisampled targets
@@ -1261,7 +1277,7 @@ void D3D12Backend::CreateHeaps() {
         D3D12_CPU_DESCRIPTOR_HANDLE cpu = heap->GetCPUDescriptorHandleForHeapStart();
         for (uint32_t i = 0; i < kSamplerCount; i++) dev_->CreateSampler(&fill, {cpu.ptr + SIZE_T(i) * sampler_inc_});
     }
-    rtv_inc_ = make(D3D12_DESCRIPTOR_HEAP_TYPE_RTV, kSmaaRtv + kSmaaTargets, false, rtv_heap_);
+    rtv_inc_ = make(D3D12_DESCRIPTOR_HEAP_TYPE_RTV, kAoRtv + kAoTargets, false, rtv_heap_);
     dsv_inc_ = make(D3D12_DESCRIPTOR_HEAP_TYPE_DSV, kDsvCount, false, dsv_heap_);
     make(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV, 1, true, ui_heap_);
     make(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV, kPsTextures + kFrames, false, copy_heap_);
@@ -3393,6 +3409,12 @@ void D3D12Backend::Draw(const State& s, const DrawArgs& a) {
         k = unbound;
         if (!BindTargets(s, ps_info, k, bound)) return;
     }
+    // the occlusion passes bound their own views and targets
+    if (cod3::Get().ssao && SsaoBefore(s, bound)) {
+        k = unbound;
+        BindViews(s, vs->info, ps_info);
+        if (!BindTargets(s, ps_info, k, bound)) return;
+    }
     // saving the last target submitted the list this draw's views and targets were set on
     if (cap_ && bound.rt && CapStep(bound.rt)) {
         BindViews(s, vs->info, ps_info);
@@ -3983,6 +4005,78 @@ void D3D12Backend::DrawFront(const xenos::TextureFetch& t, DXGI_FORMAT rtv, D3D1
     }
 }
 
+// on the frame's own targets, the draw SsaoFrame picks: the occlusion drawn before it
+bool D3D12Backend::SsaoBefore(const State& s, const Bound& b) {
+    if (!b.rt || !b.ds || b.rt->width < guest_w_ || b.rt->height < guest_h_ || b.ds->samples != b.rt->samples) {
+        return false;
+    }
+    if (!ssao_.Before(s.Reg(kRbDepthControl), s.Reg(kRbBlendControl0), s.Reg(kRbColorMask))) return false;
+    Ssao(*b.rt, *b.ds);
+    return true;
+}
+
+bool D3D12Backend::EnsureAo(uint32_t w, uint32_t h) {
+    if (ao_[1] && ao_w_ == w && ao_h_ == h) return true;
+    ao_w_ = ao_h_ = 0;
+    for (uint32_t i = 0; i < kAoTargets; i++) {
+        if (ao_[i]) Release(std::move(ao_[i]));
+        D3D12_HEAP_PROPERTIES hp{D3D12_HEAP_TYPE_DEFAULT};
+        D3D12_RESOURCE_DESC d = TextureDesc(kAoFormat, w, h);
+        d.Flags = D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET;
+        ao_state_[i] = D3D12_RESOURCE_STATE_RENDER_TARGET;
+        if (FAILED(dev_->CreateCommittedResource(&hp, D3D12_HEAP_FLAG_NONE, &d, ao_state_[i], nullptr,
+                                                 IID_PPV_ARGS(&ao_[i])))) {
+            LOGE("D3D12: no %ux%u ambient occlusion target", w, h);
+            ao_[1].Reset();
+            return false;
+        }
+        dev_->CreateRenderTargetView(ao_[i].Get(), nullptr, Rtv(kAoRtv + i));
+    }
+    ao_w_ = w;
+    ao_h_ = h;
+    return true;
+}
+
+// occlusion from ds, blurred across into ao_[1], then blurred down into rt
+void D3D12Backend::Ssao(Target& rt, Target& ds) {
+    float p[8];
+    if (!cod3::SsaoView(p + 4)) return;
+    uint32_t w = uint32_t(std::ceil(guest_w_ * rt.scale));
+    uint32_t h = uint32_t(std::ceil(guest_h_ * rt.scale));
+    if (!EnsureAo(w, h)) return;
+    p[0] = 1.0f / w;
+    p[1] = 1.0f / h;
+    p[2] = float(w);
+    p[3] = float(h);
+    // the title keeps far at 0
+    const std::string& hlsl = SsaoSource(ds.samples > 1, true);
+    constexpr DXGI_FORMAT kDepthRead = DXGI_FORMAT_R32_FLOAT_X8X24_TYPELESS;
+    Transition(ds.res.Get(), ds.state, D3D12_RESOURCE_STATE_ALL_SHADER_RESOURCE);
+    for (uint32_t i = 0; i < kAoTargets; i++) {
+        Transition(ao_[i].Get(), ao_state_[i], D3D12_RESOURCE_STATE_RENDER_TARGET);
+        ID3D12Resource* const src[3] = {ds.res.Get(), i ? ao_[0].Get() : nullptr, nullptr};
+        const DXGI_FORMAT fmt[3] = {kDepthRead, kAoFormat, kAoFormat};
+        SsaoPass pass = i ? SsaoPass::BlurX : SsaoPass::Occlusion;
+        Pass(hlsl.c_str(), SsaoEntry(pass), kAoFormat, Rtv(kAoRtv + i), w, h, src, fmt, p, -1);
+        Transition(ao_[i].Get(), ao_state_[i], D3D12_RESOURCE_STATE_ALL_SHADER_RESOURCE);
+    }
+    const char* entry = SsaoEntry(SsaoPass::BlurY);
+    ID3D12PipelineState* pso = EnsurePassPipeline(hlsl, entry, rt.fmt, kMultiplyBlend, rt.samples);
+    if (!pso) return;
+    uint32_t views = AllocViews(kPsTextures);
+    ShaderView(ds.res.Get(), kDepthRead, views);
+    ShaderView(ao_[1].Get(), kAoFormat, views + 1);
+    NullViews(views + 2, kPsTextures - 2);
+    Transition(rt.res.Get(), rt.state, D3D12_RESOURCE_STATE_RENDER_TARGET);
+    D3D12_CPU_DESCRIPTOR_HANDLE rh = Rtv(rt.view);
+    L().cl->OMSetRenderTargets(1, &rh, FALSE, nullptr);
+    D3D12_VIEWPORT vp{0, 0, float(w), float(h), 0, 1};
+    D3D12_RECT sc{0, 0, LONG(w), LONG(h)};
+    L().cl->RSSetViewports(1, &vp);
+    L().cl->RSSetScissorRects(1, &sc);
+    FullScreen(pso, views, p);
+}
+
 // SMAA's targets at w x h, and its lookups once
 bool D3D12Backend::EnsureSmaa(uint32_t w, uint32_t h) {
     if (!smaa_lut_[0]) {
@@ -4107,6 +4201,7 @@ void D3D12Backend::ShowFrame(const xenos::TextureFetch& t) {
 
 void D3D12Backend::Present(const uint32_t front[6]) {
     xenos::TextureFetch t = xenos::DecodeTextureFetch(front);
+    ssao_ = {};
     if (cap_) {
         FinishCapture(t);
     } else if (g_capture.exchange(false)) {
@@ -4205,8 +4300,9 @@ ID3D12Resource* D3D12Backend::Feedback(Target& t) {
 
 // a full screen pipeline of hlsl's vs and entry, kept by its source; null when it cannot be made
 ID3D12PipelineState* D3D12Backend::EnsurePassPipeline(const std::string& hlsl, const char* entry, DXGI_FORMAT rtv,
-                                                      float blend) {
-    uint64_t seed = uint64_t(rtv) << 1 | (blend >= 0 ? 1 : 0);
+                                                      float blend, uint32_t samples) {
+    uint64_t mode = blend == kMultiplyBlend ? 2 : blend >= 0 ? 1 : 0;
+    uint64_t seed = uint64_t(samples) << 32 | uint64_t(rtv) << 2 | mode;
     uint64_t key = Hash64(entry, std::strlen(entry), Hash64(hlsl.data(), hlsl.size(), seed));
     auto& pso = pass_pipelines_[key];
     if (pso) return pso.Get();
@@ -4225,6 +4321,15 @@ ID3D12PipelineState* D3D12Backend::EnsurePassPipeline(const std::string& hlsl, c
         b.SrcBlend = b.SrcBlendAlpha = D3D12_BLEND_BLEND_FACTOR;
         b.DestBlend = b.DestBlendAlpha = D3D12_BLEND_INV_BLEND_FACTOR;
         b.BlendOp = b.BlendOpAlpha = D3D12_BLEND_OP_ADD;
+    } else if (blend == kMultiplyBlend) {
+        b.BlendEnable = TRUE;
+        b.SrcBlend = D3D12_BLEND_ZERO;
+        b.DestBlend = D3D12_BLEND_SRC_COLOR;
+        b.SrcBlendAlpha = D3D12_BLEND_ZERO;
+        b.DestBlendAlpha = D3D12_BLEND_ONE;
+        b.BlendOp = b.BlendOpAlpha = D3D12_BLEND_OP_ADD;
+        b.RenderTargetWriteMask = D3D12_COLOR_WRITE_ENABLE_RED | D3D12_COLOR_WRITE_ENABLE_GREEN |
+                                  D3D12_COLOR_WRITE_ENABLE_BLUE;
     }
     d.SampleMask = UINT_MAX;
     d.RasterizerState.FillMode = D3D12_FILL_MODE_SOLID;
@@ -4232,7 +4337,7 @@ ID3D12PipelineState* D3D12Backend::EnsurePassPipeline(const std::string& hlsl, c
     d.PrimitiveTopologyType = D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;
     d.NumRenderTargets = 1;
     d.RTVFormats[0] = rtv;
-    d.SampleDesc.Count = 1;
+    d.SampleDesc.Count = samples;
     if (FAILED(dev_->CreateGraphicsPipelineState(&d, IID_PPV_ARGS(&pso)))) return nullptr;
     return pso.Get();
 }
@@ -4243,6 +4348,7 @@ void D3D12Backend::ShaderView(ID3D12Resource* res, DXGI_FORMAT fmt, uint32_t slo
     v.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
     v.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
     v.Texture2D.MipLevels = 1;
+    if (res && res->GetDesc().SampleDesc.Count > 1) v.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2DMS;
     dev_->CreateShaderResourceView(res, &v, ViewCpu(slot));
 }
 

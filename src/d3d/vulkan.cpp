@@ -36,7 +36,9 @@
 
 #include "app/app.h"
 #include "common/settings.h"
+#include "common/ssao.h"
 #include "d3d/smaa.h"
+#include "d3d/ssao.h"
 #include "d3d/smaa_textures.h"
 #include "backends/imgui_impl_vulkan.h"
 #include "backends/imgui_impl_win32.h"
@@ -709,7 +711,20 @@ struct PassConstants {
     float mix[12] = {};  // FrameColour's rows, the shown frame only
 };
 
-enum class Pass : uint32_t { Resolve, ResolveMs, ResolveFilter, Blit, Hdr10, SmaaEdges, SmaaWeights, SmaaBlend, Count };
+enum class Pass : uint32_t {
+    Resolve,
+    ResolveMs,
+    ResolveFilter,
+    Blit,
+    Hdr10,
+    SmaaEdges,
+    SmaaWeights,
+    SmaaBlend,
+    SsaoOcclusion,
+    SsaoBlurX,
+    SsaoBlurY,  // multiplied into its target
+    Count
+};
 
 // XEX_PERF: what one second of frames cost, logged once a second
 struct Perf {
@@ -903,7 +918,7 @@ private:
     bool Async() const { return app::Get().async_shaders && !cap_; }
     VkPipeline EnsurePipeline(const PipelineKey& k);
     VkPipeline MakePipeline(const PipelineKey& k);
-    VkPipeline EnsurePass(Pass p, VkFormat format, uint32_t samples = 1);
+    VkPipeline EnsurePass(Pass p, VkFormat format, uint32_t samples = 1, bool ms_depth = false);
 
     // textures
     Resolved* FindResolved(const xenos::TextureFetch& t, const TextureBinding& b);
@@ -934,6 +949,9 @@ private:
         VkFormat colors[kColorSlots] = {};
         uint32_t samples = 1;
     };
+    bool SsaoBefore(const State& s, const Bound& b);
+    bool EnsureAo(uint32_t w, uint32_t h);
+    void Ssao(Target& rt, Target& ds);
     bool BindTargets(const State& s, const ShaderInfo& ps, Bound& b);
     void FillKeyStates(const State& s, float scale, StateKey& k) const;
     bool UploadIndices(const DrawArgs& a, VkPrimitiveTopology& topo, uint32_t& count, uint32_t& min, uint32_t& max);
@@ -1051,6 +1069,9 @@ private:
     // SMAA: its targets at the frame's size, then its area and search lookups
     Image smaa_[kSmaaTargets];
     Image smaa_lut_[2];
+    // ambient occlusion: this frame's point for it, then its targets at the frame's size
+    SsaoFrame ssao_;
+    Image ao_[2];
     uint32_t swap_w_ = 0;
     uint32_t swap_h_ = 0;
     bool vsync_ = true;
@@ -1237,6 +1258,7 @@ VulkanBackend::~VulkanBackend() {
         for (Image& o : out_) DestroyImage(o);
         for (Image& o : smaa_) DestroyImage(o);
         for (Image& o : smaa_lut_) DestroyImage(o);
+        for (Image& o : ao_) DestroyImage(o);
         vkDestroySemaphore(device_, timeline_, nullptr);
         vkDestroyQueryPool(device_, query_pool_, nullptr);
         vkDestroyPipelineCache(device_, cache_, nullptr);
@@ -2530,16 +2552,19 @@ VkPipeline VulkanBackend::MakePipeline(const PipelineKey& k) {
 }
 
 // kPassHlsl's vertex shader and the pass's pixel shader into format, made once; null when they can't be
-VkPipeline VulkanBackend::EnsurePass(Pass p, VkFormat format, uint32_t samples) {
-    uint64_t key = uint64_t(p) | uint64_t(format) << 8 | uint64_t(samples) << 40;
+VkPipeline VulkanBackend::EnsurePass(Pass p, VkFormat format, uint32_t samples, bool ms_depth) {
+    uint64_t key = uint64_t(p) | uint64_t(format) << 8 | uint64_t(samples) << 40 | uint64_t(ms_depth) << 48;
     auto [it, added] = pass_pipelines_.try_emplace(key, VK_NULL_HANDLE);
     if (!added) return it->second;
     static const char* const kEntries[] = {"resolve", "resolve", "resolve", "blit", "hdr10",
-                                           "smaa_edges", "smaa_weights", "smaa_blend"};
+                                           "smaa_edges", "smaa_weights", "smaa_blend",
+                                           "occlusion", "blur_x", "blur_y"};
     std::string defs = std::string("#define MS ") + (p == Pass::ResolveMs ? "1" : "0") + "\n#define FILTER " +
                        (p == Pass::ResolveFilter ? "1" : "0") + "\n";
     std::string body = p == Pass::Hdr10 ? std::string(kHdr10Hlsl) : defs + kPassHlsl;
     if (p >= Pass::SmaaEdges) body = SmaaSource(SmaaPass(uint32_t(p) - uint32_t(Pass::SmaaEdges)));
+    // the host holds the title's depth flipped: far at 1
+    if (p >= Pass::SsaoOcclusion) body = SsaoSource(ms_depth, false);
     auto module = [&](const std::string& src, const wchar_t* profile) {
         uint64_t hash = Hash64(src.data(), src.size(), uint64_t(profile[0]));
         VkShaderModule& m = pass_modules_[hash];
@@ -2567,6 +2592,16 @@ VkPipeline VulkanBackend::EnsurePass(Pass p, VkFormat format, uint32_t samples) 
     VkPipelineDepthStencilStateCreateInfo ds{VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO};
     VkPipelineColorBlendAttachmentState blend{};
     blend.colorWriteMask = kAllChannels;
+    if (p == Pass::SsaoBlurY) {
+        blend.blendEnable = VK_TRUE;
+        blend.srcColorBlendFactor = VK_BLEND_FACTOR_ZERO;
+        blend.dstColorBlendFactor = VK_BLEND_FACTOR_SRC_COLOR;
+        blend.colorBlendOp = VK_BLEND_OP_ADD;
+        blend.srcAlphaBlendFactor = VK_BLEND_FACTOR_ZERO;
+        blend.dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE;
+        blend.alphaBlendOp = VK_BLEND_OP_ADD;
+        blend.colorWriteMask = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT | VK_COLOR_COMPONENT_B_BIT;
+    }
     VkPipelineColorBlendStateCreateInfo cb{VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO};
     cb.attachmentCount = 1;
     cb.pAttachments = &blend;
@@ -3434,6 +3469,12 @@ void VulkanBackend::Draw(const State& s, const DrawArgs& a) {
         ps_set = BindTextures(s, ps_info, ShaderStage::Pixel, kPsTextures);
         BindTargets(s, ps_info, bound);
     }
+    // the occlusion passes bound their own views and targets
+    if (cod3::Get().ssao && SsaoBefore(s, bound)) {
+        vs_set = BindTextures(s, vs->info, ShaderStage::Vertex, kVsTextures);
+        ps_set = BindTextures(s, ps_info, ShaderStage::Pixel, kPsTextures);
+        if (!vs_set || !ps_set || !BindTargets(s, ps_info, bound)) return;
+    }
     FillKeyStates(s, bound.scale, k);
     // a point's quad faces either way
     if (a.prim == kPrimPointList) k.su_mode &= ~3u;
@@ -3909,6 +3950,78 @@ void VulkanBackend::DrawFront(const xenos::TextureFetch& t, Image& dst) {
     }
 }
 
+// on the frame's own targets, the draw SsaoFrame picks: the occlusion drawn before it
+bool VulkanBackend::SsaoBefore(const State& s, const Bound& b) {
+    if (!b.rt || !b.ds || b.rt->width < guest_w_ || b.rt->height < guest_h_ || b.ds->samples != b.rt->samples) {
+        return false;
+    }
+    if (!ssao_.Before(s.Reg(kRbDepthControl), s.Reg(kRbBlendControl0), s.Reg(kRbColorMask))) return false;
+    Ssao(*b.rt, *b.ds);
+    return true;
+}
+
+bool VulkanBackend::EnsureAo(uint32_t w, uint32_t h) {
+    if (ao_[1].image && ao_[1].w == w && ao_[1].h == h) return true;
+    for (Image& img : ao_) {
+        if (img.image) Retire(img);
+        ImageDesc d{VK_FORMAT_R8_UNORM, w, h, VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT};
+        if (!CreateImage(d, img)) {
+            LOGE("Vulkan: no %ux%u ambient occlusion target", w, h);
+            return false;
+        }
+    }
+    return true;
+}
+
+// occlusion from ds, blurred across into ao_[1], then blurred down into rt
+void VulkanBackend::Ssao(Target& rt, Target& ds) {
+    float p[8];
+    if (!cod3::SsaoView(p + 4)) return;
+    uint32_t w = uint32_t(std::ceil(guest_w_ * rt.scale));
+    uint32_t h = uint32_t(std::ceil(guest_h_ * rt.scale));
+    if (!EnsureAo(w, h)) return;
+    p[0] = 1.0f / w;
+    p[1] = 1.0f / h;
+    p[2] = float(w);
+    p[3] = float(h);
+    Alloc cb = Take(CurrentFrame().consts, sizeof(p), ubo_align_);
+    if (!cb.cpu) return;
+    std::memcpy(cb.cpu, p, sizeof(p));
+    bool ms = ds.samples > 1;
+    VkDescriptorBufferInfo buffer{cb.buffer, cb.offset, sizeof(p)};
+    VkRect2D sc{{0, 0}, {w, h}};
+    Image* targets[3] = {&ao_[0], &ao_[1], &rt.img};
+    const Pass passes[3] = {Pass::SsaoOcclusion, Pass::SsaoBlurX, Pass::SsaoBlurY};
+    for (int i = 0; i < 3; i++) {
+        Image& dst = *targets[i];
+        VkPipeline pipeline = EnsurePass(passes[i], dst.format, i == 2 ? rt.samples : 1, ms);
+        if (!pipeline) return;
+        // push descriptors take no null view: the raw pass's unused slot reads the first blur's target
+        Image& occlusion = i ? ao_[i - 1] : ao_[1];
+        Transition(ds.img, kReadOnly);
+        Transition(occlusion, kReadOnly);
+        BeginRendering(dst, dst.attach);
+        vkCmdBindPipeline(Cmd(), VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
+        SetViewport(0, 0, float(w), float(h));
+        vkCmdSetScissor(Cmd(), 0, 1, &sc);
+        VkDescriptorImageInfo views[2] = {{VK_NULL_HANDLE, ds.img.view, kReadOnly},
+                                          {VK_NULL_HANDLE, occlusion.view, kReadOnly}};
+        VkWriteDescriptorSet wr[2] = {};
+        for (VkWriteDescriptorSet& x : wr) x.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+        wr[0].dstBinding = 1;
+        wr[0].descriptorCount = 1;
+        wr[0].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+        wr[0].pBufferInfo = &buffer;
+        wr[1].dstBinding = kSpirvPassTexture;
+        wr[1].descriptorCount = 2;
+        wr[1].descriptorType = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE;
+        wr[1].pImageInfo = views;
+        vkCmdPushDescriptorSetKHR(Cmd(), VK_PIPELINE_BIND_POINT_GRAPHICS, pass_layout_, 0, 2, wr);
+        vkCmdDraw(Cmd(), 4, 1, 0, 0);
+        Unbind();
+    }
+}
+
 // SMAA's lookups once, its targets at w x h
 bool VulkanBackend::EnsureSmaa(uint32_t w, uint32_t h) {
     if (!smaa_lut_[0].image) {
@@ -4059,6 +4172,7 @@ void VulkanBackend::ShowFrame(const xenos::TextureFetch& t) {
 
 void VulkanBackend::Present(const uint32_t front[6]) {
     xenos::TextureFetch t = xenos::DecodeTextureFetch(front);
+    ssao_ = {};
     if (cap_) {
         FinishCapture(t);
     } else if (g_capture.exchange(false)) {
