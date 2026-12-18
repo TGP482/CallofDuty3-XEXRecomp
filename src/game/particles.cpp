@@ -13,14 +13,12 @@ PPC_EXTERN_FUNC(__imp__sub_824243C8);
 
 namespace {
 
-// how far the two copies between the sizes shift their quad, for half size pixels
-constexpr uint32_t kDepthShiftX = 0x8207C8FC;  // pixels
-constexpr uint32_t kDepthShiftY = 0x8207C900;
-constexpr uint32_t kPictureShiftX = 0x82001904;  // half pixels
+// how far the picture's copy shifts its quad, in half pixels of the screen
+constexpr uint32_t kPictureShiftX = 0x82001904;
 constexpr uint32_t kPictureShiftY = 0x82001900;
 
-// keeps the picture's four taps, half a pixel apart, in the one pixel they now copy
-constexpr float kShift = 0.05f;
+// the console's 1.9374 halved, as the source is now the size of the screen
+constexpr float kPictureShift = 0.9687f;
 
 bool g_making_targets = false;
 
@@ -30,10 +28,8 @@ void StoreFloat(uint32_t at, float v) { W32(at, std::bit_cast<uint32_t>(v)); }
 
 // makes the particles' targets, half the size of the screen
 PPC_FUNC(sub_824243C8) {
-    StoreFloat(kDepthShiftX, kShift);
-    StoreFloat(kDepthShiftY, -kShift);
-    StoreFloat(kPictureShiftX, 2 * kShift);
-    StoreFloat(kPictureShiftY, -2 * kShift);
+    StoreFloat(kPictureShiftX, -kPictureShift);
+    StoreFloat(kPictureShiftY, kPictureShift);
     g_making_targets = true;
     __imp__sub_824243C8(ctx, base);
     g_making_targets = false;
