@@ -129,14 +129,14 @@ std::optional<Target> FindRow(uint32_t menu, ScreenPoint at) {
 // the row whose value is there
 std::optional<Target> FindValue(uint32_t menu, ScreenPoint at) {
     for (const auto& [row, box] : g_boxes) {
-        bool controls = box.menu == R32(menu + kControlValues);
-        if (!controls && box.menu != R32(menu + kGameplayValues)) continue;
+        bool values = box.menu == R32(menu + kControlValues) || box.menu == RecompValues(menu);
+        if (!values && box.menu != R32(menu + kGameplayValues)) continue;
         if (!Contains(box, at, kValueMargin)) continue;
         int count = std::min(RowCount(menu), RowCount(box.menu));
         uint32_t button = at.x < (box.left + box.right) / 2 ? kButtonLeft : kButtonRight;
         for (int i = 0; i < count; i++) {
             if (RowAt(box.menu, i) != row) continue;
-            return Target{i, controls && ControlsRowOpens(i) ? kButtonA : button};
+            return Target{i, values && ValueOpens(menu, i) ? kButtonA : button};
         }
     }
     return std::nullopt;

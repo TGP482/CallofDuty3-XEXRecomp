@@ -1,6 +1,7 @@
-// Recomp Settings in the game's options menu, on the fifth row its panel has spare. It opens on a list of categories,
-// Mouse and Keyboard a list of its own among them, then a category's rows. The page is the game's controls page with
-// its rows and input replaced.
+// Recomp Settings in the main menu's options menu, on the fifth row its panel has spare, and in the pause menu
+// (pause_menu.cpp). It opens on a list of categories, Mouse and Keyboard a list of its own among them, then a
+// category's rows. The page is the game's controls page, or in a level its options page, with its rows, values and
+// input replaced.
 #include "common/options_menu.h"
 
 #ifndef WIN32_LEAN_AND_MEAN
@@ -15,6 +16,7 @@
 #include <bit>
 #include <cctype>
 #include <cstring>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -38,6 +40,9 @@ using kernel::W32;
 
 PPC_EXTERN_FUNC(__imp__sub_824BC070);
 PPC_EXTERN_FUNC(__imp__sub_824C3190);
+PPC_EXTERN_FUNC(__imp__sub_824C41B8);
+PPC_EXTERN_FUNC(__imp__sub_824C4218);
+PPC_EXTERN_FUNC(__imp__sub_824C4278);
 PPC_EXTERN_FUNC(__imp__sub_824C3248);
 PPC_EXTERN_FUNC(__imp__sub_824C3A80);
 PPC_EXTERN_FUNC(__imp__sub_824C3C08);
@@ -48,6 +53,11 @@ PPC_EXTERN_FUNC(__imp__sub_824CCD40);
 PPC_EXTERN_FUNC(__imp__sub_824CD1A0);
 PPC_EXTERN_FUNC(__imp__sub_824DA8A8);
 PPC_EXTERN_FUNC(__imp__sub_824DB638);
+PPC_EXTERN_FUNC(__imp__sub_824DC1C0);
+PPC_EXTERN_FUNC(__imp__sub_824E6020);
+PPC_EXTERN_FUNC(__imp__sub_824E6588);
+PPC_EXTERN_FUNC(__imp__sub_824EE128);
+PPC_EXTERN_FUNC(__imp__sub_824F07B0);
 PPC_EXTERN_FUNC(__imp__sub_824E2948);
 PPC_EXTERN_FUNC(__imp__sub_824ED298);
 
@@ -56,18 +66,23 @@ namespace {
 namespace O = cod3::options;
 
 constexpr uint32_t kControlsPage = 4;  // menus of the front end
-constexpr uint32_t kOptionsMenu = 0xE;
+constexpr uint32_t kLevelOptions = 1;  // and of a level
 constexpr uint32_t kChangeMenu = 0x10;  // its vtable slot, (menu, player)
 
 // a menu
 constexpr uint32_t kRows = 0x04;
 constexpr uint32_t kSystem = 0x08;
+constexpr uint32_t kStyle = 0x33;  // a byte
 constexpr uint32_t kSelected = 0x22;
 constexpr uint32_t kRowCount = 0x26;
 constexpr uint32_t kHeld = 0x32;  // a byte, the button held
 constexpr uint32_t kAddRow = 0x10;  // vtable slots, (index, text, delete the text with the row)
 constexpr uint32_t kPlaySound = 0x1C;
 constexpr uint32_t kSelect = 0xA4;  // (row, 1)
+constexpr uint32_t kSetStyle = 0xBC;
+constexpr uint32_t kMenuBytes = 0x38;
+
+constexpr uint32_t kMenus = 0x04;  // a menu system's
 
 // the options menu
 constexpr uint32_t kOptionsRows = 4;  // the game's, the recomp's row comes after them
@@ -76,35 +91,50 @@ constexpr uint32_t kOptionsSelected = 0x48;  // the text naming the selected row
 constexpr uint32_t kOptionsInstructions = 0x50;
 constexpr uint32_t kSparePictures[] = {0x82070084, 0x82070078};  // bkg_line_04, bkg_row_05
 
-// the controls page
+// the page in each, where its parts are
+struct Layout {
+    uint32_t vtable;
+    uint32_t home;  // the menu Back goes to, and its row
+    uint32_t home_row;
+    int shown;  // lines a list fills
+    uint32_t values;  // a menu of value texts beside the page's own
+    uint32_t value_text;  // the one the recomp's are copied from
+    uint32_t arrows;  // a left and a right picture a value
+    int arrow_pairs;
+    int arrow_line;  // the pair that follows the selected line, the line it belongs to
+    uint32_t arrow_timer;  // seconds until the stepped arrow dims
+    uint32_t arrow_lit;  // the pair it dims, 0 for none
+    uint32_t help;
+    uint32_t selected_text;  // 0 for none
+    uint32_t instructions;
+    const char* title;
+    uint32_t title_name;
+    uint32_t label_names;
+    std::span<const char* const> bars;  // hidden while it shows the recomp's
+};
+constexpr const char* kFrontBars[] = {"slot_03_gauge_back", "slot_03_gauge_fill", "slot_03_gauge_edge",
+                                      "slot_04_gauge_back", "slot_04_gauge_fill", "slot_04_gauge_edge"};
+constexpr const char* kLevelBars[] = {"HSensProgbar1", "HSensProgbar2", "VSensProgBar1",
+                                      "VSensProgbar2", "MusicVolProgbar", "MusicVolumeProgbar2"};
+// the controls page of the options menu; the panel has no arrows for lines 0 to 3
+constexpr Layout kFront{0x82072094, 0xE, 4, 8, 0x50, 0x54, 0x74, 8, 4, 0xD0, 0, 0x3C, 0x48, 0x4C,
+                        "text_title_main", 0x8207009C, 0x82064810, kFrontBars};
+// the pause menu's options, its last two lines are Reset and Back further down
+constexpr Layout kLevel{0x82071B24, 0, 5, 9, 0x3C, 0x40, 0x58, 6, 0, 0xB0, 0xAC, 0x94, 0, 0,
+                        "AdvancedOptions", 0x8206FEA4, 0x8206462C, kLevelBars};
 constexpr uint32_t kPanel = 0x38;
-constexpr uint32_t kHelpBar = 0x3C;
-constexpr uint32_t kTitle = 0x40;
-constexpr uint32_t kSelectedText = 0x48;
-constexpr uint32_t kInstructions = 0x4C;
-constexpr uint32_t kValues = 0x50;  // a menu beside its own
-constexpr uint32_t kValueTexts = 0x54;
-constexpr uint32_t kArrows = 0x74;  // a left and a right picture a row
-constexpr uint32_t kArrowTimer = 0xD0;
-constexpr int kShown = 8;
 constexpr int kLayoutRows = 2;  // stick and button layout, the game's rows that open a page
-constexpr int kFirstGauge = 2;  // two rows have a bar in place of a value
-constexpr int kFirstArrows = 4;  // the rows above have none in the panel
-constexpr const char* kGauges[] = {"slot_03_gauge_back", "slot_03_gauge_fill", "slot_03_gauge_edge",
-                                   "slot_04_gauge_back", "slot_04_gauge_fill", "slot_04_gauge_edge"};
-constexpr uint32_t kLabelNames = 0x82064810;
-constexpr uint32_t kTitleName = 0x8207009C;
 constexpr uint32_t kSelectHelp = 0x8206FC3C;  // FEMENU_OP_HELPBAR
 constexpr uint32_t kChangeHelp = 0x8206FFE4;  // FEMENU_HELPBAR_LRSELECT
 
 // a row
 constexpr uint32_t kRowText = 0x10;
-constexpr uint32_t kDelete = 0x00;  // vtable slots
 constexpr uint32_t kSetDisabled = 0x20;
 constexpr uint32_t kSetRowText = 0x30;
 
 // texts and pictures, vtable slots
 constexpr uint32_t kTextY = 0x30;
+constexpr uint32_t kShown = 0x38;
 constexpr uint32_t kShow = 0x3C;
 constexpr uint32_t kSetText = 0x84;  // (name, or the text itself), copied
 constexpr uint32_t kSetAlpha = 0x88;
@@ -117,6 +147,8 @@ constexpr uint32_t kFindText = 0x824D07D0;  // (panel, name)
 constexpr uint32_t kFindPicture = 0x824DFC70;
 constexpr uint32_t kAlloc = 0x820CC1D0;
 constexpr uint32_t kFree = 0x820CC468;
+constexpr uint32_t kMakeMenu = 0x824CE638;  // (menu, system, rows, x, y, 8, 0)
+constexpr uint32_t kDeleteRows = 0x824D74E8;
 // (handle out, entity, name, 0, 0, 0, place, velocity, four floats)
 constexpr uint32_t kStartSound = 0x82487DC8;
 constexpr uint32_t kSoundEntity = 0x82A2A2C4;
@@ -133,7 +165,12 @@ constexpr char kName[] = "RECOMP SETTINGS";
 constexpr O::Row kControls{O::Row::Heading, -2, "MOUSE AND KEYBOARD"};
 constexpr O::Row kReset{O::Row::Heading, -3, "RESET TO DEFAULT"};
 
-bool g_open = false;
+bool g_open = false;  // asked for, the page shows it as it opens
+uint32_t g_taken = 0;  // the page showing it
+const Layout* g_layout = &kFront;
+uint32_t g_values = 0;  // the recomp's value texts, in place of the page's own
+uint32_t g_page_values = 0;
+std::vector<std::pair<uint32_t, bool>> g_hidden;  // pictures and whether they were shown
 O::Page g_page = O::Page::Settings;
 int g_category = -1;  // in the page's list, below 0 while that list is shown
 std::vector<O::Row> g_rows;  // shown now
@@ -168,6 +205,8 @@ void PlayChangeSound(PPCContext& ctx) {
 }
 
 uint32_t RowAt(uint32_t menu, int index) { return R32(R32(menu + kRows) + uint32_t(index) * 4); }
+
+int RowCount(uint32_t menu) { return int16_t(R16(menu + kRowCount)); }
 
 int Selected(uint32_t menu) { return int16_t(R16(menu + kSelected)); }
 
@@ -221,44 +260,48 @@ std::string Capitals(std::string text) {
     return text;
 }
 
-uint32_t Arrow(uint32_t menu, int row, int side) { return R32(menu + kArrows + uint32_t(row * 2 + side) * 4); }
+uint32_t Arrow(uint32_t menu, int pair, int side) {
+    return R32(menu + g_layout->arrows + uint32_t(pair * 2 + side) * 4);
+}
 
-// one pair serves every row
-void MoveArrows(PPCContext& ctx, uint32_t menu, int row) {
-    CallSlot(ctx, R32(RowAt(menu, row) + kRowText), kTextY);
+// one pair serves every line
+void MoveArrows(PPCContext& ctx, uint32_t menu, int line) {
+    CallSlot(ctx, R32(RowAt(menu, line) + kRowText), kTextY);
     double y = ctx.f[1];
     for (int side = 0; side < 2; side++) {
-        uint32_t arrow = Arrow(menu, kFirstArrows, side);
+        uint32_t arrow = Arrow(menu, g_layout->arrow_line, side);
         CallSlot(ctx, arrow, kPictureX);
         ctx.f[2] = y;
         CallSlot(ctx, arrow, kSetPictureAt);
     }
 }
 
-void ShowArrows(PPCContext& ctx, uint32_t menu, int row, bool shown) {
-    for (int side = 0; side < 2; side++) CallSlot(ctx, Arrow(menu, row, side), kShow, shown);
+void ShowArrows(PPCContext& ctx, uint32_t menu, bool shown) {
+    for (int side = 0; side < 2; side++) CallSlot(ctx, Arrow(menu, g_layout->arrow_line, side), kShow, shown);
 }
 
-void ShowGauges(PPCContext& ctx, uint32_t menu, bool shown) {
-    for (const char* name : kGauges) {
-        uint32_t picture = uint32_t(CallGuest(ctx, kFindPicture, {R32(menu + kPanel), GuestText(name)}));
-        CallSlot(ctx, picture, kShow, shown);
-    }
+void Hide(PPCContext& ctx, uint32_t picture) {
+    g_hidden.push_back({picture, uint8_t(CallSlot(ctx, picture, kShown)) != 0});
+    CallSlot(ctx, picture, kShow, 0);
 }
 
-// the rows with a bar get a value text too, the row above's moved down
-void AddValueTexts(PPCContext& ctx, uint32_t menu) {
-    uint32_t values = R32(menu + kValues);
-    for (int i = kFirstGauge; i < kFirstArrows; i++) {
-        uint32_t at = menu + kValueTexts + uint32_t(i) * 4;
-        if (R32(at)) continue;
-        uint32_t text = uint32_t(CallSlot(ctx, R32(at - 4), kCloneText));
+uint32_t PanelText(PPCContext& ctx, uint32_t menu, const char* name) {
+    return uint32_t(CallGuest(ctx, kFindText, {R32(menu + kPanel), GuestText(name)}));
+}
+
+// a value text for each line, copied from the page's first
+uint32_t MakeValues(PPCContext& ctx, uint32_t menu) {
+    uint32_t values = uint32_t(CallGuest(ctx, kAlloc, {kMenuBytes}));
+    CallGuest(ctx, kMakeMenu, {values, R32(menu + kSystem), uint32_t(g_layout->shown), 0x140, 0xF0, 8, 0});
+    CallSlot(ctx, values, kSetStyle, R8(g_page_values + kStyle));
+    uint32_t model = R32(menu + g_layout->value_text);
+    for (int i = 0; i < g_layout->shown; i++) {
+        uint32_t text = uint32_t(CallSlot(ctx, model, kCloneText));
         CallSlot(ctx, R32(RowAt(menu, i) + kRowText), kTextY);
         CallSlot(ctx, text, kSetTextY);
-        CallSlot(ctx, RowAt(values, i), kDelete, 1);
         CallSlot(ctx, values, kAddRow, uint32_t(i), text, 1);
-        W32(at, text);
     }
+    return values;
 }
 
 std::string Title() {
@@ -282,32 +325,35 @@ std::string RowText(const O::Row& row, bool selected) {
 }
 
 void Show(PPCContext& ctx, uint32_t menu) {
-    for (int i = 0; i < kShown; i++) {
+    const Layout& l = *g_layout;
+    for (int i = 0; i < RowCount(menu); i++) {
         size_t at = size_t(g_first + i);
-        const O::Row* r = at < g_rows.size() ? &g_rows[at] : nullptr;
+        const O::Row* r = i < l.shown && at < g_rows.size() ? &g_rows[at] : nullptr;
         uint32_t row = RowAt(menu, i);
         CallSlot(ctx, row, kSetRowText, GuestText(r ? Capitals(r->label) : ""));
         CallSlot(ctx, row, kSetDisabled, !r);
-        SetText(ctx, R32(menu + kValueTexts + uint32_t(i) * 4), r ? RowText(*r, i == Selected(menu)) : "");
+        if (i < l.shown) SetText(ctx, R32(RowAt(g_values, i) + kRowText), r ? RowText(*r, i == Selected(menu)) : "");
     }
     const O::Row& current = Current(menu);
     bool steps = current.kind == O::Row::Value;
-    ShowArrows(ctx, menu, kFirstArrows, steps);
+    ShowArrows(ctx, menu, steps);
     if (steps) MoveArrows(ctx, menu, Selected(menu));
-    SetText(ctx, R32(menu + kTitle), Title());
-    SetText(ctx, R32(menu + kSelectedText), Capitals(current.label));
-    SetText(ctx, R32(menu + kInstructions), Note(current));
-    CallSlot(ctx, R32(menu + kHelpBar), kSetText, steps ? kChangeHelp : kSelectHelp);
+    SetText(ctx, PanelText(ctx, menu, l.title), Title());
+    const char* note = Note(current);
+    if (l.selected_text) SetText(ctx, R32(menu + l.selected_text), Capitals(current.label));
+    if (l.instructions) SetText(ctx, R32(menu + l.instructions), note);
+    if (!l.instructions && *note) SetText(ctx, R32(menu + l.help), note);
+    else CallSlot(ctx, R32(menu + l.help), kSetText, steps ? kChangeHelp : kSelectHelp);
 }
 
 void Select(PPCContext& ctx, uint32_t menu, int line) {
     CallSlot(ctx, menu, kSelect, uint32_t(line), 1);
-    CallSlot(ctx, R32(menu + kValues), kSelect, uint32_t(line), 1);
+    CallSlot(ctx, g_values, kSelect, uint32_t(line), 1);
 }
 
 void ShowRows(PPCContext& ctx, uint32_t menu, std::vector<O::Row> rows, int selected) {
     g_rows = std::move(rows);
-    g_first = std::max(selected - (kShown - 1), 0);
+    g_first = std::max(selected - (g_layout->shown - 1), 0);
     Select(ctx, menu, selected - g_first);
     Show(ctx, menu);
 }
@@ -319,23 +365,47 @@ void OpenList(PPCContext& ctx, uint32_t menu, O::Page page, int selected) {
 }
 
 void Open(PPCContext& ctx, uint32_t menu) {
-    ShowGauges(ctx, menu, false);
-    for (int row = kFirstArrows; row < kShown; row++) ShowArrows(ctx, menu, row, false);
-    AddValueTexts(ctx, menu);
+    g_taken = menu;
+    g_layout = R32(menu) == kLevel.vtable ? &kLevel : &kFront;
+    for (const char* name : g_layout->bars) {
+        Hide(ctx, uint32_t(CallGuest(ctx, kFindPicture, {R32(menu + kPanel), GuestText(name)})));
+    }
+    for (int pair = 0; pair < g_layout->arrow_pairs; pair++) {
+        for (int side = 0; side < 2; side++) Hide(ctx, Arrow(menu, pair, side));
+    }
+    g_page_values = R32(menu + g_layout->values);
+    g_values = MakeValues(ctx, menu);
+    W32(menu + g_layout->values, g_values);
     OpenList(ctx, menu, O::Page::Settings, 0);
 }
 
-// the controls page as the game loaded it, its values come back as it opens
+// the page as the game made it, its values come back as it opens
 void Close(PPCContext& ctx, uint32_t menu) {
-    ShowGauges(ctx, menu, true);
-    for (int row = kFirstArrows; row < kShown; row++) ShowArrows(ctx, menu, row, true);
-    MoveArrows(ctx, menu, kFirstArrows);
-    for (int i = kFirstGauge; i < kFirstArrows; i++) SetText(ctx, R32(menu + kValueTexts + uint32_t(i) * 4), "");
-    for (int i = 0; i < kShown; i++) {
-        CallSlot(ctx, RowAt(menu, i), kSetRowText, R32(kLabelNames + uint32_t(i) * 4));
+    const Layout& l = *g_layout;
+    if (g_capture != Capture::Idle) cod3::keys::TakeKeys(false);
+    g_capture = Capture::Idle;
+    for (auto [picture, shown] : g_hidden) CallSlot(ctx, picture, kShow, shown);
+    g_hidden.clear();
+    MoveArrows(ctx, menu, l.arrow_line);
+    W32(menu + l.values, g_page_values);
+    CallGuest(ctx, kDeleteRows, {g_values});
+    CallGuest(ctx, kFree, {g_values});
+    for (int i = 0; i < RowCount(menu); i++) {
+        CallSlot(ctx, RowAt(menu, i), kSetRowText, R32(l.label_names + uint32_t(i) * 4));
         CallSlot(ctx, RowAt(menu, i), kSetDisabled, 0);
     }
-    CallSlot(ctx, R32(menu + kTitle), kSetText, kTitleName);
+    CallSlot(ctx, PanelText(ctx, menu, l.title), kSetText, l.title_name);
+    g_taken = 0;
+}
+
+// back to the menu it was opened from, on its row
+void Leave(PPCContext& ctx, uint32_t menu) {
+    uint32_t system = R32(menu + kSystem);
+    const Layout& l = *g_layout;
+    Close(ctx, menu);
+    ChangeMenu(ctx, menu, l.home);
+    if (!std::exchange(g_open, false)) return;  // the options menu's own enter selected it
+    CallSlot(ctx, R32(R32(system + kMenus) + l.home * 4), kSelect, l.home_row, 1);
 }
 
 // to the row beside it, round from the last to the first
@@ -343,7 +413,7 @@ void Move(PPCContext& ctx, uint32_t menu, int step) {
     if (g_capture != Capture::Idle) return;
     int count = int(g_rows.size());
     int at = (g_first + Selected(menu) + step + count) % count;
-    g_first = std::clamp(g_first, std::max(at - (kShown - 1), 0), at);
+    g_first = std::clamp(g_first, std::max(at - (g_layout->shown - 1), 0), at);
     Select(ctx, menu, at - g_first);
     CallSlot(ctx, menu, kPlaySound);
     Show(ctx, menu);
@@ -356,9 +426,10 @@ void Step(PPCContext& ctx, uint32_t menu, int step) {
     O::Step(Current(menu), step);
     for (int side = 0; side < 2; side++) {
         ctx.f[1] = (side == 1) == (step > 0) ? kLit : kDim;
-        CallSlot(ctx, Arrow(menu, kFirstArrows, side), kSetAlpha);
+        CallSlot(ctx, Arrow(menu, g_layout->arrow_line, side), kSetAlpha);
     }
-    W32(menu + kArrowTimer, std::bit_cast<uint32_t>(0.1f));  // seconds
+    W32(menu + g_layout->arrow_timer, std::bit_cast<uint32_t>(0.1f));
+    if (g_layout->arrow_lit) W32(menu + g_layout->arrow_lit, uint32_t(g_layout->arrow_line));
     Show(ctx, menu);
 }
 
@@ -442,10 +513,7 @@ void Activate(PPCContext& ctx, uint32_t menu) {
 void Back(PPCContext& ctx, uint32_t menu) {
     if (WantsKey()) return EndCapture(ctx, menu);
     if (g_capture == Capture::Ending) return;
-    if (g_category < 0 && g_page == O::Page::Settings) {
-        Close(ctx, menu);
-        return ChangeMenu(ctx, menu, kOptionsMenu);
-    }
+    if (g_category < 0 && g_page == O::Page::Settings) return Leave(ctx, menu);
     PlayChangeSound(ctx);
     O::DropHeld();
     if (g_category >= 0) return OpenList(ctx, menu, g_page, g_category);
@@ -455,8 +523,15 @@ void Back(PPCContext& ctx, uint32_t menu) {
 
 }  // namespace
 
-bool cod3::ControlsRowOpens(int line) {
-    if (!g_open) return line < kLayoutRows;
+void cod3::OpenRecompSettings(PPCContext& ctx, uint32_t pause_menu) {
+    g_open = true;
+    ChangeMenu(ctx, pause_menu, kLevelOptions);
+}
+
+uint32_t cod3::RecompValues(uint32_t page) { return page && page == g_taken ? g_values : 0; }
+
+bool cod3::ValueOpens(uint32_t page, int line) {
+    if (page != g_taken) return R32(page) == kFront.vtable && line < kLayoutRows;
     size_t at = size_t(g_first + line);
     return at < g_rows.size() && g_rows[at].kind == O::Row::Bind;
 }
@@ -509,53 +584,102 @@ PPC_FUNC(sub_824BC070) {
     ChangeMenu(ctx, uint32_t(ctx.r[3]), kControlsPage);
 }
 
-// (controls page, menu before): opens
-PPC_FUNC(sub_824DB638) {
+// The pages' own, where the recomp's is shown
+
+namespace {
+
+bool Taken(PPCContext& ctx) { return g_taken && uint32_t(ctx.r[3]) == g_taken; }
+
+// (page, menu before): opens, the recomp's if asked for
+void Enter(PPCContext& ctx, uint8_t* base, PPCFunc* own) {
     uint32_t menu = uint32_t(ctx.r[3]);
-    __imp__sub_824DB638(ctx, base);
+    uint64_t before = ctx.r[4];
+    if (g_taken == menu) Close(ctx, menu);  // left some other way
+    ctx.r[3] = menu;
+    ctx.r[4] = before;
+    own(ctx, base);
     if (g_open) Open(ctx, menu);
 }
 
-// (controls page): up, then down
+// a held button's repeat: up and down move, left and right step any value
+void Repeat(PPCContext& ctx, uint8_t* base, PPCFunc* own) {
+    uint32_t menu = uint32_t(ctx.r[3]);
+    uint8_t held = R8(menu + kHeld);
+    if (!Taken(ctx) || (held != kLeft && held != kRight)) return own(ctx, base);
+    Step(ctx, menu, held == kRight ? 1 : -1);
+}
+
+}  // namespace
+
+PPC_FUNC(sub_824DB638) { Enter(ctx, base, __imp__sub_824DB638); }
+PPC_FUNC(sub_824E6588) { Enter(ctx, base, __imp__sub_824E6588); }
+
+PPC_FUNC(sub_824C3D90) { Repeat(ctx, base, __imp__sub_824C3D90); }
+PPC_FUNC(sub_824C4278) { Repeat(ctx, base, __imp__sub_824C4278); }
+
+// up, then down
 PPC_FUNC(sub_824C3C08) {
-    if (!g_open) return __imp__sub_824C3C08(ctx, base);
+    if (!Taken(ctx)) return __imp__sub_824C3C08(ctx, base);
     Move(ctx, uint32_t(ctx.r[3]), -1);
 }
 
 PPC_FUNC(sub_824C3A80) {
-    if (!g_open) return __imp__sub_824C3A80(ctx, base);
+    if (!Taken(ctx)) return __imp__sub_824C3A80(ctx, base);
     Move(ctx, uint32_t(ctx.r[3]), 1);
 }
 
-// (controls page, right): left or right
+PPC_FUNC(sub_824C4218) {
+    if (!Taken(ctx)) return __imp__sub_824C4218(ctx, base);
+    Move(ctx, uint32_t(ctx.r[3]), -1);
+}
+
+PPC_FUNC(sub_824C41B8) {
+    if (!Taken(ctx)) return __imp__sub_824C41B8(ctx, base);
+    Move(ctx, uint32_t(ctx.r[3]), 1);
+}
+
+// (page, right): left or right
 PPC_FUNC(sub_824CCD40) {
-    if (!g_open) return __imp__sub_824CCD40(ctx, base);
+    if (!Taken(ctx)) return __imp__sub_824CCD40(ctx, base);
     Step(ctx, uint32_t(ctx.r[3]), uint8_t(ctx.r[4]) ? 1 : -1);
 }
 
-// (controls page): a held button's repeat, left and right only on the bars
-PPC_FUNC(sub_824C3D90) {
-    uint32_t menu = uint32_t(ctx.r[3]);
-    uint8_t held = R8(menu + kHeld);
-    if (!g_open || (held != kLeft && held != kRight)) return __imp__sub_824C3D90(ctx, base);
-    Step(ctx, menu, held == kRight ? 1 : -1);
+PPC_FUNC(sub_824DC1C0) {
+    if (!Taken(ctx)) return __imp__sub_824DC1C0(ctx, base);
+    Step(ctx, uint32_t(ctx.r[3]), uint8_t(ctx.r[4]) ? 1 : -1);
 }
 
-// (controls page, row): the row picked
+// (page, row): the row picked
 PPC_FUNC(sub_824CCC10) {
-    if (!g_open) return __imp__sub_824CCC10(ctx, base);
+    if (!Taken(ctx)) return __imp__sub_824CCC10(ctx, base);
     Activate(ctx, uint32_t(ctx.r[3]));
 }
 
-// (controls page): back
+PPC_FUNC(sub_824E6020) {
+    if (!Taken(ctx)) return __imp__sub_824E6020(ctx, base);
+    Activate(ctx, uint32_t(ctx.r[3]));
+}
+
+// back
 PPC_FUNC(sub_824CCC68) {
-    if (!g_open) return __imp__sub_824CCC68(ctx, base);
+    if (!Taken(ctx)) return __imp__sub_824CCC68(ctx, base);
     Back(ctx, uint32_t(ctx.r[3]));
 }
 
-// (controls page, f1 seconds): its frame
+PPC_FUNC(sub_824F07B0) {
+    if (!Taken(ctx)) return __imp__sub_824F07B0(ctx, base);
+    Back(ctx, uint32_t(ctx.r[3]));
+}
+
+// (page, f1 seconds): its frame
 PPC_FUNC(sub_824CD1A0) {
     uint32_t menu = uint32_t(ctx.r[3]);
     __imp__sub_824CD1A0(ctx, base);
-    if (g_open) PollCapture(ctx, menu);
+    if (menu == g_taken) PollCapture(ctx, menu);
+}
+
+PPC_FUNC(sub_824EE128) {
+    uint32_t menu = uint32_t(ctx.r[3]);
+    __imp__sub_824EE128(ctx, base);
+    if (menu == g_taken) PollCapture(ctx, menu);
 }
