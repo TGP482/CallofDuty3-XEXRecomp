@@ -24,6 +24,7 @@ constexpr uint32_t kStateCinematic = 3;  // and 4
 constexpr uint32_t kKeyCatchers = 0x829C3F0C;
 constexpr uint32_t kCatchMenu = 2;
 constexpr uint32_t kPaused = 0x82A90A6A;  // a byte per client
+constexpr uint32_t kMoviePlayer = 0x82A2A24C;  // null while no movie plays
 constexpr uint32_t kSceneCamera = 0x829C91A3;  // a byte, set while a cutscene's own camera is the view
 
 // FEMenuSystem
@@ -103,6 +104,8 @@ bool InCinematic() {
     uint32_t state = R32(kState);
     return state == kStateCinematic || state == kStateCinematic + 1;
 }
+
+bool MoviePlaying() { return R32(kMoviePlayer) != 0; }
 
 bool AtTitle() {
     uint32_t menus = R32(kFrontEnd);

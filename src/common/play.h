@@ -12,6 +12,7 @@ uint32_t Player();  // player 1's entity, only in a level
 bool Playing();
 bool Paused();
 bool InCinematic();  // a movie plays
+bool MoviePlaying();  // an intro, a level's opening movie or any other FMV; any thread
 bool AtTitle();  // the press start screen
 bool PastTitle();  // in the main menu or a level
 bool InCutscene();  // a scene in the level shows through its own camera

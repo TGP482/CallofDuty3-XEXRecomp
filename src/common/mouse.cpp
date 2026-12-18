@@ -14,6 +14,7 @@
 #include "app/app.h"
 #include "common/keys.h"
 #include "common/menu.h"
+#include "common/play.h"
 
 namespace cod3 {
 
@@ -52,18 +53,25 @@ void Capture() {
     SetCursor(nullptr);
 }
 
+// no cursor over a movie
+HCURSOR Shown() { return g_captured || MoviePlaying() ? nullptr : Pointer(); }
+
 void Release() {
     if (!g_captured) return;
     g_captured = false;
     ClipCursor(nullptr);
-    SetCursor(Pointer());
+    SetCursor(Shown());
     g_dx = 0;
     g_dy = 0;
 }
 
 void UpdateCapture() {
+    static bool movie = false;
     if (GetTickCount64() - g_play_ms < kPlayTimeoutMs && keys::Listening()) Capture();
     else Release();
+    if (movie == MoviePlaying() || MenuOpen()) return;
+    movie = !movie;
+    SetCursor(Shown());
 }
 
 void RawMouse(intptr_t lp) {
@@ -139,7 +147,7 @@ bool MouseMessage(void*, uint32_t msg, uintptr_t wp, intptr_t lp, intptr_t* resu
             return false;
         case WM_SETCURSOR:
             if (LOWORD(lp) != HTCLIENT || MenuOpen()) return false;
-            SetCursor(g_captured ? nullptr : Pointer());
+            SetCursor(Shown());
             *result = TRUE;
             return true;
     }
