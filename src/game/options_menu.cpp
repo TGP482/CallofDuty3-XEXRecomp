@@ -1,7 +1,7 @@
-// Recomp Settings in the main menu's options menu, on the fifth row its panel has spare, and in the pause menu
-// (pause_menu.cpp). It opens on a list of categories, Mouse and Keyboard a list of its own among them, then a
-// category's rows. The page is the game's controls page, or in a level its options page, with its rows, values and
-// input replaced.
+// Recomp Settings and Mouse and Keyboard in the main menu's options menu, on the fifth row its panel has spare and a
+// sixth copied from it, and Recomp Settings in the pause menu (pause_menu.cpp), where Mouse and Keyboard is one of
+// its categories. Achievements are a category of both. The page is the game's controls page, or in a level its
+// options page, with its rows, values and input replaced.
 #include "common/options_menu.h"
 
 #ifndef WIN32_LEAN_AND_MEAN
@@ -15,6 +15,7 @@
 #include <algorithm>
 #include <bit>
 #include <cctype>
+#include <cstdio>
 #include <cstring>
 #include <span>
 #include <string>
@@ -29,6 +30,7 @@
 #include "common/mouse.h"
 #include "cpu/dispatch.h"
 #include "kernel/memory.h"
+#include "xam/xam.h"
 #include "xdk/hle.h"
 
 using kernel::CallGuest;
@@ -85,11 +87,18 @@ constexpr uint32_t kMenuBytes = 0x38;
 constexpr uint32_t kMenus = 0x04;  // a menu system's
 
 // the options menu
-constexpr uint32_t kOptionsRows = 4;  // the game's, the recomp's row comes after them
+constexpr uint32_t kOptionsRows = 4;  // the game's, the recomp's two rows come after them
+constexpr uint32_t kRecompRow = kOptionsRows;
+constexpr uint32_t kControlsRow = kOptionsRows + 1;
+constexpr uint32_t kHubRows = kOptionsRows + 2;
 constexpr uint32_t kOptionsPanel = 0x3C;
 constexpr uint32_t kOptionsSelected = 0x48;  // the text naming the selected row
 constexpr uint32_t kOptionsInstructions = 0x50;
 constexpr uint32_t kSparePictures[] = {0x82070084, 0x82070078};  // bkg_line_04, bkg_row_05
+// the panel has parts for five rows; the sixth copies the fifth's, a row lower
+constexpr const char* kFifthText = "text_option_05";
+constexpr const char* kFourthText = "text_option_04";
+constexpr const char* kSixthPictures[][2] = {{"bkg_row_05", "bkg_row_04"}, {"bkg_line_04", "bkg_line_03"}};
 
 // the page in each, where its parts are
 struct Layout {
@@ -141,6 +150,8 @@ constexpr uint32_t kSetAlpha = 0x88;
 constexpr uint32_t kSetTextY = 0x9C;
 constexpr uint32_t kSetPictureAt = 0x9C;  // (x, y)
 constexpr uint32_t kPictureX = 0xAC;
+constexpr uint32_t kPictureY = 0xB0;
+constexpr uint32_t kCopyPicture = 0x48;  // (from)
 constexpr uint32_t kCloneText = 0x120;
 
 constexpr uint32_t kFindText = 0x824D07D0;  // (panel, name)
@@ -149,6 +160,10 @@ constexpr uint32_t kAlloc = 0x820CC1D0;
 constexpr uint32_t kFree = 0x820CC468;
 constexpr uint32_t kMakeMenu = 0x824CE638;  // (menu, system, rows, x, y, 8, 0)
 constexpr uint32_t kDeleteRows = 0x824D74E8;
+constexpr uint32_t kNewPicture = 0x824C8498;  // (memory)
+constexpr uint32_t kPictureBytes = 80;
+constexpr uint32_t kPushBack = 0x820AF568;  // (vector, item pointer)
+constexpr uint32_t kPanelPictures = 0x0;  // a vector of them, the panel draws and deletes them
 // (handle out, entity, name, 0, 0, 0, place, velocity, four floats)
 constexpr uint32_t kStartSound = 0x82487DC8;
 constexpr uint32_t kSoundEntity = 0x82A2A2C4;
@@ -164,8 +179,14 @@ constexpr char kName[] = "RECOMP SETTINGS";
 // rows of a list that are no category
 constexpr O::Row kControls{O::Row::Heading, -2, "MOUSE AND KEYBOARD"};
 constexpr O::Row kReset{O::Row::Heading, -3, "RESET TO DEFAULT"};
+constexpr O::Row kAchievements{O::Row::Heading, -4, "ACHIEVEMENTS"};
+// and of the achievements' list, whose others are the achievements by id past kFirstAchievement
+constexpr O::Row kAchievementCount{O::Row::Heading, -5, "SINGLE PLAYER"};
+constexpr O::Row kResetAchievements{O::Row::Heading, -6, "RESET ACHIEVEMENTS"};
+constexpr int kFirstAchievement = 1000;
 
 bool g_open = false;  // asked for, the page shows it as it opens
+O::Page g_open_page = O::Page::Settings;  // the list it opens on
 uint32_t g_taken = 0;  // the page showing it
 const Layout* g_layout = &kFront;
 uint32_t g_values = 0;  // the recomp's value texts, in place of the page's own
@@ -175,6 +196,8 @@ O::Page g_page = O::Page::Settings;
 int g_category = -1;  // in the page's list, below 0 while that list is shown
 std::vector<O::Row> g_rows;  // shown now
 int g_first = 0;  // the one the first line shows
+std::vector<xam::Achievement> g_achievements;
+std::vector<std::string> g_achievement_names;  // the rows' labels, in capitals
 
 // a bind waits until the key that started it is up, then for its key, then until that one is up
 enum class Capture { Idle, Starting, Waiting, Ending };
@@ -214,20 +237,71 @@ void ChangeMenu(PPCContext& ctx, uint32_t from, uint32_t to) { CallSlot(ctx, R32
 
 // Options menu
 
-void AddRecompRow(PPCContext& ctx, uint32_t menu) {
-    uint32_t panel = R32(menu + kOptionsPanel);
-    uint32_t text = uint32_t(CallGuest(ctx, kFindText, {panel, GuestText("text_option_05")}));
-    CallSlot(ctx, menu, kAddRow, kOptionsRows, text, 0);
-    CallSlot(ctx, RowAt(menu, kOptionsRows), kSetRowText, GuestText(kName));
-    for (uint32_t name : kSparePictures) {
-        CallSlot(ctx, uint32_t(CallGuest(ctx, kFindPicture, {panel, name})), kShow, 1);
+uint32_t FindText(PPCContext& ctx, uint32_t panel, const char* name) {
+    return uint32_t(CallGuest(ctx, kFindText, {panel, GuestText(name)}));
+}
+
+uint32_t FindPicture(PPCContext& ctx, uint32_t panel, const char* name) {
+    return uint32_t(CallGuest(ctx, kFindPicture, {panel, GuestText(name)}));
+}
+
+double TextY(PPCContext& ctx, uint32_t text) {
+    CallSlot(ctx, text, kTextY);
+    return ctx.f[1];
+}
+
+double PictureY(PPCContext& ctx, uint32_t picture) {
+    CallSlot(ctx, picture, kPictureY);
+    return ctx.f[1];
+}
+
+// shown a row below (from), as far below as it is below (above)
+void CopyPictureBelow(PPCContext& ctx, uint32_t panel, uint32_t from, uint32_t above) {
+    static const uint32_t item = mem::AllocSystem(4);
+    uint32_t picture = uint32_t(CallGuest(ctx, kAlloc, {kPictureBytes}));
+    if (!picture || !item) return;
+    CallGuest(ctx, kNewPicture, {picture});
+    CallSlot(ctx, picture, kCopyPicture, from);
+    double y = PictureY(ctx, from) * 2 - PictureY(ctx, above);
+    CallSlot(ctx, from, kPictureX);
+    ctx.f[2] = y;
+    CallSlot(ctx, picture, kSetPictureAt);
+    CallSlot(ctx, picture, kShow, 1);
+    W32(item, picture);
+    CallGuest(ctx, kPushBack, {panel + kPanelPictures, item});
+}
+
+void AddControlsRow(PPCContext& ctx, uint32_t menu, uint32_t panel) {
+    uint32_t fifth = FindText(ctx, panel, kFifthText);
+    uint32_t text = uint32_t(CallSlot(ctx, fifth, kCloneText));
+    ctx.f[1] = TextY(ctx, fifth) * 2 - TextY(ctx, FindText(ctx, panel, kFourthText));
+    CallSlot(ctx, text, kSetTextY);
+    CallSlot(ctx, menu, kAddRow, kControlsRow, text, 1);
+    CallSlot(ctx, RowAt(menu, kControlsRow), kSetRowText, GuestText(kControls.label));
+    for (const auto& [from, above] : kSixthPictures) {
+        CopyPictureBelow(ctx, panel, FindPicture(ctx, panel, from), FindPicture(ctx, panel, above));
     }
 }
 
-void DescribeRecompRow(PPCContext& ctx, uint32_t menu) {
-    if (Selected(menu) != int(kOptionsRows)) return;
-    SetText(ctx, R32(menu + kOptionsSelected), kName);
-    SetText(ctx, R32(menu + kOptionsInstructions), "Configure display, graphics and other PC options.");
+void AddRecompRows(PPCContext& ctx, uint32_t menu) {
+    uint32_t panel = R32(menu + kOptionsPanel);
+    CallSlot(ctx, menu, kAddRow, kRecompRow, FindText(ctx, panel, kFifthText), 0);
+    CallSlot(ctx, RowAt(menu, kRecompRow), kSetRowText, GuestText(kName));
+    for (uint32_t name : kSparePictures) {
+        CallSlot(ctx, uint32_t(CallGuest(ctx, kFindPicture, {panel, name})), kShow, 1);
+    }
+    AddControlsRow(ctx, menu, panel);
+}
+
+void DescribeRecompRows(PPCContext& ctx, uint32_t menu) {
+    int row = Selected(menu);
+    if (row == int(kRecompRow)) {
+        SetText(ctx, R32(menu + kOptionsSelected), kName);
+        SetText(ctx, R32(menu + kOptionsInstructions), "Configure display, graphics and other PC options.");
+    } else if (row == int(kControlsRow)) {
+        SetText(ctx, R32(menu + kOptionsSelected), kControls.label);
+        SetText(ctx, R32(menu + kOptionsInstructions), "Configure mouse options and key bindings.");
+    }
 }
 
 // Page
@@ -236,9 +310,57 @@ std::vector<O::Row> Categories() {
     std::vector<O::Row> out;
     for (const O::Row& r : O::Rows(g_page))
         if (r.kind == O::Row::Heading) out.push_back(r);
-    if (g_page == O::Page::Settings) out.push_back(kControls);
+    if (g_page == O::Page::Settings) {
+        if (g_layout == &kLevel) out.push_back(kControls);  // a level's options have no row of their own for it
+        out.push_back(kAchievements);
+    }
     out.push_back(kReset);
     return out;
+}
+
+bool IsAchievement(const O::Row& row) { return row.id >= kFirstAchievement; }
+
+const xam::Achievement* AchievementOf(const O::Row& row) {
+    if (!IsAchievement(row)) return nullptr;
+    for (const xam::Achievement& a : g_achievements) {
+        if (a.id == row.id - kFirstAchievement) return &a;
+    }
+    return nullptr;
+}
+
+// the count, the earned ones first, then the reset
+std::vector<O::Row> AchievementRows() {
+    g_achievements = xam::Achievements();
+    std::stable_partition(g_achievements.begin(), g_achievements.end(),
+                          [](const xam::Achievement& a) { return a.unlocked != 0; });
+    g_achievement_names.clear();
+    for (const xam::Achievement& a : g_achievements) {
+        std::string name = a.name;
+        for (char& c : name) c = char(std::toupper(uint8_t(c)));
+        g_achievement_names.push_back(std::move(name));
+    }
+    std::vector<O::Row> out{kAchievementCount};
+    for (size_t i = 0; i < g_achievements.size(); i++) {
+        out.push_back({O::Row::Heading, kFirstAchievement + g_achievements[i].id, g_achievement_names[i].c_str()});
+    }
+    out.push_back(kResetAchievements);
+    return out;
+}
+
+std::string AchievementCount() {
+    int earned = 0;
+    int total = int(g_achievements.size());
+    for (const xam::Achievement& a : g_achievements) {
+        if (a.unlocked) earned++;
+    }
+    char text[32];
+    std::snprintf(text, sizeof(text), "%d / %d (%d%%)", earned, total, total ? earned * 100 / total : 0);
+    return text;
+}
+
+std::string AchievementDescription(const xam::Achievement& a) {
+    bool hidden = !a.unlocked && !a.locked_description.empty();
+    return hidden ? a.locked_description : a.description;
 }
 
 std::vector<O::Row> CategoryRows(int category) {
@@ -307,21 +429,26 @@ uint32_t MakeValues(PPCContext& ctx, uint32_t menu) {
 std::string Title() {
     std::string page = g_page == O::Page::Controls ? kControls.label : kName;
     if (g_category >= 0) return page + " / " + Capitals(Categories()[size_t(g_category)].label);
-    return (g_page == O::Page::Controls ? std::string(kName) : "OPTIONS") + " / " + page;
+    bool nested = g_page != g_open_page;  // Mouse and Keyboard inside a level's Recomp Settings
+    return (nested ? std::string(kName) : "OPTIONS") + " / " + page;
 }
 
 bool WantsKey() { return g_capture == Capture::Starting || g_capture == Capture::Waiting; }
 
 // the line under the selected row's name
-const char* Note(const O::Row& row) {
+std::string Note(const O::Row& row) {
     if (WantsKey()) return "Press a key or mouse button. Escape cancels, Backspace clears.";
     if (O::Held()) return "Press Enter or A to apply.";
     if (row.kind == O::Row::Bind) return "Press Enter or A to change.";
+    if (const xam::Achievement* a = AchievementOf(row)) return AchievementDescription(*a);
     return "";
 }
 
 std::string RowText(const O::Row& row, bool selected) {
-    return selected && WantsKey() ? "PRESS A KEY" : Capitals(O::Text(row));
+    if (selected && WantsKey()) return "PRESS A KEY";
+    if (const xam::Achievement* a = AchievementOf(row)) return a->unlocked ? "UNLOCKED" : "LOCKED";
+    if (row.id == kAchievementCount.id) return AchievementCount();
+    return Capitals(O::Text(row));
 }
 
 void Show(PPCContext& ctx, uint32_t menu) {
@@ -339,10 +466,10 @@ void Show(PPCContext& ctx, uint32_t menu) {
     ShowArrows(ctx, menu, steps);
     if (steps) MoveArrows(ctx, menu, Selected(menu));
     SetText(ctx, PanelText(ctx, menu, l.title), Title());
-    const char* note = Note(current);
+    std::string note = Note(current);
     if (l.selected_text) SetText(ctx, R32(menu + l.selected_text), Capitals(current.label));
     if (l.instructions) SetText(ctx, R32(menu + l.instructions), note);
-    if (!l.instructions && *note) SetText(ctx, R32(menu + l.help), note);
+    if (!l.instructions && !note.empty()) SetText(ctx, R32(menu + l.help), note);
     else CallSlot(ctx, R32(menu + l.help), kSetText, steps ? kChangeHelp : kSelectHelp);
 }
 
@@ -376,7 +503,7 @@ void Open(PPCContext& ctx, uint32_t menu) {
     g_page_values = R32(menu + g_layout->values);
     g_values = MakeValues(ctx, menu);
     W32(menu + g_layout->values, g_values);
-    OpenList(ctx, menu, O::Page::Settings, 0);
+    OpenList(ctx, menu, g_open_page, 0);
 }
 
 // the page as the game made it, its values come back as it opens
@@ -494,13 +621,30 @@ void AskToReset(PPCContext& ctx, uint32_t menu) {
     cod3::AskYesNo(ctx, GuestText("Each setting will be restored to its default value. Are you sure?"), reset);
 }
 
+void ResetAchievementsPage(PPCContext& ctx, uint8_t*) {
+    xam::ResetAchievements();
+    ShowRows(ctx, g_asking, AchievementRows(), int(g_achievements.size()) + 1);
+    ctx.r[3] = 1;
+}
+
+void AskToResetAchievements(PPCContext& ctx, uint32_t menu) {
+    static const uint32_t reset = dispatch::HostThunk(ResetAchievementsPage);
+    g_asking = menu;
+    cod3::AskYesNo(ctx, GuestText("Every achievement will be locked again. Are you sure?"), reset);
+}
+
 void Activate(PPCContext& ctx, uint32_t menu) {
     if (g_capture != Capture::Idle) return;
     PlayChangeSound(ctx);
     const O::Row& row = Current(menu);
     if (row.id == kReset.id) return AskToReset(ctx, menu);
+    if (row.id == kResetAchievements.id) return AskToResetAchievements(ctx, menu);
     if (row.id == kControls.id) return OpenList(ctx, menu, O::Page::Controls, 0);
     if (row.kind == O::Row::Bind) return StartCapture(ctx, menu);
+    if (row.id == kAchievements.id) {
+        g_category = g_first + Selected(menu);
+        return ShowRows(ctx, menu, AchievementRows(), 0);
+    }
     if (g_category < 0) {
         g_category = g_first + Selected(menu);
         return ShowRows(ctx, menu, CategoryRows(g_category), 0);
@@ -513,7 +657,7 @@ void Activate(PPCContext& ctx, uint32_t menu) {
 void Back(PPCContext& ctx, uint32_t menu) {
     if (WantsKey()) return EndCapture(ctx, menu);
     if (g_capture == Capture::Ending) return;
-    if (g_category < 0 && g_page == O::Page::Settings) return Leave(ctx, menu);
+    if (g_category < 0 && g_page == g_open_page) return Leave(ctx, menu);
     PlayChangeSound(ctx);
     O::DropHeld();
     if (g_category >= 0) return OpenList(ctx, menu, g_page, g_category);
@@ -525,6 +669,7 @@ void Back(PPCContext& ctx, uint32_t menu) {
 
 void cod3::OpenRecompSettings(PPCContext& ctx, uint32_t pause_menu) {
     g_open = true;
+    g_open_page = O::Page::Settings;
     ChangeMenu(ctx, pause_menu, kLevelOptions);
 }
 
@@ -540,19 +685,19 @@ bool cod3::ValueOpens(uint32_t page, int line) {
 PPC_FUNC(sub_824DA8A8) {
     uint32_t menu = uint32_t(ctx.r[3]);
     __imp__sub_824DA8A8(ctx, base);
-    constexpr uint32_t kBytes = (kOptionsRows + 1) * 4;
+    constexpr uint32_t kBytes = kHubRows * 4;
     uint32_t rows = uint32_t(CallGuest(ctx, kAlloc, {kBytes}));
     std::memset(kernel::HostPtr(rows), 0, kBytes);
     CallGuest(ctx, kFree, {R32(menu + kRows)});
     W32(menu + kRows, rows);
-    W16(menu + kRowCount, uint16_t(kOptionsRows + 1));
+    W16(menu + kRowCount, uint16_t(kHubRows));
 }
 
 // (options menu, panel): makes its rows
 PPC_FUNC(sub_824E2948) {
     uint32_t menu = uint32_t(ctx.r[3]);
     __imp__sub_824E2948(ctx, base);
-    AddRecompRow(ctx, menu);
+    AddRecompRows(ctx, menu);
 }
 
 // (options menu, menu before): opens on that menu's row
@@ -560,27 +705,29 @@ PPC_FUNC(sub_824ED298) {
     uint32_t menu = uint32_t(ctx.r[3]);
     __imp__sub_824ED298(ctx, base);
     if (!std::exchange(g_open, false)) return;
-    CallSlot(ctx, menu, kSelect, kOptionsRows, 1);
-    DescribeRecompRow(ctx, menu);
+    CallSlot(ctx, menu, kSelect, g_open_page == O::Page::Controls ? kControlsRow : kRecompRow, 1);
+    DescribeRecompRows(ctx, menu);
 }
 
 // (options menu): up, then down
 PPC_FUNC(sub_824C3248) {
     uint32_t menu = uint32_t(ctx.r[3]);
     __imp__sub_824C3248(ctx, base);
-    DescribeRecompRow(ctx, menu);
+    DescribeRecompRows(ctx, menu);
 }
 
 PPC_FUNC(sub_824C3190) {
     uint32_t menu = uint32_t(ctx.r[3]);
     __imp__sub_824C3190(ctx, base);
-    DescribeRecompRow(ctx, menu);
+    DescribeRecompRows(ctx, menu);
 }
 
 // (options menu, row): the row picked
 PPC_FUNC(sub_824BC070) {
-    if (uint32_t(ctx.r[4]) != kOptionsRows) return __imp__sub_824BC070(ctx, base);
+    uint32_t row = uint32_t(ctx.r[4]);
+    if (row != kRecompRow && row != kControlsRow) return __imp__sub_824BC070(ctx, base);
     g_open = true;
+    g_open_page = row == kControlsRow ? O::Page::Controls : O::Page::Settings;
     ChangeMenu(ctx, uint32_t(ctx.r[3]), kControlsPage);
 }
 
