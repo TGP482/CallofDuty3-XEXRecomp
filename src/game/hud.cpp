@@ -84,8 +84,12 @@ struct PlaceScope {
     PlaceScope(const Place& pictures, const Place& text) {
         g_pictures = &pictures;
         g_text = &text;
+        cod3::FitWidget(true);
     }
-    ~PlaceScope() { g_pictures = g_text = nullptr; }
+    ~PlaceScope() {
+        g_pictures = g_text = nullptr;
+        cod3::FitWidget(false);
+    }
 };
 
 void Move(const Place& place, PPCContext& ctx) {

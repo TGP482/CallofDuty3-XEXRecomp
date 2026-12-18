@@ -42,6 +42,8 @@ constexpr uint32_t kTexture = 0x60;
 constexpr uint32_t kMeasure = 0x82134B90;  // (font, characters, width out, height out, x scale, y scale)
 constexpr uint64_t kCheckMs = 250;  // the output's shape is looked up again after this
 
+bool g_widget = false;
+
 // in play the HUD keeps its distance from the side it is nearest, by thirds of the screen
 double Anchor(double centre) {
     if (centre < kWidth / 3) return 0;
@@ -88,6 +90,8 @@ double FitScale() {
     return k;
 }
 
+void FitWidget(bool drawing) { g_widget = drawing; }
+
 // fades, bars and overlays across the screen stay across the frame; a picture across it outside play (a loading
 // screen, a movie) keeps its shape, as everything there does
 void FitQuad(uint32_t quad) {
@@ -101,9 +105,10 @@ void FitQuad(uint32_t quad) {
     }
     if (left == right) return;
     bool playing = Playing();
-    bool at_left = left <= kEdge;
-    bool at_right = right >= kWidth - kEdge;
-    bool across = at_left && at_right;
+    bool across = left <= kEdge && right >= kWidth - kEdge;
+    // a widget's own pictures (a turning compass rose) only ever poke past a side
+    bool at_left = !across && !g_widget && left <= kEdge;
+    bool at_right = !across && !g_widget && right >= kWidth - kEdge;
     if (across && (playing || !R32(quad + kTexture))) return;
     bool keep_sides = !across;
     double anchor = playing && !at_left && !at_right ? Anchor((left + right) / 2) : kCentre;
