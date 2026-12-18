@@ -11,4 +11,8 @@ inline constexpr double kTextMargin = 8;
 // characters in guest memory, kept until the frame is shown; the top left corner on the 640x480 screen
 void AddGameText(PPCContext& ctx, uint32_t characters, double x, double y);
 
+// the same at (size) high in an ARGB colour, the lowest z drawn last
+void AddGameText(PPCContext& ctx, uint32_t characters, double x, double y, double size, uint32_t colour, double z);
+double GameTextWidth(PPCContext& ctx, uint32_t characters, double size);  // as drawn, 0 without the font
+
 }  // namespace cod3

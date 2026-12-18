@@ -2,6 +2,7 @@
 #include <chrono>
 #include <cstdio>
 
+#include "common/achievement_popup.h"
 #include "common/game_text.h"
 #include "common/settings.h"
 #include "kernel/memory.h"
@@ -42,5 +43,6 @@ void DrawFps(PPCContext& ctx, double fps) {
 PPC_FUNC(sub_8212DED0) {
     double fps = CountFrame();
     if (cod3::Get().fps_counter) DrawFps(ctx, fps);
+    cod3::DrawAchievementPopup(ctx);
     __imp__sub_8212DED0(ctx, base);
 }

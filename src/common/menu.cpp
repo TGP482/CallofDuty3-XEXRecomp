@@ -144,6 +144,7 @@ enum RowId {
     kViewmodelFieldOfView,
     kShowBlood,
     kEnableConsole,
+    kAchievementNotification,
     kSkipIntros,
     kSprint,
     kPauseOnFocusLoss,
@@ -193,6 +194,7 @@ constexpr Row kSettingsRows[] = {
     {Kind::Heading, -1, "GENERAL"},
     {Kind::Value, kShowBlood, "SHOW BLOOD"},
     {Kind::Value, kEnableConsole, "ENABLE CONSOLE"},
+    {Kind::Value, kAchievementNotification, "ACHIEVEMENT NOTIFICATION"},
     {Kind::Value, kSkipIntros, "SKIP INTROS"},
     {Kind::Value, kSprint, "SPRINT"},
     {Kind::Value, kPauseOnFocusLoss, "PAUSE ON FOCUS LOSS"},
@@ -532,6 +534,10 @@ void StepRow(int id, int step, app::Settings& s, char (&text)[64]) {
             Flip(Get().enable_console, step);
             std::snprintf(text, sizeof(text), "%s", YesNo(Get().enable_console));
             break;
+        case kAchievementNotification:
+            Flip(Get().achievement_notification, step);
+            std::snprintf(text, sizeof(text), "%s", OnOff(Get().achievement_notification));
+            break;
         case kSkipIntros:
             Flip(Get().skip_intros, step);
             std::snprintf(text, sizeof(text), "%s", OnOff(Get().skip_intros));
@@ -634,6 +640,7 @@ void RestoreDefaults() {
     Get().viewmodel_field_of_view = Settings{}.viewmodel_field_of_view;
     Get().show_blood = Settings{}.show_blood;
     Get().enable_console = Settings{}.enable_console;
+    Get().achievement_notification = Settings{}.achievement_notification;
     Get().skip_intros = Settings{}.skip_intros;
     Get().sprint = Settings{}.sprint;
     s.pause_on_focus_loss = def.pause_on_focus_loss;
