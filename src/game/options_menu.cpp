@@ -25,6 +25,7 @@
 #include <vector>
 
 #include "app/app.h"
+#include "common/achievement_sync.h"
 #include "common/dialog.h"
 #include "common/keys.h"
 #include "common/menu.h"
@@ -188,8 +189,6 @@ constexpr O::Row kAchievementCount{O::Row::Heading, -5, "SINGLE PLAYER"};
 constexpr O::Row kResetAchievements{O::Row::Heading, -6, "RESET ACHIEVEMENTS"};
 constexpr int kFirstAchievement = 1000;
 constexpr uint16_t kMultiplayerIds[] = {53, 54, 55, 56, 60, 63, 66, 68, 72};  // ranked matches, left off
-// the save's mask of awarded achievements, which the game awards again on loading it and at each level's start
-constexpr uint32_t kAwardedMask = 0x82A8E7A4;
 
 bool g_open = false;  // asked for, the page shows it as it opens
 O::Page g_open_page = O::Page::Settings;  // the list it opens on
@@ -660,7 +659,7 @@ void AskToReset(PPCContext& ctx, uint32_t menu) {
 
 void ResetAchievementsPage(PPCContext& ctx, uint8_t*) {
     xam::ResetAchievements();
-    W32(kAwardedMask, 0);
+    cod3::ForgetAwardedAchievements();
     ShowRows(ctx, g_asking, AchievementRows(), int(g_achievements.size()) + 1);
     ctx.r[3] = 1;
 }
