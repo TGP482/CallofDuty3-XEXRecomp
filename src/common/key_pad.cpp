@@ -30,6 +30,7 @@ constexpr int kPadStick = 16000;
 constexpr float kFullStick = 32767.0f;
 constexpr uint64_t kWheelTapMs = 50;  // a notch holds the d-pad this long, then lets go as long
 constexpr float kStickCounts = 200.0f;  // mouse counts from the virtual stick's centre to its edge
+constexpr float kRowSpringMs = 100.0f;  // rowing: the stick springs back, so it points where the mouse swings
 
 // keys that work the menus whatever they are bound to
 struct MenuKey {
@@ -140,21 +141,33 @@ void PushStick(int16_t& stick_x, int16_t& stick_y, Motion push) {
     stick_y = int16_t(push.y * scale);
 }
 
-// the move keys, else the mouse as a stick that stays where it was pushed, on both sticks
+// the move keys, else the mouse as a stick that stays where it was pushed, on both sticks; the controller keeps its
+// own sticks while it was used last
 void BattleSticks(input::Pad& pad) {
     static float mouse_x = 0;
     static float mouse_y = 0;
     static uint64_t last_ms = 0;
     uint64_t now = GetTickCount64();
-    if (now - last_ms > 1000) mouse_x = mouse_y = 0;  // another action's
+    uint64_t since = now - last_ms;
+    if (since > 1000) mouse_x = mouse_y = 0;  // another action's
     last_ms = now;
     Motion m = TakeMotion();
+    Motion push = MoveKeys();
+    if (push.x || push.y) keys::NoteKbm(true);
+    if (!keys::KbmActive()) {
+        mouse_x = mouse_y = 0;
+        return;
+    }
+    if (Rowing()) {
+        float keep = std::exp(-float(since) / kRowSpringMs);
+        mouse_x *= keep;
+        mouse_y *= keep;
+    }
     mouse_x += m.x / kStickCounts;
     mouse_y -= m.y / kStickCounts;
     float reach = std::max(std::hypot(mouse_x, mouse_y), 1.0f);
     mouse_x /= reach;
     mouse_y /= reach;
-    Motion push = MoveKeys();
     if (!push.x && !push.y) push = {mouse_x, mouse_y};
     PushStick(pad.lx, pad.ly, push);
     PushStick(pad.rx, pad.ry, push);

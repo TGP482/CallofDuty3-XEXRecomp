@@ -41,6 +41,7 @@ constexpr uint32_t kStateKeyDown = 0x14;  // vtable slot
 constexpr uint32_t kKeyDownNone = 0x820A5070;  // takes no keys, as the vehicles' state
 
 constexpr uint32_t kGrenadeState = 0x8206CE50;  // InteractStatePickLiveGrenade's vtable
+constexpr uint32_t kRowboatState = 0x8206CEB0;  // InteractStateRowboat's vtable
 
 constexpr uint32_t kStateButton = 0x20;  // its button prompt, null for none
 constexpr uint32_t kButtonKind = 0x04;
@@ -124,6 +125,11 @@ bool InBattleAction() {
 bool ReturningGrenade() {
     uint32_t state = ActionState();
     return state && R32(state) == kGrenadeState;
+}
+
+bool Rowing() {
+    uint32_t state = ActionState();
+    return state && R32(state) == kRowboatState;
 }
 
 bool InCutscene() { return R8(kSceneCamera) && !InBattleAction(); }
