@@ -65,6 +65,7 @@ D3DDevice_DrawVerticesUP             = 0x822F35C0
 D3DDevice_EndTiling                  = 0x822F94D8
 D3DDevice_GpuBeginShaderConstantF4   = 0x822F8D38  # the same constants outside one
 D3DDevice_GpuLoadShaderConstantF4    = 0x822F8DD8  # the view's constants in a command buffer (8214E5E0)
+D3DDevice_InsertCallback             = 0x822F2C98  # the movies' frames in flight (821CDC88)
 D3DDevice_QueryBufferSpace           = 0  # not linked
 D3DDevice_Resolve                    = 0x822EFFF0
 D3DDevice_RunCommandBuffer           = 0x822F8590  # (device, command buffer, predication bits)
