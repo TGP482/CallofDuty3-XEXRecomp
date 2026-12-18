@@ -29,6 +29,9 @@
 #include <vector>
 
 #include "app/app.h"
+#include "common/settings.h"
+#include "d3d/smaa.h"
+#include "d3d/smaa_textures.h"
 #include "backends/imgui_impl_dx12.h"
 #include "backends/imgui_impl_win32.h"
 #include "core/diag.h"
@@ -107,6 +110,11 @@ constexpr DXGI_FORMAT kHdr10Format = DXGI_FORMAT_R10G10B10A2_UNORM;
 constexpr DXGI_FORMAT kOutFrameFormat = DXGI_FORMAT_R16G16B16A16_UNORM;  // the frame before HDR10 encodes it
 constexpr uint32_t kOutRtv = kNullRtv + 1;  // HDR10's frame and overlay targets
 constexpr uint32_t kOutTargets = 2;
+// SMAA's edges, blend weights and blended frame
+constexpr uint32_t kSmaaRtv = kOutRtv + kOutTargets;
+constexpr uint32_t kSmaaTargets = 3;
+constexpr DXGI_FORMAT kSmaaFormats[kSmaaTargets] = {DXGI_FORMAT_R8G8_UNORM, DXGI_FORMAT_R8G8B8A8_UNORM,
+                                                    DXGI_FORMAT_R16G16B16A16_FLOAT};
 
 enum : uint32_t {
     kRootVsConsts,
@@ -861,9 +869,11 @@ private:
     void ResizeSwap();
     bool ResizeBackBuffers(uint32_t w, uint32_t h, DXGI_FORMAT fmt, DXGI_COLOR_SPACE_TYPE space);
     bool EnsureOutTargets();
+    bool EnsureSmaa(uint32_t w, uint32_t h);
+    bool Smaa(ID3D12Resource* src, D3D12_RESOURCE_STATES& state, DXGI_FORMAT fmt);
     void BlitToSwap(ID3D12Resource* src, D3D12_RESOURCE_STATES& state, DXGI_FORMAT fmt, UINT mapping, uint32_t w,
                     uint32_t h, DXGI_FORMAT rtv);
-    void DrawFront(const xenos::TextureFetch& t, DXGI_FORMAT rtv);
+    void DrawFront(const xenos::TextureFetch& t, DXGI_FORMAT rtv, D3D12_CPU_DESCRIPTOR_HANDLE rh);
     void RenderUi();
     void PresentHdr(const xenos::TextureFetch& t, D3D12_CPU_DESCRIPTOR_HANDLE bb);
     void ShowFrame(const xenos::TextureFetch& t);
@@ -934,6 +944,11 @@ private:
     ComPtr<ID3D12Resource> out_[kOutTargets];
     D3D12_RESOURCE_STATES out_state_[kOutTargets] = {};
     uint32_t out_w_ = 0, out_h_ = 0;
+    // SMAA: its targets at the frame's size, then its area and search lookups
+    ComPtr<ID3D12Resource> smaa_[kSmaaTargets];
+    D3D12_RESOURCE_STATES smaa_state_[kSmaaTargets] = {};
+    ComPtr<ID3D12Resource> smaa_lut_[2];
+    uint32_t smaa_w_ = 0, smaa_h_ = 0;
     uint32_t guest_w_ = 0, guest_h_ = 0;
     float scale_ = 1;
     uint32_t msaa_ = 1;      // host samples of the title's multisampled targets
@@ -1246,7 +1261,7 @@ void D3D12Backend::CreateHeaps() {
         D3D12_CPU_DESCRIPTOR_HANDLE cpu = heap->GetCPUDescriptorHandleForHeapStart();
         for (uint32_t i = 0; i < kSamplerCount; i++) dev_->CreateSampler(&fill, {cpu.ptr + SIZE_T(i) * sampler_inc_});
     }
-    rtv_inc_ = make(D3D12_DESCRIPTOR_HEAP_TYPE_RTV, kOutRtv + kOutTargets, false, rtv_heap_);
+    rtv_inc_ = make(D3D12_DESCRIPTOR_HEAP_TYPE_RTV, kSmaaRtv + kSmaaTargets, false, rtv_heap_);
     dsv_inc_ = make(D3D12_DESCRIPTOR_HEAP_TYPE_DSV, kDsvCount, false, dsv_heap_);
     make(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV, 1, true, ui_heap_);
     make(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV, kPsTextures + kFrames, false, copy_heap_);
@@ -3951,15 +3966,90 @@ void D3D12Backend::RenderUi() {
 }
 
 // the title's front buffer into the bound target of format rtv
-void D3D12Backend::DrawFront(const xenos::TextureFetch& t, DXGI_FORMAT rtv) {
+void D3D12Backend::DrawFront(const xenos::TextureFetch& t, DXGI_FORMAT rtv, D3D12_CPU_DESCRIPTOR_HANDLE rh) {
     auto resolved = resolved_.find(ResolvedKey(t.base, 0));
     if (resolved != resolved_.end()) {
         Resolved& r = resolved->second;
-        BlitToSwap(r.res.Get(), r.state, r.format, ComponentMapping(t), uint32_t(std::ceil(r.width * r.scale)),
-                   uint32_t(std::ceil(r.height * r.scale)), rtv);
+        uint32_t w = uint32_t(std::ceil(r.width * r.scale));
+        uint32_t h = uint32_t(std::ceil(r.height * r.scale));
+        if (cod3::Get().smaa && Smaa(r.res.Get(), r.state, r.format)) {
+            L().cl->OMSetRenderTargets(1, &rh, FALSE, nullptr);
+            BlitToSwap(smaa_[2].Get(), smaa_state_[2], kSmaaFormats[2], ComponentMapping(t), w, h, rtv);
+        } else {
+            BlitToSwap(r.res.Get(), r.state, r.format, ComponentMapping(t), w, h, rtv);
+        }
     } else if (Texture* tex = EnsureTexture(t)) {
         BlitToSwap(tex->res.Get(), tex->state, tex->format, ComponentMapping(t), t.width, t.height, rtv);
     }
+}
+
+// SMAA's targets at w x h, and its lookups once
+bool D3D12Backend::EnsureSmaa(uint32_t w, uint32_t h) {
+    if (!smaa_lut_[0]) {
+        const DXGI_FORMAT formats[2] = {DXGI_FORMAT_R8G8_UNORM, DXGI_FORMAT_R8_UNORM};
+        const uint32_t widths[2] = {kSmaaAreaW, kSmaaSearchW};
+        const uint32_t heights[2] = {kSmaaAreaH, kSmaaSearchH};
+        const uint8_t* data[2] = {kSmaaArea, kSmaaSearch};
+        for (int i = 0; i < 2; i++) {
+            D3D12_HEAP_PROPERTIES hp{D3D12_HEAP_TYPE_DEFAULT};
+            D3D12_RESOURCE_DESC d = TextureDesc(formats[i], widths[i], heights[i]);
+            D3D12_RESOURCE_STATES st = D3D12_RESOURCE_STATE_COPY_DEST;
+            if (FAILED(dev_->CreateCommittedResource(&hp, D3D12_HEAP_FLAG_NONE, &d, st, nullptr,
+                                                     IID_PPV_ARGS(&smaa_lut_[i])))) {
+                smaa_lut_[0].Reset();
+                return false;
+            }
+            uint32_t pitch = widths[i] * (i ? 1 : 2);
+            UploadRows(smaa_lut_[i].Get(), 0, std::vector<uint8_t>(data[i], data[i] + pitch * heights[i]), pitch);
+            Transition(smaa_lut_[i].Get(), st, D3D12_RESOURCE_STATE_ALL_SHADER_RESOURCE);
+        }
+    }
+    if (smaa_[0] && smaa_w_ == w && smaa_h_ == h) return true;
+    smaa_w_ = smaa_h_ = 0;
+    for (uint32_t i = 0; i < kSmaaTargets; i++) {
+        if (smaa_[i]) Release(std::move(smaa_[i]));
+        D3D12_HEAP_PROPERTIES hp{D3D12_HEAP_TYPE_DEFAULT};
+        D3D12_RESOURCE_DESC d = TextureDesc(kSmaaFormats[i], w, h);
+        d.Flags = D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET;
+        smaa_state_[i] = D3D12_RESOURCE_STATE_RENDER_TARGET;
+        if (FAILED(dev_->CreateCommittedResource(&hp, D3D12_HEAP_FLAG_NONE, &d, smaa_state_[i], nullptr,
+                                                 IID_PPV_ARGS(&smaa_[i])))) {
+            LOGE("D3D12: no %ux%u SMAA target", w, h);
+            smaa_[0].Reset();
+            return false;
+        }
+        dev_->CreateRenderTargetView(smaa_[i].Get(), nullptr, Rtv(kSmaaRtv + i));
+    }
+    smaa_w_ = w;
+    smaa_h_ = h;
+    return true;
+}
+
+// edges, blend weights, then src blended into smaa_[2]; false leaves src to be shown as it is
+bool D3D12Backend::Smaa(ID3D12Resource* src, D3D12_RESOURCE_STATES& state, DXGI_FORMAT fmt) {
+    D3D12_RESOURCE_DESC sd = src->GetDesc();
+    uint32_t w = uint32_t(sd.Width);
+    uint32_t h = sd.Height;
+    if (!EnsureSmaa(w, h)) return false;
+    Transition(src, state, D3D12_RESOURCE_STATE_ALL_SHADER_RESOURCE);
+    float p[8] = {1.0f / w, 1.0f / h, float(w), float(h)};
+    float clear[4] = {};
+    ID3D12Resource* const inputs[3][3] = {{src, nullptr, nullptr},
+                                          {smaa_[0].Get(), smaa_lut_[0].Get(), smaa_lut_[1].Get()},
+                                          {src, smaa_[1].Get(), nullptr}};
+    const DXGI_FORMAT formats[3][3] = {{fmt, fmt, fmt},
+                                       {kSmaaFormats[0], DXGI_FORMAT_R8G8_UNORM, DXGI_FORMAT_R8_UNORM},
+                                       {fmt, kSmaaFormats[1], fmt}};
+    for (uint32_t i = 0; i < kSmaaTargets; i++) {
+        SmaaPass pass = SmaaPass(i);
+        Transition(smaa_[i].Get(), smaa_state_[i], D3D12_RESOURCE_STATE_RENDER_TARGET);
+        // edge detection discards where it finds none
+        L().cl->ClearRenderTargetView(Rtv(kSmaaRtv + i), clear, 0, nullptr);
+        Pass(SmaaSource(pass).c_str(), SmaaEntry(pass), kSmaaFormats[i], Rtv(kSmaaRtv + i), w, h, inputs[i],
+             formats[i], p, -1);
+        Transition(smaa_[i].Get(), smaa_state_[i], D3D12_RESOURCE_STATE_ALL_SHADER_RESOURCE);
+    }
+    return true;
 }
 
 // HDR10: the frame and the overlay into their own targets, then both into the back buffer
@@ -3974,7 +4064,7 @@ void D3D12Backend::PresentHdr(const xenos::TextureFetch& t, D3D12_CPU_DESCRIPTOR
     L().cl->ClearRenderTargetView(frame, black, 0, nullptr);
     L().cl->ClearRenderTargetView(panel, clear, 0, nullptr);
     L().cl->OMSetRenderTargets(1, &frame, FALSE, nullptr);
-    DrawFront(t, kOutFrameFormat);
+    DrawFront(t, kOutFrameFormat, frame);
     if (ext_) ext_->Presenting(*this);
     L().cl->OMSetRenderTargets(1, &panel, FALSE, nullptr);
     RenderUi();
@@ -4000,7 +4090,7 @@ void D3D12Backend::ShowFrame(const xenos::TextureFetch& t) {
         PresentHdr(t, rh);
     } else {
         L().cl->OMSetRenderTargets(1, &rh, FALSE, nullptr);
-        DrawFront(t, kSwapFormat);
+        DrawFront(t, kSwapFormat, rh);
         if (ext_) ext_->Presenting(*this);
         RenderUi();
     }

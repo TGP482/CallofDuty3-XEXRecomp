@@ -21,7 +21,7 @@ else()
 endif()
 include(${SDK}/cmake/XexRecomp.cmake)
 # src/d3d and src/xaudio replace the SDK's D3D HLE, renderer and XAudio HLE
-list(FILTER XEX_RUNTIME_SOURCES EXCLUDE REGEX "/(xdk/d3d9|xdk/xaudio|gpu/d3d12)\\.cpp$")
+list(FILTER XEX_RUNTIME_SOURCES EXCLUDE REGEX "/(xdk/d3d9|xdk/xaudio|gpu/d3d1[12]|gpu/vulkan)\\.cpp$")
 
 file(GLOB XEX_HOST_SOURCES CONFIGURE_DEPENDS src/*/*.cpp)
 list(FILTER XEX_HOST_SOURCES EXCLUDE REGEX "/src/game/")

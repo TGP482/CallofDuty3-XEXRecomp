@@ -127,6 +127,7 @@ enum RowId {
     kHitIndicator,
     kRenderer,
     kMsaa,
+    kSmaa,
     kAniso,
     kDrawDistance,
     kObjectiveGlow,
@@ -168,6 +169,7 @@ constexpr Row kSettingsRows[] = {
     {Kind::Heading, -1, "GRAPHICS"},
     {Kind::Value, kRenderer, "RENDERER"},
     {Kind::Value, kMsaa, "MSAA"},
+    {Kind::Value, kSmaa, "SMAA"},
     {Kind::Value, kAniso, "ANISOTROPIC FILTERING"},
     {Kind::Value, kDrawDistance, "DRAW DISTANCE"},
     {Kind::Value, kObjectiveGlow, "OBJECTIVE GLOW"},
@@ -456,6 +458,10 @@ void StepRow(int id, int step, app::Settings& s, char (&text)[64]) {
         case kMsaa:
             std::snprintf(text, sizeof(text), "%s", kMsaaNames[StepTable(kMsaaValues, s.msaa, step)]);
             break;
+        case kSmaa:
+            Flip(Get().smaa, step);
+            std::snprintf(text, sizeof(text), "%s", OnOff(Get().smaa));
+            break;
         case kAniso:
             std::snprintf(text, sizeof(text), "%s", kAnisoNames[StepTable(kAnisoValues, s.aniso, step)]);
             break;
@@ -580,6 +586,7 @@ void RestoreDefaults() {
     s.renderer = def.renderer;
     s.msaa = def.msaa;
     s.aniso = def.aniso;
+    Get().smaa = Settings{}.smaa;
     Get().draw_distance = Settings{}.draw_distance;
     Get().objective_glow = Settings{}.objective_glow;
     Get().shadows = Settings{}.shadows;
