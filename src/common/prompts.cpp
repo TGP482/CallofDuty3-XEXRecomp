@@ -57,6 +57,26 @@ constexpr Phrase kPhrases[] = {
     {"to pickup ", "to pick up "},
 };
 
+// tutorials that name the controller's sticks, in this order
+constexpr Phrase kStickPhrases[] = {
+    {"Use the right and left sticks to move and look around.", "[USE_BOTH_STICKS] to move and look around."},
+    {"Rotate right stick \nin a half circle to row.", "Move the [MOUSE] \nin a half circle to row."},
+    {"Rotate right stick to turn up and down. \n Rotate left stick to turn left and right.",
+     "Move the [MOUSE] to turn up, down, left and right."},
+    {"Rotate the left stick to move barrel left and right", "Move the [MOUSE] left and right to move barrel"},
+    {"Rotate the right stick to raise and lower barrel", "Move the [MOUSE] up and down to raise and lower barrel"},
+    {"Rotate right stick counterclockwise", "Circle the [MOUSE] counterclockwise"},
+    {"Rotate right stick clockwise", "Circle the [MOUSE] clockwise"},
+    {"Move right stick up and down", "Move the [MOUSE] up and down"},
+    {"Toggle right stick left and right", "Move the [MOUSE] left and right"},
+    {"Click the right stick to toggle", "Press ~r3 to toggle"},
+    {"Press and hold the SELECT button", "Press and hold [SELECT]"},
+    {"Press and hold SELECT button", "Press and hold [SELECT]"},
+    {"Move both sticks", "[USE_BOTH_STICKS]"},
+    {"Move the left stick", "[USE_LEFT_STICK]"},
+    {"Move the right stick", "[USE_RIGHT_STICK]"},
+};
+
 // what a controller picture is on the keyboard
 struct Icon {
     const char* name;
@@ -193,6 +213,16 @@ std::string KeyIcons(std::string text, bool battle, bool both_triggers) {
         at = end;
     }
     return out + text.substr(at);
+}
+
+std::string KeyTutorial(std::string text, bool battle, bool both_triggers) {
+    bool named = false;
+    for (const Phrase& p : kStickPhrases) {
+        if (text.find(p.from) == std::string::npos) continue;
+        Replace(text, p.from, p.to);
+        named = true;
+    }
+    return named ? KeyIcons(KeyPrompts(text), battle, both_triggers) : "";
 }
 
 bool IsButtonRow(const char* text) { return text[0] == '~' && std::strchr(text, ' '); }

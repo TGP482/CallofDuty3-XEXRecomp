@@ -1,16 +1,21 @@
 // Prompts name their commands in brackets and their buttons as pictures, on the keyboard both become keys.
 // The menus' rows of buttons are left out there, as Call of Duty 2 has none.
+// Tutorials that name the sticks are reworded as the game looks them up.
 #include <algorithm>
 #include <cstring>
+#include <mutex>
 #include <string>
+#include <unordered_map>
 
 #include "common/keys.h"
 #include "common/play.h"
 #include "common/prompts.h"
+#include "kernel/memory.h"
 #include "xdk/hle.h"
 
 PPC_EXTERN_FUNC(__imp__sub_824DE290);
 PPC_EXTERN_FUNC(__imp__sub_824D8108);
+PPC_EXTERN_FUNC(__imp__sub_8252A638);
 
 namespace {
 
@@ -29,6 +34,17 @@ uint32_t Store(uint32_t at, const std::string& text) {
     std::memcpy(Text(at), text.data(), length);
     Text(at)[length] = 0;
     return length;
+}
+
+// a copy of a text in guest memory, one per text the game keeps
+uint32_t Copy(uint32_t text, const std::string& words) {
+    static std::mutex lock;
+    static std::unordered_map<uint32_t, uint32_t> copies;
+    std::lock_guard hold(lock);
+    uint32_t& copy = copies[text];
+    if (!copy) copy = mem::AllocSystem(kMaxText + 1);
+    if (copy) Store(copy, words);
+    return copy;
 }
 
 }  // namespace
@@ -58,4 +74,13 @@ PPC_FUNC(sub_824D8108) {
     ctx.r[4] = scratch;
     __imp__sub_824D8108(ctx, base);
     ctx.r[1] = stack;
+}
+
+// (texts, name): a text by its name, the console's own first
+PPC_FUNC(sub_8252A638) {
+    __imp__sub_8252A638(ctx, base);
+    uint32_t text = uint32_t(ctx.r[3]);
+    if (!text || !keys::KbmActive()) return;
+    std::string tutorial = KeyTutorial(Text(text), InBattleAction(), BothTriggers());
+    if (uint32_t copy = tutorial.empty() ? 0 : Copy(text, tutorial)) ctx.r[3] = copy;
 }
