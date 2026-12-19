@@ -126,3 +126,10 @@ on_true = 0x824A62A8
 [[hook]]
 at = 0x8234EEC0
 call = "WaitInScript"
+
+# the right stick's vertical turn at full speed, in src/game/stick_look.cpp
+[[hook]]
+at = 0x82510164
+call = "FullVerticalTurn"
+after = true
+regs = ["f29"]
