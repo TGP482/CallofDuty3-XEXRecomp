@@ -23,26 +23,39 @@ struct Pose {
     float angles[3];
 };
 
+// a stepped thing at its last two steps and as drawn
 struct Steps {
-    int waiting_ms = 0;  // since the last step
-    int phase = 0;
     Pose before{};  // where the last step started
     Pose after{};   // where it left it
     Pose shown{};   // where it is drawn
 };
 
-// 17, 17, 16: a 60th of a second on average in whole ms
-inline int NextStep(const Steps& s) { return (s.phase + 1) % 3 ? 17 : 16; }
+// the steps every stepped system takes in a game frame, the same for all so they keep the console's order
+struct Clock {
+    int waiting_ms = 0;  // since the last step
+    int phase = 0;
+    std::vector<int> due;  // this frame's steps in ms
+};
 
-inline int TakeStep(Steps& s) {
-    int step = NextStep(s);
-    s.phase = (s.phase + 1) % 3;
-    s.waiting_ms -= step;
-    return step;
+inline Clock g_clock;  // game thread only
+
+// 17, 17, 16: a 60th of a second on average in whole ms
+inline int NextStep() { return (g_clock.phase + 1) % 3 ? 17 : 16; }
+
+// once a game frame, before anything steps
+inline void AdvanceClock(int msec) {
+    g_clock.due.clear();
+    g_clock.waiting_ms += msec;
+    while (g_clock.waiting_ms >= NextStep()) {
+        int step = NextStep();
+        g_clock.phase = (g_clock.phase + 1) % 3;
+        g_clock.waiting_ms -= step;
+        g_clock.due.push_back(step);
+    }
 }
 
 // how far the frame is drawn from the last step to the next
-inline float Between(const Steps& s) { return float(s.waiting_ms) / float(NextStep(s)); }
+inline float Between() { return float(g_clock.waiting_ms) / float(NextStep()); }
 
 inline void StoreFloat(uint32_t at, float v) { kernel::W32(at, std::bit_cast<uint32_t>(v)); }
 
@@ -262,8 +275,8 @@ private:
 void RestoreVehicles(PPCContext& ctx);
 void ShowVehicles(PPCContext& ctx);
 
-// physics_steps.cpp: ragdoll bones the same way
-void RestoreRagdolls();
-void ShowRagdolls();
+// physics_steps.cpp: ragdoll bones and physics objects the same way
+void RestorePhysics(PPCContext& ctx);
+void ShowPhysics(PPCContext& ctx);
 
 }  // namespace cod3

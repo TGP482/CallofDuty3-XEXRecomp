@@ -1,7 +1,8 @@
-// Vehicles think in steps of a 60th of a second whatever the frame rate, as their driving breaks with short frames.
-// The game frame sees them where they really are, as the vehicle's own push of what it overlaps runs every frame
-// before its think. Only after the frame are they put between their last two poses to be drawn, their turrets
-// between their last two aims, and put back before the next.
+// Vehicles think in the shared steps of a 60th of a second whatever the frame rate, as their driving breaks with short
+// frames. The game frame sees them where they really are, as the vehicle's own push of what it overlaps runs every
+// frame before its think. Only after the frame, once the physics moved them too, are they put between their last two
+// poses to be drawn, their turrets between their last two aims and their wheels between the physics' last two steps,
+// and put back before the next.
 #include <array>
 #include <iterator>
 #include <unordered_map>
@@ -15,6 +16,7 @@ using kernel::R32;
 using kernel::W32;
 
 PPC_EXTERN_FUNC(__imp__sub_8256B460);
+PPC_EXTERN_FUNC(__imp__sub_824113F8);
 
 namespace {
 
@@ -32,6 +34,9 @@ constexpr uint32_t kOrigin = 0x150;
 constexpr uint32_t kAngles = 0x160;
 constexpr uint32_t kVehicle = 0x21C;
 constexpr uint32_t kVehicleThink = 24;
+
+// physics vehicle
+constexpr uint32_t kPhysicsEntity = 0x270;
 
 // vehicle
 constexpr uint32_t kVehicleOrigin = 0xC0;
@@ -51,6 +56,8 @@ struct RealState {
 struct VehicleSteps : Steps {
     uint32_t vehicle = 0;
     uint32_t thought = 0;  // frame count its think last ran
+    bool stepped = false;  // this frame
+    BoneSteps bones;       // after each physics step
     Aim aim_before{};
     Aim aim_after{};
     Pose drawn{};  // shown last frame
@@ -99,7 +106,7 @@ bool Current(uint32_t entity, const VehicleSteps& s) {
 
 void Show(uint32_t entity, VehicleSteps& s, PPCContext& ctx) {
     SaveReal(entity, s.real);
-    float t = Between(s);
+    float t = Between();
     s.shown = Lerp(s.before, s.after, t);
     SetVehiclePose(s.vehicle, s.shown);
     Place(ctx, entity, s.vehicle);
@@ -114,10 +121,12 @@ void Show(uint32_t entity, VehicleSteps& s, PPCContext& ctx) {
     CallGuest(ctx, kAimBones, {entity});
     W32(kRandSeed, seed);
     WriteAim(s.vehicle, s.aim_after);
+    ShowBones(entity, s.bones, t);
 }
 
 // what rides on it back with it, then the entity exactly as the frame left it
 void Restore(uint32_t entity, VehicleSteps& s, PPCContext& ctx) {
+    RestoreBones(entity, s.bones);
     Place(ctx, entity, s.vehicle);
     LoadReal(entity, s.real);
     CallGuest(ctx, kLinkEntity, {entity});
@@ -140,7 +149,9 @@ void RestoreVehicles(PPCContext& ctx) {
 void ShowVehicles(PPCContext& ctx) {
     uint32_t frame = R32(kFrameCount);
     for (auto& [entity, s] : g_vehicles) {
-        if (s.thought == frame && Current(entity, s)) Show(entity, s, ctx);
+        if (s.thought != frame || !Current(entity, s)) continue;
+        if (s.stepped) s.after = VehiclePose(s.vehicle);
+        Show(entity, s, ctx);
     }
 }
 
@@ -156,24 +167,21 @@ PPC_FUNC(sub_8256B460) {
     Pose now = VehiclePose(vehicle);
     uint32_t frame = R32(kFrameCount);
     bool spawned = s.thought + 1 != frame || s.vehicle != vehicle;
-    if (spawned) s.waiting_ms = 0;
     if (spawned || !SamePose(now, s.after)) {
         // or a script, a respawn or its driver put it somewhere else
         s.before = s.after = s.shown = s.drawn = now;
         s.aim_before = s.aim_after = ReadAim(vehicle);
         s.vehicle = vehicle;
+        s.bones = {};
     }
     s.thought = frame;
-    s.waiting_ms += msec;
-    bool thought = false;
-    while (s.waiting_ms >= NextStep(s)) {
-        int step = TakeStep(s);
+    s.stepped = !g_clock.due.empty();
+    for (int step : g_clock.due) {
         s.before = VehiclePose(vehicle);
         StepTiming timing(step);
         ctx.r[3] = entity;
         ctx.r[4] = uint32_t(step);
         __imp__sub_8256B460(ctx, base);
-        thought = true;
         if (!Current(entity, s)) {
             g_vehicles.erase(entity);
             return;
@@ -181,6 +189,14 @@ PPC_FUNC(sub_8256B460) {
         s.aim_before = s.aim_after;
         s.aim_after = ReadAim(vehicle);
     }
-    if (!thought) W32(entity + kNextThink, R32(kLevelTime) + 1);
-    s.after = VehiclePose(vehicle);
+    // its pose after the frame's steps is taken once the physics moved it too
+    if (!s.stepped) W32(entity + kNextThink, R32(kLevelTime) + 1);
+}
+
+// (physics vehicle) f1 seconds: each physics step, its wheel and suspension bones
+PPC_FUNC(sub_824113F8) {
+    uint32_t entity = R32(uint32_t(ctx.r[3]) + kPhysicsEntity);
+    __imp__sub_824113F8(ctx, base);
+    auto it = g_vehicles.find(entity);
+    if (it != g_vehicles.end() && Current(entity, it->second)) KeepBones(entity, it->second.bones);
 }

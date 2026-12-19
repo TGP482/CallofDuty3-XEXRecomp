@@ -1,4 +1,5 @@
-// Soldiers think in steps of a 60th of a second whatever the frame rate, as their pathing breaks with short frames.
+// Soldiers think in the shared steps of a 60th of a second whatever the frame rate, as their pathing breaks with short
+// frames.
 // A soldier moves by its animation, so every animation pass of the frame is run in its steps instead, by each
 // step's time before its think, as at 60 fps. The game frame sees where soldiers really are and how they stand; only
 // after it are they and their bones put between their last two steps to be drawn.
@@ -15,6 +16,8 @@ using kernel::W32;
 
 PPC_EXTERN_FUNC(__imp__sub_823D6958);
 PPC_EXTERN_FUNC(__imp__sub_823E8F60);
+PPC_EXTERN_FUNC(__imp__sub_82406118);
+PPC_EXTERN_FUNC(__imp__sub_82409FA8);
 PPC_EXTERN_FUNC(__imp__sub_82500790);
 PPC_EXTERN_FUNC(__imp__sub_825008A0);
 PPC_EXTERN_FUNC(__imp__sub_82501608);
@@ -42,6 +45,7 @@ constexpr uint32_t kAngles = 0x160;
 constexpr uint32_t kActor = 0x214;
 constexpr uint32_t kLinkedTo = 0x394;  // its link to a parent, which places it after the frame's thinks
 constexpr uint32_t kActorThink = 2;
+constexpr uint8_t kCorpseType = 13;  // entity type byte at +0
 
 // actor
 constexpr uint32_t kActorMsec = 0x320;
@@ -58,11 +62,13 @@ struct ActorSteps : Steps {
     BoneSteps bones;
     Pose drawn{};    // shown last frame
     bool looks = false;    // its last step turned its head
+    uint32_t ragdoll = 0;  // its ragdoll record, whose bone history follows its steps
     uint32_t thought = 0;  // frame count its think last ran
 };
 
 std::unordered_map<uint32_t, ActorSteps> g_actors;  // by entity, game thread only
 ActorSteps* g_stepping = nullptr;
+bool g_physics_history = false;  // in the physics step's pass over ragdoll records
 bool g_animating = false;  // in the frame's animation passes
 
 Pose ActorPose(uint32_t entity) { return ReadPose(entity + kOrigin, entity + kAngles); }
@@ -117,7 +123,7 @@ void RunAnims(const ActorSteps& s, int step, PPCContext& ctx, uint8_t* base) {
 
 // drawn between its last two steps, as the frame's snapshot takes it from here
 void Show(uint32_t entity, ActorSteps& s, PPCContext& ctx, uint8_t* base) {
-    float t = Between(s);
+    float t = Between();
     s.shown = Lerp(s.before, s.after, t);
     SetActorPose(entity, s.shown);
     WritePose(entity + kOldOrigin, entity + kOldAngles, s.drawn);
@@ -152,6 +158,23 @@ PPC_FUNC(sub_82500790) { HoldAnim(uint32_t(ctx.r[4]), __imp__sub_82500790, ctx, 
 PPC_FUNC(sub_825008A0) { HoldAnim(uint32_t(ctx.r[4]), __imp__sub_825008A0, ctx, base); }
 PPC_FUNC(sub_8251EC28) { HoldAnim(uint32_t(ctx.r[4]), __imp__sub_8251EC28, ctx, base); }
 
+// f1 seconds: each physics step, before the solver
+PPC_FUNC(sub_82409FA8) {
+    g_physics_history = true;
+    __imp__sub_82409FA8(ctx, base);
+    g_physics_history = false;
+}
+
+// (record) f1 seconds: shifts in the entity's bone places a new ragdoll takes its speed from; a stepped soldier
+// moves only on its own steps, so its history is shifted there instead
+PPC_FUNC(sub_82406118) {
+    uint32_t record = uint32_t(ctx.r[3]);
+    auto it = g_physics_history ? g_actors.find(R32(record)) : g_actors.end();
+    bool stepped = it != g_actors.end() && it->second.thought == R32(kFrameCount);
+    if (!stepped) return __imp__sub_82406118(ctx, base);
+    it->second.ragdoll = record;
+}
+
 // (actor) f1 seconds: turns its head toward what it looks at
 PPC_FUNC(sub_823D6958) {
     if (!g_stepping) return __imp__sub_823D6958(ctx, base);
@@ -160,6 +183,8 @@ PPC_FUNC(sub_823D6958) {
 
 // (msec): the game frame, with soldiers and vehicles where they really are, then drawn between steps
 PPC_FUNC(sub_8256D3E0) {
+    int msec = int32_t(ctx.r[3]);
+    AdvanceClock(msec);
     uint32_t frame = R32(kFrameCount);
     for (auto& [entity, s] : g_actors) {
         if (s.thought + 1 != frame) continue;
@@ -170,13 +195,25 @@ PPC_FUNC(sub_8256D3E0) {
         CallGuest(ctx, kLinkEntity, {entity});
     }
     RestoreVehicles(ctx);
-    RestoreRagdolls();
+    RestorePhysics(ctx);
     __imp__sub_8256D3E0(ctx, base);
+    for (auto it = g_actors.begin(); it != g_actors.end();) {
+        ActorSteps& s = it->second;
+        uint32_t entity = it->first;
+        bool still_soldier = R32(entity + kThink) == kActorThink || kernel::R8(entity) == kCorpseType;
+        if (s.thought == frame || s.anims.empty() || !still_soldier) {
+            ++it;
+            continue;
+        }
+        // held for a think that never came (held off by a script, or killed), so it animates by the frame instead
+        RunAnims(s, msec, ctx, base);
+        it = g_actors.erase(it);
+    }
     for (auto& [entity, s] : g_actors) {
         if (s.thought == frame && R32(entity + kThink) == kActorThink) Show(entity, s, ctx, base);
     }
     ShowVehicles(ctx);
-    ShowRagdolls();
+    ShowPhysics(ctx);
 }
 
 // (entity, ms): a soldier's think, each frame
@@ -201,7 +238,6 @@ PPC_FUNC(sub_823E8F60) {
     if (s.thought + 1 != frame) {
         // spawned, or its think was held off: starts where it stands
         s.before = s.after = s.shown = s.drawn = now;
-        s.waiting_ms = 0;
         s.anims.clear();
         s.bones = {};
     }
@@ -209,10 +245,7 @@ PPC_FUNC(sub_823E8F60) {
     // moved since its last step by something else (a hit, a script, a path it follows)
     MoveBy(s.before, s.after, now);
     s.after = now;
-    s.waiting_ms += msec;
-    bool thought = false;
-    while (s.waiting_ms >= NextStep(s)) {
-        int step = TakeStep(s);
+    for (int step : g_clock.due) {
         s.before = ActorPose(entity);
         uint32_t actor = R32(entity + kActor);
         uint32_t frame_msec = R32(actor + kActorMsec);
@@ -226,19 +259,23 @@ PPC_FUNC(sub_823E8F60) {
         __imp__sub_823E8F60(ctx, base);
         g_stepping = nullptr;
         W32(actor + kActorMsec, frame_msec);
-        thought = true;
         if (R32(entity + kThink) != kActorThink || !R32(entity + kActor)) {
             g_actors.erase(entity);
             return;
         }
         BuildBones(entity, s.bones, ctx);
+        if (s.ragdoll && R32(s.ragdoll) == entity) {
+            ctx.r[3] = s.ragdoll;
+            ctx.f[1] = step * 0.001;
+            __imp__sub_82406118(ctx, base);
+        }
     }
-    if (!thought) W32(entity + kNextThink, R32(kLevelTime) + 1);
+    if (g_clock.due.empty()) W32(entity + kNextThink, R32(kLevelTime) + 1);
     s.anims.clear();
     s.after = ActorPose(entity);
     if (s.looks) {
         // turned each frame from where it is drawn, then put back
-        SetActorPose(entity, Lerp(s.before, s.after, Between(s)));
+        SetActorPose(entity, Lerp(s.before, s.after, Between()));
         ctx.r[3] = R32(entity + kActor);
         ctx.f[1] = msec * 0.001;
         __imp__sub_823D6958(ctx, base);
