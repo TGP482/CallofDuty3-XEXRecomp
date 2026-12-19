@@ -1,9 +1,12 @@
 // The HUD scale option's PC layout: places and sizes from Call of Duty 2's ui/hud.menu on PC.
 #include <algorithm>
+#include <bit>
 #include <cmath>
 #include <cstring>
+#include <unordered_map>
 
 #include "common/aspect.h"
+#include "common/hud_text.h"
 #include "common/menu_mouse.h"
 #include "common/settings.h"
 #include "common/widescreen.h"
@@ -14,6 +17,7 @@ using cod3::Narrow;
 using kernel::CallGuest;
 using kernel::R32;
 using kernel::R8;
+using kernel::W32;
 
 PPC_EXTERN_FUNC(__imp__sub_8212A8C8);
 PPC_EXTERN_FUNC(__imp__sub_82134F70);
@@ -42,7 +46,19 @@ constexpr uint32_t kGrenadesHidden = 36;
 // use hint
 constexpr uint32_t kHintIcons = 8;
 constexpr uint32_t kHintIconCount = 133;
+constexpr uint32_t kHintText = 540;
 constexpr uint32_t kHintIcon = 544;  // the one shown
+constexpr float kHintTextScale = 0.6f;  // Call of Duty 2's 0.21 over the console's 0.35
+
+// FEText
+constexpr uint32_t kTextScaleX = 56;
+constexpr uint32_t kTextScaleY = 60;
+
+struct TextScale {
+    float x;
+    float y;
+};
+std::unordered_map<uint32_t, TextScale> g_hud_texts;  // the game's own scales of the texts the PC HUD shrinks
 
 // PanelQuad
 constexpr uint32_t kNarrowQuad = 0x824C7AE0;  // (quad, narrower or wider, around x)
@@ -137,6 +153,34 @@ void NarrowHintIcon(PPCContext& ctx, uint32_t widget) {
     if (!IsStretchedIcon(quad)) return;
     ctx.f[1] = 320;
     CallGuest(ctx, kNarrowQuad, {quad, 1});
+}
+
+TextScale ReadScale(uint32_t text) { return {GF(text + kTextScaleX), GF(text + kTextScaleY)}; }
+
+bool SameScale(TextScale a, TextScale b) { return a.x == b.x && a.y == b.y; }
+
+TextScale WantedScale(TextScale own) {
+    float scale = cod3::Get().pc_hud ? kHintTextScale : 1.0f;
+    return {own.x * scale, own.y * scale};
+}
+
+// true when the scales were changed, so the text needs laying out again
+bool UpdateScale(uint32_t text, TextScale& own) {
+    TextScale now = ReadScale(text);
+    if (SameScale(now, WantedScale(own))) return false;
+    if (!SameScale(now, own)) own = now;  // the game set its own again
+    TextScale wanted = WantedScale(own);
+    if (SameScale(now, wanted)) return false;
+    W32(text + kTextScaleX, std::bit_cast<uint32_t>(wanted.x));
+    W32(text + kTextScaleY, std::bit_cast<uint32_t>(wanted.y));
+    return true;
+}
+
+void UpdateHintText(PPCContext& ctx, uint32_t widget) {
+    uint32_t text = R32(widget + kHintText);
+    if (!text) return;
+    auto [it, added] = g_hud_texts.try_emplace(text, ReadScale(text));
+    if (UpdateScale(text, it->second)) cod3::SetTextAgain(ctx, text);
 }
 
 void PlaceMessage(PPCContext& ctx) {
@@ -235,8 +279,15 @@ PPC_FUNC(sub_824C1D90) {
 
 // use hint
 PPC_FUNC(sub_824C1430) {
-    NarrowHintIcon(ctx, uint32_t(ctx.r[3]));
-    DrawAt({320, 360, 320, 370}, {320, 310, 320, 324, 0.6}, __imp__sub_824C1430, ctx, base);
+    uint32_t widget = uint32_t(ctx.r[3]);
+    NarrowHintIcon(ctx, widget);
+    UpdateHintText(ctx, widget);
+    DrawAt({320, 360, 320, 370}, {320, 310, 320, 324}, __imp__sub_824C1430, ctx, base);
+}
+
+void cod3::ApplyHudTextScale(uint32_t text) {
+    auto it = g_hud_texts.find(text);
+    if (it != g_hud_texts.end()) UpdateScale(text, it->second);
 }
 
 // subtitles
