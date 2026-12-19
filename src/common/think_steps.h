@@ -103,4 +103,8 @@ private:
     uint32_t saved_[kWords];
 };
 
+// vehicle_steps.cpp: back where they really are before the game frame, drawn between steps after it
+void RestoreVehicles(PPCContext& ctx);
+void ShowVehicles(PPCContext& ctx);
+
 }  // namespace cod3

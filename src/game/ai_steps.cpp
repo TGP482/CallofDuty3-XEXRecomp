@@ -148,7 +148,7 @@ PPC_FUNC(sub_823D6958) {
     g_stepping->looks = true;
 }
 
-// (msec): the game frame, with soldiers where they really are, then drawn between steps
+// (msec): the game frame, with soldiers and vehicles where they really are, then drawn between steps
 PPC_FUNC(sub_8256D3E0) {
     uint32_t frame = R32(kFrameCount);
     for (auto& [entity, s] : g_actors) {
@@ -157,10 +157,12 @@ PPC_FUNC(sub_8256D3E0) {
         SetActorPose(entity, s.after);
         CallGuest(ctx, kLinkEntity, {entity});
     }
+    RestoreVehicles(ctx);
     __imp__sub_8256D3E0(ctx, base);
     for (auto& [entity, s] : g_actors) {
         if (s.thought == frame && R32(entity + kThink) == kActorThink) Show(entity, s, ctx, base);
     }
+    ShowVehicles(ctx);
 }
 
 // (entity, ms): a soldier's think, each frame
