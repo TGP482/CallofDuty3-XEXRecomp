@@ -1,7 +1,7 @@
 // Soldiers think in steps of a 60th of a second whatever the frame rate, as their pathing breaks with short frames.
 // A soldier moves by its animation, so every animation pass of the frame is run in its steps instead, by each
-// step's time before its think, as at 60 fps. The game frame sees where soldiers really are; only after it are they
-// put between their last two steps to be drawn.
+// step's time before its think, as at 60 fps. The game frame sees where soldiers really are and how they stand; only
+// after it are they and their bones put between their last two steps to be drawn.
 #include <unordered_map>
 #include <vector>
 
@@ -28,7 +28,7 @@ PPC_EXTERN_FUNC(__imp__sub_8256D3E0);
 
 namespace {
 
-constexpr uint32_t kFrameCount = 0x825F4E08;
+constexpr uint32_t kBuildBones = 0x82501E70;  // (dobj, -1) samples its models' animation and builds their bones now
 constexpr uint32_t kLinkEntity = 0x82513198;  // (entity)
 constexpr uint32_t kSkeletonJobs = 0x82A2A228;  // count; the passes queue jobs, work through them at their end, clear it
 
@@ -55,6 +55,7 @@ struct HeldAnim {
 
 struct ActorSteps : Steps {
     std::vector<HeldAnim> anims;  // in the frame's order
+    BoneSteps bones;
     Pose drawn{};    // shown last frame
     bool looks = false;    // its last step turned its head
     uint32_t thought = 0;  // frame count its think last ran
@@ -69,6 +70,13 @@ Pose ActorPose(uint32_t entity) { return ReadPose(entity + kOrigin, entity + kAn
 void SetActorPose(uint32_t entity, const Pose& p) {
     WritePose(entity + kOrigin, entity + kAngles, p);
     for (uint32_t i = 0; i < 3; i++) StoreFloat(entity + kNewAngles + i * 4, p.angles[i]);
+}
+
+// built from the step's animation and kept, as they are drawn only after the frame
+void BuildBones(uint32_t entity, BoneSteps& b, PPCContext& ctx) {
+    uint32_t dobj = R32(entity + kDObj);
+    if (dobj) CallGuest(ctx, kBuildBones, {dobj, 0xFFFFFFFFu});
+    KeepBones(entity, b);
 }
 
 // p moved as far as from moved to reach to
@@ -109,12 +117,14 @@ void RunAnims(const ActorSteps& s, int step, PPCContext& ctx, uint8_t* base) {
 
 // drawn between its last two steps, as the frame's snapshot takes it from here
 void Show(uint32_t entity, ActorSteps& s, PPCContext& ctx, uint8_t* base) {
-    s.shown = Lerp(s.before, s.after, Between(s));
+    float t = Between(s);
+    s.shown = Lerp(s.before, s.after, t);
     SetActorPose(entity, s.shown);
     WritePose(entity + kOldOrigin, entity + kOldAngles, s.drawn);
     WritePose(entity + kNewOrigin, entity + kNewAngles, s.shown);
     s.drawn = s.shown;
     CallGuest(ctx, kLinkEntity, {entity});
+    ShowBones(entity, s.bones, t);
 }
 
 }  // namespace
@@ -152,17 +162,21 @@ PPC_FUNC(sub_823D6958) {
 PPC_FUNC(sub_8256D3E0) {
     uint32_t frame = R32(kFrameCount);
     for (auto& [entity, s] : g_actors) {
+        if (s.thought + 1 != frame) continue;
+        RestoreBones(entity, s.bones);
         // only where it was drawn and untouched since
-        if (s.thought + 1 != frame || !SamePose(ActorPose(entity), s.shown)) continue;
+        if (!SamePose(ActorPose(entity), s.shown)) continue;
         SetActorPose(entity, s.after);
         CallGuest(ctx, kLinkEntity, {entity});
     }
     RestoreVehicles(ctx);
+    RestoreRagdolls();
     __imp__sub_8256D3E0(ctx, base);
     for (auto& [entity, s] : g_actors) {
         if (s.thought == frame && R32(entity + kThink) == kActorThink) Show(entity, s, ctx, base);
     }
     ShowVehicles(ctx);
+    ShowRagdolls();
 }
 
 // (entity, ms): a soldier's think, each frame
@@ -189,6 +203,7 @@ PPC_FUNC(sub_823E8F60) {
         s.before = s.after = s.shown = s.drawn = now;
         s.waiting_ms = 0;
         s.anims.clear();
+        s.bones = {};
     }
     s.thought = frame;
     // moved since its last step by something else (a hit, a script, a path it follows)
@@ -216,6 +231,7 @@ PPC_FUNC(sub_823E8F60) {
             g_actors.erase(entity);
             return;
         }
+        BuildBones(entity, s.bones, ctx);
     }
     if (!thought) W32(entity + kNextThink, R32(kLevelTime) + 1);
     s.anims.clear();

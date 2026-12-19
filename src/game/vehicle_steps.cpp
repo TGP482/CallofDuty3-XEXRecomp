@@ -18,7 +18,6 @@ PPC_EXTERN_FUNC(__imp__sub_8256B460);
 
 namespace {
 
-constexpr uint32_t kFrameCount = 0x825F4E08;
 constexpr uint32_t kLinkEntity = 0x82513198;    // (entity)
 constexpr uint32_t kPlaceVehicle = 0x82541DE8;  // (entity, origin, angles, velocity): moves it and what rides on it
 constexpr uint32_t kAimBones = 0x8254F4E8;      // (entity): turret, barrel and wheel bones from the aim below
