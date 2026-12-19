@@ -30,6 +30,7 @@ namespace {
 
 constexpr uint32_t kFrameCount = 0x825F4E08;
 constexpr uint32_t kLinkEntity = 0x82513198;  // (entity)
+constexpr uint32_t kSkeletonJobs = 0x82A2A228;  // count; the passes queue jobs, work through them at their end, clear it
 
 // gentity
 constexpr uint32_t kOldOrigin = 0x20;  // where the frame started, drawn from
@@ -39,6 +40,7 @@ constexpr uint32_t kNewAngles = 0x54;  // the think's copy of kAngles
 constexpr uint32_t kOrigin = 0x150;
 constexpr uint32_t kAngles = 0x160;
 constexpr uint32_t kActor = 0x214;
+constexpr uint32_t kLinkedTo = 0x394;  // its link to a parent, which places it after the frame's thinks
 constexpr uint32_t kActorThink = 2;
 
 // actor
@@ -93,13 +95,16 @@ void HoldAnim(uint32_t entity, PPCFunc* run, PPCContext& ctx, uint8_t* base) {
     s->anims.push_back({run, uint32_t(ctx.r[3]), uint32_t(ctx.r[4])});
 }
 
+// jobs queued from a think would wait for the next frame's passes, by then pointing at freed models
 void RunAnims(const ActorSteps& s, int step, PPCContext& ctx, uint8_t* base) {
+    uint32_t jobs = R32(kSkeletonJobs);
     for (const HeldAnim& a : s.anims) {
         ctx.r[3] = a.r3;
         ctx.r[4] = a.r4;
         ctx.f[1] = float(step) * 0.001f;
         a.run(ctx, base);
     }
+    W32(kSkeletonJobs, jobs);
 }
 
 // drawn between its last two steps, as the frame's snapshot takes it from here
@@ -163,6 +168,17 @@ PPC_FUNC(sub_823E8F60) {
     uint32_t entity = uint32_t(ctx.r[3]);
     int msec = int32_t(ctx.r[4]);
     if (msec <= 0) return __imp__sub_823E8F60(ctx, base);
+    if (R32(entity + kLinkedTo)) {
+        // riding (a rowing boat): where it is comes from what it rides, so it thinks every frame as before
+        auto it = g_actors.find(entity);
+        if (it != g_actors.end()) {
+            RunAnims(it->second, msec, ctx, base);
+            g_actors.erase(it);
+        }
+        ctx.r[3] = entity;
+        ctx.r[4] = uint32_t(msec);
+        return __imp__sub_823E8F60(ctx, base);
+    }
     ActorSteps& s = g_actors[entity];
     Pose now = ActorPose(entity);
     uint32_t frame = R32(kFrameCount);
