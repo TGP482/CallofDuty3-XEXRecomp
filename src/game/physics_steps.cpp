@@ -16,7 +16,6 @@ PPC_EXTERN_FUNC(__imp__sub_8240FEC8);
 
 namespace {
 
-constexpr int kLongestFrameMs = 100;  // the physics never takes more than 0.1 s of a frame
 constexpr uint32_t kPlaceObject = 0x82487F40;  // (entity): origin, angles and links from its matrix
 
 // physics objects
@@ -34,6 +33,7 @@ struct RagdollSteps {
     std::vector<uint8_t> posed;  // the frame's animated bones, which a ragdoll blends in from at first
     uint32_t frame = 0;          // frame count of its last step
     uint32_t step = 0;           // physics step it last moved on
+    uint32_t handle = 0;
 };
 
 // a physics object's matrix at its last two steps and as drawn
@@ -43,6 +43,7 @@ struct ObjectSteps {
     uint8_t shown[kMatrixBytes];
     bool drawn = false;
     uint32_t step = 0;
+    uint32_t handle = 0;
 };
 
 uint32_t g_step = 0;  // game thread only
@@ -59,6 +60,8 @@ void PlaceObject(PPCContext& ctx, uint32_t entity, const uint8_t* matrix) {
 namespace cod3 {
 
 void RestorePhysics(PPCContext& ctx) {
+    DropFreed(g_ragdolls);
+    DropFreed(g_objects);
     for (auto& [entity, r] : g_ragdolls) RestoreBones(entity, r.bones);
     for (auto& [entity, o] : g_objects) {
         bool untouched = o.drawn && std::memcmp(Host(entity + kMatrix), o.shown, kMatrixBytes) == 0;
@@ -68,12 +71,19 @@ void RestorePhysics(PPCContext& ctx) {
 }
 
 void ShowPhysics(PPCContext& ctx) {
+    DropFreed(g_ragdolls);
+    DropFreed(g_objects);
     float t = Between();
     for (auto it = g_objects.begin(); it != g_objects.end();) {
         ObjectSteps& o = it->second;
         // asleep or gone
         if (o.step != g_step) {
             it = g_objects.erase(it);
+            continue;
+        }
+        // at rest, already where it really is
+        if (std::memcmp(o.before, o.after, kMatrixBytes) == 0) {
+            ++it;
             continue;
         }
         BlendMatrix(o.before, o.after, t, o.shown);
@@ -99,6 +109,8 @@ PPC_FUNC(sub_8240DA08) {
     uint32_t entity = uint32_t(ctx.r[4]);
     uint32_t frame = kernel::R32(kFrameCount);
     RagdollSteps& r = g_ragdolls[entity];
+    if (r.handle != HandleOf(entity)) r = {};
+    r.handle = HandleOf(entity);
     if (r.step + 1 != g_step) r.bones = {};
     BoneSpan span = BonesOf(entity);
     if (r.frame != frame) {
@@ -121,22 +133,20 @@ PPC_FUNC(sub_8240FEC8) {
         uint32_t entity = kernel::R32(kernel::R32(kObjects + i * 4) + kObjectEntity);
         if (kernel::R32(entity + kFlags) & kUnplaced) continue;
         ObjectSteps& o = g_objects[entity];
-        if (o.step + 1 == g_step) {
+        if (o.step + 1 == g_step && o.handle == HandleOf(entity)) {
             std::memcpy(o.before, o.after, kMatrixBytes);
         } else {
             std::memcpy(o.before, Host(entity + kMatrix), kMatrixBytes);
         }
         std::memcpy(o.after, Host(entity + kMatrix), kMatrixBytes);
         o.step = g_step;
+        o.handle = HandleOf(entity);
     }
 }
 
 // f1 seconds: physics objects, constraints and ragdolls, once a game frame
 PPC_FUNC(sub_824139B8) {
-    int taken = 0;
     for (int step : g_clock.due) {
-        taken += step;
-        if (taken > kLongestFrameMs) break;
         g_step++;
         StepTiming timing(step);
         ctx.f[1] = float(step) * 0.001f;

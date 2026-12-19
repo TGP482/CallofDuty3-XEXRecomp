@@ -147,7 +147,7 @@ PPC_FUNC(sub_82563FC0) {
 PPC_FUNC(sub_82501608) { HoldAnim(uint32_t(ctx.r[4]), __imp__sub_82501608, ctx, base); }
 PPC_FUNC(sub_82508FF8) { HoldAnim(uint32_t(ctx.r[3]), __imp__sub_82508FF8, ctx, base); }
 PPC_FUNC(sub_82522858) { HoldAnim(uint32_t(ctx.r[4]), __imp__sub_82522858, ctx, base); }
-// skeletons are built each frame too, so a head turned between steps is drawn
+// skeletons are still built each frame for what reads bones in it; the drawn ones come from the steps
 PPC_FUNC(sub_82501758) {
     ActorSteps* s = g_animating ? Stepped(uint32_t(ctx.r[4])) : nullptr;
     if (s) s->anims.push_back({__imp__sub_82501758, uint32_t(ctx.r[3]), uint32_t(ctx.r[4])});
@@ -184,6 +184,7 @@ PPC_FUNC(sub_823D6958) {
 // (msec): the game frame, with soldiers and vehicles where they really are, then drawn between steps
 PPC_FUNC(sub_8256D3E0) {
     int msec = int32_t(ctx.r[3]);
+    DropFreed(g_actors);
     AdvanceClock(msec);
     uint32_t frame = R32(kFrameCount);
     for (auto& [entity, s] : g_actors) {
@@ -197,6 +198,7 @@ PPC_FUNC(sub_8256D3E0) {
     RestoreVehicles(ctx);
     RestorePhysics(ctx);
     __imp__sub_8256D3E0(ctx, base);
+    DropFreed(g_actors);
     for (auto it = g_actors.begin(); it != g_actors.end();) {
         ActorSteps& s = it->second;
         uint32_t entity = it->first;
@@ -235,9 +237,10 @@ PPC_FUNC(sub_823E8F60) {
     ActorSteps& s = g_actors[entity];
     Pose now = ActorPose(entity);
     uint32_t frame = R32(kFrameCount);
-    if (s.thought + 1 != frame) {
+    if (s.thought + 1 != frame || s.handle != HandleOf(entity)) {
         // spawned, or its think was held off: starts where it stands
         s.before = s.after = s.shown = s.drawn = now;
+        s.handle = HandleOf(entity);
         s.anims.clear();
         s.bones = {};
     }

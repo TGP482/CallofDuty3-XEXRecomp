@@ -137,6 +137,7 @@ void Restore(uint32_t entity, VehicleSteps& s, PPCContext& ctx) {
 namespace cod3 {
 
 void RestoreVehicles(PPCContext& ctx) {
+    DropFreed(g_vehicles);
     uint32_t frame = R32(kFrameCount);
     for (auto& [entity, s] : g_vehicles) {
         // only where it was drawn and untouched since
@@ -147,6 +148,7 @@ void RestoreVehicles(PPCContext& ctx) {
 }
 
 void ShowVehicles(PPCContext& ctx) {
+    DropFreed(g_vehicles);
     uint32_t frame = R32(kFrameCount);
     for (auto& [entity, s] : g_vehicles) {
         if (s.thought != frame || !Current(entity, s)) continue;
@@ -166,12 +168,13 @@ PPC_FUNC(sub_8256B460) {
     VehicleSteps& s = g_vehicles[entity];
     Pose now = VehiclePose(vehicle);
     uint32_t frame = R32(kFrameCount);
-    bool spawned = s.thought + 1 != frame || s.vehicle != vehicle;
+    bool spawned = s.thought + 1 != frame || s.vehicle != vehicle || s.handle != HandleOf(entity);
     if (spawned || !SamePose(now, s.after)) {
         // or a script, a respawn or its driver put it somewhere else
         s.before = s.after = s.shown = s.drawn = now;
         s.aim_before = s.aim_after = ReadAim(vehicle);
         s.vehicle = vehicle;
+        s.handle = HandleOf(entity);
         s.bones = {};
     }
     s.thought = frame;

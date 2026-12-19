@@ -1,9 +1,11 @@
 // thinks run in steps of a 60th of a second whatever the frame rate, drawn between their last two poses
 #pragma once
+#include <algorithm>
 #include <bit>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
+#include <unordered_map>
 #include <vector>
 
 #include "xdk/hle.h"
@@ -12,11 +14,13 @@ namespace cod3 {
 
 inline constexpr uint32_t kLevelTime = 0x82A4E82C;
 inline constexpr uint32_t kFrameCount = 0x825F4E08;
+inline constexpr int kLongestFrameMs = 100;  // the game's own physics clamp, so a hitch never runs a burst of steps
 
 // gentity
 inline constexpr uint32_t kNextThink = 0x2F8;
 inline constexpr uint32_t kThink = 0x2FC;  // index into the think table
 inline constexpr uint32_t kDObj = 0x1FC;
+inline constexpr uint32_t kHandle = 0x1F4;  // zeroed when freed, new on every spawn
 
 struct Pose {
     float origin[3];
@@ -28,6 +32,7 @@ struct Steps {
     Pose before{};  // where the last step started
     Pose after{};   // where it left it
     Pose shown{};   // where it is drawn
+    uint32_t handle = 0;
 };
 
 // the steps every stepped system takes in a game frame, the same for all so they keep the console's order
@@ -45,7 +50,7 @@ inline int NextStep() { return (g_clock.phase + 1) % 3 ? 17 : 16; }
 // once a game frame, before anything steps
 inline void AdvanceClock(int msec) {
     g_clock.due.clear();
-    g_clock.waiting_ms += msec;
+    g_clock.waiting_ms += std::min(msec, kLongestFrameMs);
     while (g_clock.waiting_ms >= NextStep()) {
         int step = NextStep();
         g_clock.phase = (g_clock.phase + 1) % 3;
@@ -56,6 +61,14 @@ inline void AdvanceClock(int msec) {
 
 // how far the frame is drawn from the last step to the next
 inline float Between() { return float(g_clock.waiting_ms) / float(NextStep()); }
+
+inline uint32_t HandleOf(uint32_t entity) { return kernel::R32(entity + kHandle); }
+
+// entities freed since, whose memory may hold something else by now
+template <typename Map>
+void DropFreed(Map& map) {
+    std::erase_if(map, [](const auto& e) { return HandleOf(e.first) != e.second.handle; });
+}
 
 inline void StoreFloat(uint32_t at, float v) { kernel::W32(at, std::bit_cast<uint32_t>(v)); }
 
