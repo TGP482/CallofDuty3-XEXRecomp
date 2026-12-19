@@ -59,6 +59,7 @@ This port was created using the [Xbox 360 XEX Recomp](https://github.com/TGP482/
 - **Skip Intros** - Skips the legal screen, the logos and the intro movie.
 - **Sprint** - Restores the sprint cut from single player, bound to Alt by default.
 - **Pause On Focus Loss** - Pauses the game and its sound while the window is in the background or minimized.
+- **Language** - Choose between Automatic, which follows the Windows display language, English, French, German, Italian and Spanish.
 - **Audio Output** - Choose between Automatic, which follows the speakers set up in Windows, Mono, 2.0 Stereo and 5.1 Surround.
 
 ### Textures

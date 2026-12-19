@@ -22,7 +22,6 @@
 #include "common/play.h"
 #include "common/settings.h"
 #include "core/input.h"
-#include "core/log.h"
 
 namespace cod3 {
 
@@ -240,13 +239,7 @@ void MergeKeys(input::Pad& pad) {
 }
 
 void Rumble(int port, uint16_t& left, uint16_t& right) {
-    static std::atomic<bool> asked{false};
-    static std::atomic<int> muted{-1};
     bool silent = port == input::KeyboardPort() && keys::KbmActive();
-    if ((left || right) && !asked.exchange(true)) {
-        LOGR("vibration: first request %u %u on port %d", unsigned(left), unsigned(right), port);
-    }
-    if (muted.exchange(silent) != int(silent)) LOGR("vibration: %s on port %d", silent ? "muted" : "on", port);
     uint32_t strength = silent ? 0 : Get().vibration_strength;
     left = uint16_t(std::min<uint32_t>(left * strength / 100, 0xFFFF));
     right = uint16_t(std::min<uint32_t>(right * strength / 100, 0xFFFF));

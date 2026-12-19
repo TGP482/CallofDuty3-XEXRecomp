@@ -40,6 +40,7 @@ const app::GameInfo app::kGame = {
                          .bar_empty = 0xFF483A15,
                          .bar_full = 0xFFAE8E5D,
                          .lit_text = 0xFF0C0A08},
+    .languages = {app::kEnglish, app::kFrench, app::kGerman, app::kItalian, app::kSpanish},
     .frame_aspect = cod3::FrameAspect,
     .frame_colour = cod3::ColourBlindMatrix,
 };
