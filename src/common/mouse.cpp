@@ -53,8 +53,10 @@ void Capture() {
     SetCursor(nullptr);
 }
 
-// no cursor over a movie
-HCURSOR Shown() { return g_captured || MoviePlaying() ? nullptr : Pointer(); }
+// no cursor over a movie or while the controller is in use
+bool Hidden() { return MoviePlaying() || !keys::KbmActive(); }
+
+HCURSOR Shown() { return g_captured || Hidden() ? nullptr : Pointer(); }
 
 void Release() {
     if (!g_captured) return;
@@ -66,11 +68,11 @@ void Release() {
 }
 
 void UpdateCapture() {
-    static bool movie = false;
+    static bool hidden = false;
     if (GetTickCount64() - g_play_ms < kPlayTimeoutMs && keys::Listening()) Capture();
     else Release();
-    if (movie == MoviePlaying() || MenuOpen()) return;
-    movie = !movie;
+    if (hidden == Hidden() || MenuOpen()) return;
+    hidden = !hidden;
     SetCursor(Shown());
 }
 
