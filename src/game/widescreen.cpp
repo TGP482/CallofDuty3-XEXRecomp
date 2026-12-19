@@ -3,6 +3,7 @@
 
 #include "common/aspect.h"
 #include "common/settings.h"
+#include "common/sprint_meter.h"
 #include "common/widescreen.h"
 #include "xdk/hle.h"
 
@@ -79,6 +80,7 @@ void cod3::LayOutLines(PPCFunc* lay_out, PPCContext& ctx, uint8_t* base) {
 
 // nglListAddQuad (quad)
 PPC_FUNC(sub_8212AC58) {
+    ClipQuad(uint32_t(ctx.r[3]));
     if (g_around != Around::Nothing) NarrowPicture(uint32_t(ctx.r[3]));
     FitQuad(uint32_t(ctx.r[3]));
     __imp__sub_8212AC58(ctx, base);

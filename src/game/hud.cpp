@@ -9,6 +9,7 @@
 #include "common/hud_text.h"
 #include "common/menu_mouse.h"
 #include "common/settings.h"
+#include "common/sprint_meter.h"
 #include "common/widescreen.h"
 #include "kernel/memory.h"
 #include "xdk/hle.h"
@@ -29,7 +30,6 @@ PPC_EXTERN_FUNC(__imp__sub_824C1C18);
 PPC_EXTERN_FUNC(__imp__sub_824C1C98);
 PPC_EXTERN_FUNC(__imp__sub_824C1D90);
 PPC_EXTERN_FUNC(__imp__sub_824C1E38);
-PPC_EXTERN_FUNC(__imp__sub_824C2088);
 PPC_EXTERN_FUNC(__imp__sub_824C9D28);
 PPC_EXTERN_FUNC(__imp__sub_824D0038);
 PPC_EXTERN_FUNC(__imp__sub_8252CB98);
@@ -256,7 +256,7 @@ PPC_FUNC(sub_824C1BB8) { DrawAt(Compass(), __imp__sub_824C1BB8, ctx, base); }
 
 // stance
 PPC_FUNC(sub_824C2088) {
-    DrawAt({ConsoleLeft(170), 418, FromLeft(115), 444, 1.25}, __imp__sub_824C2088, ctx, base);
+    DrawAt({ConsoleLeft(170), 418, FromLeft(115), 444, 1.25}, cod3::DrawStance, ctx, base);
 }
 
 // ammo
