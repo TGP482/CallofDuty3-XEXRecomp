@@ -50,6 +50,7 @@ This port was created using the [Xbox 360 XEX Recomp](https://github.com/TGP482/
 ### Input
 - **Mouse and Keyboard** - Full keyboard and mouse support with raw input.
 - **Controller** - Supports Xbox, PlayStation and Switch controllers, with hot plugging and rumble.
+- **Vibration Strength** - Scales the controller's vibration from 10% to 200%.
 
 ### General
 - **Show Blood** - Shows blood when someone gets hit.

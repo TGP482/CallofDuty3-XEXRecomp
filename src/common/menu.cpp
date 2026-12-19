@@ -150,6 +150,7 @@ enum RowId {
     kPauseOnFocusLoss,
     kAudioOutput,
     kPlayer1,
+    kVibration,
     kTextureReplacement,
     kTextureDumping,
     kDumpFormat,
@@ -201,6 +202,7 @@ constexpr Row kSettingsRows[] = {
     {Kind::Value, kAudioOutput, "AUDIO OUTPUT"},
     {Kind::Heading, -1, "INPUT DEVICES"},
     {Kind::Value, kPlayer1, "PLAYER 1"},
+    {Kind::Value, kVibration, "VIBRATION STRENGTH"},
     {Kind::Heading, -1, "TEXTURES"},
     {Kind::Value, kTextureReplacement, "TEXTURE REPLACEMENT"},
     {Kind::Value, kTextureDumping, "TEXTURE DUMPING"},
@@ -559,6 +561,12 @@ void StepRow(int id, int step, app::Settings& s, char (&text)[64]) {
         case kPlayer1:
             StepPlayer1(s, step, text);
             break;
+        case kVibration: {
+            uint32_t& v = Get().vibration_strength;
+            if (step) v = uint32_t(StepRange(int(v), int(kMinVibration), int(kMaxVibration), 10, step));
+            std::snprintf(text, sizeof(text), v == 100 ? "%u%% (DEFAULT)" : "%u%%", v);
+            break;
+        }
         case kTextureReplacement:
             Flip(s.custom_textures, step);
             std::snprintf(text, sizeof(text), "%s", OnOff(s.custom_textures));
@@ -647,6 +655,7 @@ void RestoreDefaults() {
     s.audio_output = def.audio_output;
     audio::SetOutputMode(s.audio_output);
     std::copy(std::begin(def.players), std::end(def.players), s.players);
+    Get().vibration_strength = Settings{}.vibration_strength;
     s.custom_textures = def.custom_textures;
     s.dump_textures = def.dump_textures;
     s.texture_dump_format = def.texture_dump_format;

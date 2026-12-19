@@ -32,12 +32,7 @@ const app::GameInfo app::kGame = {
         if (cod3::MenuOpen()) pad = input::Pad{.connected = pad.connected};
         else if (port == input::KeyboardPort()) cod3::MergeKeys(pad);
     },
-    // no rumble on keyboard and mouse
-    .rumble = [](int port, uint16_t& left, uint16_t& right) {
-        if (port != input::KeyboardPort() || !cod3::keys::KbmActive()) return;
-        left = 0;
-        right = 0;
-    },
+    .rumble = cod3::Rumble,
     // the main menu: black, cream text, its unselected rows, gold lines and button labels
     .compiler_colours = {.background = 0xFF0C0A08,
                          .text = 0xFFAA9D87,
