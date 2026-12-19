@@ -1,7 +1,9 @@
 // Soldiers think in steps of a 60th of a second whatever the frame rate, as their pathing breaks with short frames.
-// A soldier moves by its animation, so that is advanced on its steps too.
-#include <cmath>
+// A soldier moves by its animation, so every animation pass of the frame is run in its steps instead, by each
+// step's time before its think, as at 60 fps. The game frame sees where soldiers really are; only after it are they
+// put between their last two steps to be drawn.
 #include <unordered_map>
+#include <vector>
 
 #include "common/think_steps.h"
 #include "xdk/hle.h"
@@ -11,9 +13,18 @@ using kernel::CallGuest;
 using kernel::R32;
 using kernel::W32;
 
+PPC_EXTERN_FUNC(__imp__sub_823D6958);
 PPC_EXTERN_FUNC(__imp__sub_823E8F60);
+PPC_EXTERN_FUNC(__imp__sub_82500790);
+PPC_EXTERN_FUNC(__imp__sub_825008A0);
 PPC_EXTERN_FUNC(__imp__sub_82501608);
+PPC_EXTERN_FUNC(__imp__sub_82501758);
 PPC_EXTERN_FUNC(__imp__sub_82508FF8);
+PPC_EXTERN_FUNC(__imp__sub_8251EB20);
+PPC_EXTERN_FUNC(__imp__sub_8251EC28);
+PPC_EXTERN_FUNC(__imp__sub_82522858);
+PPC_EXTERN_FUNC(__imp__sub_82563FC0);
+PPC_EXTERN_FUNC(__imp__sub_8256D3E0);
 
 namespace {
 
@@ -21,34 +32,41 @@ constexpr uint32_t kFrameCount = 0x825F4E08;
 constexpr uint32_t kLinkEntity = 0x82513198;  // (entity)
 
 // gentity
+constexpr uint32_t kOldOrigin = 0x20;  // where the frame started, drawn from
+constexpr uint32_t kNewOrigin = 0x2C;  // where it ended, drawn to
+constexpr uint32_t kOldAngles = 0x48;
+constexpr uint32_t kNewAngles = 0x54;  // the think's copy of kAngles
 constexpr uint32_t kOrigin = 0x150;
 constexpr uint32_t kAngles = 0x160;
-constexpr uint32_t kAnglesSent = 0x54;  // the think's copy of kAngles
 constexpr uint32_t kActor = 0x214;
 constexpr uint32_t kActorThink = 2;
 
 // actor
 constexpr uint32_t kActorMsec = 0x320;
 
-// an animation update held back until the frame the think steps
+// an animation pass the frame ran for a soldier, run in its steps instead
 struct HeldAnim {
-    double seconds = 0;  // not yet advanced
-    uint32_t frame = 0;
-    bool now = false;  // advanced this frame
+    PPCFunc* run;
+    uint32_t r3;
+    uint32_t r4;
 };
 
 struct ActorSteps : Steps {
-    HeldAnim trees;
-    HeldAnim parts;
+    std::vector<HeldAnim> anims;  // in the frame's order
+    Pose drawn{};    // shown last frame
+    bool looks = false;    // its last step turned its head
+    uint32_t thought = 0;  // frame count its think last ran
 };
 
 std::unordered_map<uint32_t, ActorSteps> g_actors;  // by entity, game thread only
+ActorSteps* g_stepping = nullptr;
+bool g_animating = false;  // in the frame's animation passes
 
 Pose ActorPose(uint32_t entity) { return ReadPose(entity + kOrigin, entity + kAngles); }
 
 void SetActorPose(uint32_t entity, const Pose& p) {
     WritePose(entity + kOrigin, entity + kAngles, p);
-    for (uint32_t i = 0; i < 3; i++) StoreFloat(entity + kAnglesSent + i * 4, p.angles[i]);
+    for (uint32_t i = 0; i < 3; i++) StoreFloat(entity + kNewAngles + i * 4, p.angles[i]);
 }
 
 // p moved as far as from moved to reach to
@@ -59,37 +77,86 @@ void MoveBy(Pose& p, const Pose& from, const Pose& to) {
     }
 }
 
+// stepped this frame if its think ran last frame; one held off (a scripted scene) animates as usual
 ActorSteps* Stepped(uint32_t entity) {
-    if (R32(entity + kThink) != kActorThink) return nullptr;
+    // a pass may run with no entity
+    if (!entity || R32(entity + kThink) != kActorThink) return nullptr;
     auto it = g_actors.find(entity);
-    return it == g_actors.end() ? nullptr : &it->second;
+    if (it == g_actors.end() || it->second.thought + 1 != R32(kFrameCount)) return nullptr;
+    return &it->second;
 }
 
-// runs an animation update in f1 seconds only on the frame the soldier's think steps, with the time held since
-void HoldAnim(uint32_t entity, HeldAnim ActorSteps::*held, PPCFunc* update, PPCContext& ctx, uint8_t* base) {
-    ActorSteps* s = Stepped(entity);
-    if (!s) return update(ctx, base);
-    HeldAnim& h = s->*held;
-    uint32_t frame = R32(kFrameCount);
-    if (h.frame != frame) {
-        h.frame = frame;
-        h.seconds += ctx.f[1];
-        int msec = int(std::lround(ctx.f[1] * 1000));
-        h.now = s->waiting_ms + msec >= NextStep(*s);
-        if (!h.now) return;
-        ctx.f[1] = h.seconds;
-        h.seconds = 0;
+// f1 seconds: one pass for one entity; a stepped soldier's waits for its steps
+void HoldAnim(uint32_t entity, PPCFunc* run, PPCContext& ctx, uint8_t* base) {
+    ActorSteps* s = g_animating ? Stepped(entity) : nullptr;
+    if (!s) return run(ctx, base);
+    s->anims.push_back({run, uint32_t(ctx.r[3]), uint32_t(ctx.r[4])});
+}
+
+void RunAnims(const ActorSteps& s, int step, PPCContext& ctx, uint8_t* base) {
+    for (const HeldAnim& a : s.anims) {
+        ctx.r[3] = a.r3;
+        ctx.r[4] = a.r4;
+        ctx.f[1] = float(step) * 0.001f;
+        a.run(ctx, base);
     }
-    if (h.now) update(ctx, base);
+}
+
+// drawn between its last two steps, as the frame's snapshot takes it from here
+void Show(uint32_t entity, ActorSteps& s, PPCContext& ctx, uint8_t* base) {
+    s.shown = Lerp(s.before, s.after, Between(s));
+    SetActorPose(entity, s.shown);
+    WritePose(entity + kOldOrigin, entity + kOldAngles, s.drawn);
+    WritePose(entity + kNewOrigin, entity + kNewAngles, s.shown);
+    s.drawn = s.shown;
+    CallGuest(ctx, kLinkEntity, {entity});
 }
 
 }  // namespace
 
-// (entity) f1 seconds: advances its animation trees, before the thinks of the frame
-PPC_FUNC(sub_82508FF8) { HoldAnim(uint32_t(ctx.r[3]), &ActorSteps::trees, __imp__sub_82508FF8, ctx, base); }
+// (msec): the frame's animation passes, before its thinks
+PPC_FUNC(sub_82563FC0) {
+    g_animating = true;
+    __imp__sub_82563FC0(ctx, base);
+    g_animating = false;
+}
 
-// (task, entity) f1 seconds: the same for what is attached to it
-PPC_FUNC(sub_82501608) { HoldAnim(uint32_t(ctx.r[4]), &ActorSteps::parts, __imp__sub_82501608, ctx, base); }
+// its passes in order: (entity) the animation trees, the rest (task, entity): attached models, skeletons, the scripted
+// move by the animation, and those of the other entity lists
+PPC_FUNC(sub_82501608) { HoldAnim(uint32_t(ctx.r[4]), __imp__sub_82501608, ctx, base); }
+PPC_FUNC(sub_82508FF8) { HoldAnim(uint32_t(ctx.r[3]), __imp__sub_82508FF8, ctx, base); }
+PPC_FUNC(sub_82522858) { HoldAnim(uint32_t(ctx.r[4]), __imp__sub_82522858, ctx, base); }
+// skeletons are built each frame too, so a head turned between steps is drawn
+PPC_FUNC(sub_82501758) {
+    ActorSteps* s = g_animating ? Stepped(uint32_t(ctx.r[4])) : nullptr;
+    if (s) s->anims.push_back({__imp__sub_82501758, uint32_t(ctx.r[3]), uint32_t(ctx.r[4])});
+    __imp__sub_82501758(ctx, base);
+}
+PPC_FUNC(sub_8251EB20) { HoldAnim(uint32_t(ctx.r[4]), __imp__sub_8251EB20, ctx, base); }
+PPC_FUNC(sub_82500790) { HoldAnim(uint32_t(ctx.r[4]), __imp__sub_82500790, ctx, base); }
+PPC_FUNC(sub_825008A0) { HoldAnim(uint32_t(ctx.r[4]), __imp__sub_825008A0, ctx, base); }
+PPC_FUNC(sub_8251EC28) { HoldAnim(uint32_t(ctx.r[4]), __imp__sub_8251EC28, ctx, base); }
+
+// (actor) f1 seconds: turns its head toward what it looks at
+PPC_FUNC(sub_823D6958) {
+    if (!g_stepping) return __imp__sub_823D6958(ctx, base);
+    g_stepping->looks = true;
+}
+
+// (msec): the game frame, with soldiers where they really are, then drawn between steps
+PPC_FUNC(sub_8256D3E0) {
+    uint32_t frame = R32(kFrameCount);
+    for (auto& [entity, s] : g_actors) {
+        // only where it was drawn and untouched since
+        if (s.thought + 1 != frame || !SamePose(ActorPose(entity), s.shown)) continue;
+        SetActorPose(entity, s.after);
+        CallGuest(ctx, kLinkEntity, {entity});
+    }
+    __imp__sub_8256D3E0(ctx, base);
+    for (auto& [entity, s] : g_actors) {
+        if (s.thought == frame && R32(entity + kThink) == kActorThink) Show(entity, s, ctx, base);
+    }
+}
 
 // (entity, ms): a soldier's think, each frame
 PPC_FUNC(sub_823E8F60) {
@@ -98,10 +165,17 @@ PPC_FUNC(sub_823E8F60) {
     if (msec <= 0) return __imp__sub_823E8F60(ctx, base);
     ActorSteps& s = g_actors[entity];
     Pose now = ActorPose(entity);
-    // drawn between steps, so put back where it really is, moved as much as anything else moved it since (a hit)
-    MoveBy(s.before, s.shown, now);
-    MoveBy(s.after, s.shown, now);
-    SetActorPose(entity, s.after);
+    uint32_t frame = R32(kFrameCount);
+    if (s.thought + 1 != frame) {
+        // spawned, or its think was held off: starts where it stands
+        s.before = s.after = s.shown = s.drawn = now;
+        s.waiting_ms = 0;
+        s.anims.clear();
+    }
+    s.thought = frame;
+    // moved since its last step by something else (a hit, a script, a path it follows)
+    MoveBy(s.before, s.after, now);
+    s.after = now;
     s.waiting_ms += msec;
     bool thought = false;
     while (s.waiting_ms >= NextStep(s)) {
@@ -111,9 +185,13 @@ PPC_FUNC(sub_823E8F60) {
         uint32_t frame_msec = R32(actor + kActorMsec);
         StepTiming timing(step);
         W32(actor + kActorMsec, uint32_t(step));
+        RunAnims(s, step, ctx, base);
         ctx.r[3] = entity;
         ctx.r[4] = uint32_t(step);
+        s.looks = false;
+        g_stepping = &s;
         __imp__sub_823E8F60(ctx, base);
+        g_stepping = nullptr;
         W32(actor + kActorMsec, frame_msec);
         thought = true;
         if (R32(entity + kThink) != kActorThink || !R32(entity + kActor)) {
@@ -122,8 +200,14 @@ PPC_FUNC(sub_823E8F60) {
         }
     }
     if (!thought) W32(entity + kNextThink, R32(kLevelTime) + 1);
+    s.anims.clear();
     s.after = ActorPose(entity);
-    s.shown = Lerp(s.before, s.after, Between(s));
-    SetActorPose(entity, s.shown);
-    CallGuest(ctx, kLinkEntity, {entity});
+    if (s.looks) {
+        // turned each frame from where it is drawn, then put back
+        SetActorPose(entity, Lerp(s.before, s.after, Between(s)));
+        ctx.r[3] = R32(entity + kActor);
+        ctx.f[1] = msec * 0.001;
+        __imp__sub_823D6958(ctx, base);
+        SetActorPose(entity, s.after);
+    }
 }
