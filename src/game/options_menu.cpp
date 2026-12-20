@@ -13,6 +13,7 @@
 #include <windows.h>
 
 #include <algorithm>
+#include <array>
 #include <bit>
 #include <cctype>
 #include <cstdio>
@@ -121,9 +122,7 @@ struct Layout {
     uint32_t value_text;  // the one the recomp's are copied from
     uint32_t arrows;  // a left and a right picture a value
     int arrow_pairs;
-    int arrow_line;  // the pair that follows the selected line, the line it belongs to
-    uint32_t arrow_timer;  // seconds until the stepped arrow dims
-    uint32_t arrow_lit;  // the pair it dims, 0 for none
+    int arrow_line;  // the pair every line's arrows are copied from
     uint32_t help;
     uint32_t selected_text;  // 0 for none
     uint32_t instructions;
@@ -140,10 +139,10 @@ constexpr const char* kLevelBars[] = {"HSensProgbar1", "HSensProgbar2", "VSensPr
                                       "VSensProgbar2", "MusicVolProgbar", "MusicVolumeProgbar2",
                                       "bkg_detail_07"};  // the three bars' tracks
 // the controls page of the options menu; the panel has no arrows for lines 0 to 3
-constexpr Layout kFront{0x82072094, 0xE, 4, 8, 0x50, 0x54, 0x74, 8, 4, 0xD0, 0, 0x3C, 0x48, 0x4C,
+constexpr Layout kFront{0x82072094, 0xE, 4, 8, 0x50, 0x54, 0x74, 8, 4, 0x3C, 0x48, 0x4C,
                         "text_title_main", 0x8207009C, 0x82064810, kFrontBars, 300, -1};
 // the pause menu's options, its last two lines are Reset and Back further down
-constexpr Layout kLevel{0x82071B24, 0, 5, 9, 0x3C, 0x40, 0x58, 6, 0, 0xB0, 0xAC, 0x94, 0, 0,
+constexpr Layout kLevel{0x82071B24, 0, 5, 9, 0x3C, 0x40, 0x58, 6, 0, 0x94, 0, 0,
                         "AdvancedOptions", 0x8206FEA4, 0x8206462C, kLevelBars, 365, 9};
 constexpr uint32_t kPanel = 0x38;
 constexpr int kLayoutRows = 2;  // stick and button layout, the game's rows that open a page
@@ -430,22 +429,6 @@ uint32_t Arrow(uint32_t menu, int pair, int side) {
     return R32(menu + g_layout->arrows + uint32_t(pair * 2 + side) * 4);
 }
 
-// one pair serves every line
-void MoveArrows(PPCContext& ctx, uint32_t menu, int line) {
-    CallSlot(ctx, R32(RowAt(menu, line) + kRowText), kTextY);
-    double y = ctx.f[1];
-    for (int side = 0; side < 2; side++) {
-        uint32_t arrow = Arrow(menu, g_layout->arrow_line, side);
-        CallSlot(ctx, arrow, kPictureX);
-        ctx.f[2] = y;
-        CallSlot(ctx, arrow, kSetPictureAt);
-    }
-}
-
-void ShowArrows(PPCContext& ctx, uint32_t menu, bool shown) {
-    for (int side = 0; side < 2; side++) CallSlot(ctx, Arrow(menu, g_layout->arrow_line, side), kShow, shown);
-}
-
 bool Shown(PPCContext& ctx, uint32_t picture) { return uint8_t(CallSlot(ctx, picture, kShown)) != 0; }
 
 void Hide(PPCContext& ctx, uint32_t picture) {
@@ -462,6 +445,91 @@ void KeepHidden(PPCContext& ctx) {
 
 uint32_t PanelText(PPCContext& ctx, uint32_t menu, const char* name) {
     return uint32_t(CallGuest(ctx, kFindText, {R32(menu + kPanel), GuestText(name)}));
+}
+
+// Value arrows
+
+constexpr double kLit = 1;
+constexpr double kDim = 0.5;
+constexpr uint64_t kLitMs = 100;
+// a value's text stays this far from its arrows, whichever corner a picture is placed by
+constexpr double kLeftRoom = 16;
+constexpr double kRightRoom = 11;
+constexpr uint32_t kPanelPictureCount = 8;
+
+using ArrowPair = std::array<uint32_t, 2>;  // left and right
+std::vector<ArrowPair> g_front_arrows;  // a line each, copies of the page's pair on its panel
+std::vector<ArrowPair> g_level_arrows;
+uint64_t g_lit_until = 0;  // the stepped arrow is lit until then
+int g_lit_side = 0;
+
+std::vector<ArrowPair>& Arrows() { return g_layout == &kLevel ? g_level_arrows : g_front_arrows; }
+
+bool OnPanel(uint32_t panel, uint32_t picture) {
+    for (uint32_t i = 0; i < R32(panel + kPanelPictureCount); i++) {
+        if (R32(R32(panel) + i * 4) == picture) return true;
+    }
+    return false;
+}
+
+// a panel made again has none of the copies
+void EnsureArrows(PPCContext& ctx, uint32_t menu) {
+    uint32_t panel = R32(menu + kPanel);
+    std::vector<ArrowPair>& arrows = Arrows();
+    if (!arrows.empty() && OnPanel(panel, arrows[0][0])) return;
+    arrows.assign(size_t(g_layout->shown), ArrowPair{});
+    for (ArrowPair& pair : arrows) {
+        for (int side = 0; side < 2; side++) {
+            pair[size_t(side)] = cod3::CopyPanelPicture(ctx, panel, Arrow(menu, g_layout->arrow_line, side));
+        }
+    }
+}
+
+void HideArrows(PPCContext& ctx, uint32_t menu) {
+    if (Arrows().empty() || !OnPanel(R32(menu + kPanel), Arrows()[0][0])) return;
+    for (const ArrowPair& pair : Arrows()) {
+        for (uint32_t arrow : pair) {
+            if (arrow) CallSlot(ctx, arrow, kShow, 0);
+        }
+    }
+}
+
+bool LineSteps(int line) {
+    int at = g_first + line;
+    return at < ListSize() && g_rows[size_t(at)].kind == O::Row::Value;
+}
+
+// where the page puts that side's arrow, further out when the line's value is wider
+double ArrowX(PPCContext& ctx, uint32_t menu, int line, int side) {
+    CallSlot(ctx, Arrow(menu, g_layout->arrow_line, side), kPictureX);
+    double x = ctx.f[1];
+    float left = 0;
+    float right = 0;
+    if (!cod3::RowTextSpan(RowAt(g_values, line), left, right)) return x;
+    return side ? std::max(x, right + kRightRoom) : std::min(x, left - kLeftRoom);
+}
+
+void PlaceArrow(PPCContext& ctx, uint32_t menu, int line, int side) {
+    uint32_t arrow = Arrows()[size_t(line)][size_t(side)];
+    bool steps = LineSteps(line);
+    if (!arrow) return;
+    CallSlot(ctx, arrow, kShow, steps);
+    if (!steps) return;
+    double y = TextY(ctx, R32(RowAt(menu, line) + kRowText));
+    ctx.f[1] = ArrowX(ctx, menu, line, side);
+    ctx.f[2] = y;
+    CallSlot(ctx, arrow, kSetPictureAt);
+    bool lit = GetTickCount64() < g_lit_until && line == Selected(menu) && side == g_lit_side;
+    ctx.f[1] = lit ? kLit : kDim;
+    CallSlot(ctx, arrow, kSetAlpha);
+}
+
+// every value line's pair, level with its row; the stepped arrow lit for a moment
+void PlaceArrows(PPCContext& ctx, uint32_t menu) {
+    EnsureArrows(ctx, menu);
+    for (int line = 0; line < g_layout->shown; line++) {
+        for (int side = 0; side < 2; side++) PlaceArrow(ctx, menu, line, side);
+    }
 }
 
 // a value text for each line, copied from the page's first
@@ -568,8 +636,7 @@ void Show(PPCContext& ctx, uint32_t menu) {
     if (last >= 0) FadeBelow(ctx, menu, float(TextY(ctx, R32(RowAt(menu, last) + kRowText))));
     const O::Row& current = Current(menu);
     bool steps = current.kind == O::Row::Value;
-    ShowArrows(ctx, menu, steps);
-    if (steps) MoveArrows(ctx, menu, Selected(menu));
+    PlaceArrows(ctx, menu);
     SetText(ctx, PanelText(ctx, menu, l.title), Title());
     std::string note = Note(current);
     if (l.selected_text) SetText(ctx, R32(menu + l.selected_text), Capitals(current.label));
@@ -620,7 +687,7 @@ void Close(PPCContext& ctx, uint32_t menu) {
     for (const Hidden& h : g_hidden) CallSlot(ctx, h.picture, kShow, h.shown);
     g_hidden.clear();
     RestoreFaded();
-    MoveArrows(ctx, menu, l.arrow_line);
+    HideArrows(ctx, menu);
     W32(menu + l.values, g_page_values);
     CallGuest(ctx, kDeleteRows, {g_values});
     CallGuest(ctx, kFree, {g_values});
@@ -654,16 +721,10 @@ void Move(PPCContext& ctx, uint32_t menu, int step) {
 }
 
 void Step(PPCContext& ctx, uint32_t menu, int step) {
-    constexpr double kLit = 1;
-    constexpr double kDim = 0.5;
     if (Current(menu).kind != O::Row::Value) return;
     O::Step(Current(menu), step);
-    for (int side = 0; side < 2; side++) {
-        ctx.f[1] = (side == 1) == (step > 0) ? kLit : kDim;
-        CallSlot(ctx, Arrow(menu, g_layout->arrow_line, side), kSetAlpha);
-    }
-    W32(menu + g_layout->arrow_timer, std::bit_cast<uint32_t>(0.1f));
-    if (g_layout->arrow_lit) W32(menu + g_layout->arrow_lit, uint32_t(g_layout->arrow_line));
+    g_lit_until = GetTickCount64() + kLitMs;
+    g_lit_side = step > 0;
     Show(ctx, menu);
 }
 
@@ -773,6 +834,7 @@ void Back(PPCContext& ctx, uint32_t menu) {
 // the calibration's progress shows without a key press
 void UpdateFrame(PPCContext& ctx, uint32_t menu) {
     KeepHidden(ctx);
+    PlaceArrows(ctx, menu);
     if (g_page == O::Page::Extended && g_category >= 0) Show(ctx, menu);
     PollCapture(ctx, menu);
 }

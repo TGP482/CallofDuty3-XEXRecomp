@@ -257,6 +257,14 @@ uint32_t cod3::DrawingRow(bool& first) {
     return g_drawing;
 }
 
+bool cod3::RowTextSpan(uint32_t row, float& left, float& right) {
+    auto it = g_boxes.find(row);
+    if (it == g_boxes.end() || !it->second.ms || GetTickCount64() - it->second.ms > kFreshMs) return false;
+    left = it->second.left;
+    right = it->second.right;
+    return true;
+}
+
 bool cod3::MenuRowsShown() { return GetTickCount64() - g_drawn_ms < kFreshMs; }
 
 void cod3::NoteMenuText(PPCContext& ctx, const DrawnText& text) {

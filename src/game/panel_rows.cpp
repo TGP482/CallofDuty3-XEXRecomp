@@ -72,20 +72,26 @@ void AddToPanel(PPCContext& ctx, uint32_t vector, uint32_t part) {
 }
 
 uint32_t CopyPictureBelow(PPCContext& ctx, uint32_t panel, uint32_t from, uint32_t above) {
-    uint32_t picture = uint32_t(CallGuest(ctx, kAlloc, {kPictureBytes}));
+    uint32_t picture = cod3::CopyPanelPicture(ctx, panel, from);
     if (!picture) return 0;
-    CallGuest(ctx, kNewPicture, {picture});
-    CallSlot(ctx, picture, kCopyPicture, from);
     double y = PictureY(ctx, from) * 2 - PictureY(ctx, above);
     CallSlot(ctx, from, kPictureX);
     ctx.f[2] = y;
     CallSlot(ctx, picture, kSetPictureAt);
     CallSlot(ctx, picture, kShow, 1);
-    AddToPanel(ctx, panel + kPanelPictures, picture);
     return picture;
 }
 
 }  // namespace
+
+uint32_t cod3::CopyPanelPicture(PPCContext& ctx, uint32_t panel, uint32_t from) {
+    uint32_t picture = uint32_t(CallGuest(ctx, kAlloc, {kPictureBytes}));
+    if (!picture) return 0;
+    CallGuest(ctx, kNewPicture, {picture});
+    CallSlot(ctx, picture, kCopyPicture, from);
+    AddToPanel(ctx, panel + kPanelPictures, picture);
+    return picture;
+}
 
 uint32_t cod3::FindPanelText(PPCContext& ctx, uint32_t panel, const char* name) {
     return uint32_t(CallGuest(ctx, kFindText, {panel, GuestText(name)}));
