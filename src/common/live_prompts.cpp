@@ -9,6 +9,7 @@
 #include "common/image.h"
 #include "common/keys.h"
 #include "common/play.h"
+#include "common/translations.h"
 #include "common/widescreen.h"
 #include "kernel/memory.h"
 #include "xdk/hle.h"
@@ -114,16 +115,16 @@ PPC_FUNC(GUEST(Game_DrawText)) {
     GUEST_ORIG(Game_DrawText)(ctx, base);
 }
 
-// Enter starts the game there (key_pad.cpp); the words are as long, so the text keeps its place
+// Enter starts the game there (key_pad.cpp), named in the game's language
 uint32_t cod3::KeyboardTitleText(uint32_t characters) {
     constexpr std::string_view kStart = "START";
-    constexpr std::string_view kEnter = "ENTER";
+    static const std::string enter = GameWords("ENTER");
     static const uint32_t copy = mem::AllocSystem(kMaxText);
     if (!characters || !copy || !keys::KbmActive() || !AtTitle()) return characters;
     std::string text = Characters(characters);
     size_t at = text.find(kStart);
     if (at == std::string::npos || text.size() >= kMaxText) return characters;
-    text.replace(at, kStart.size(), kEnter);
+    text.replace(at, kStart.size(), enter);
     std::memcpy(kernel::HostPtr(copy), text.c_str(), text.size() + 1);
     return copy;
 }

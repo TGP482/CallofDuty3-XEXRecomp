@@ -1,9 +1,11 @@
 // The pause menu's Select Storage Device row opens Recomp Settings, then Mouse and Keyboard on Quit's row and Extended
 // Controls on one copied below it, as the options menu has them (options_menu.cpp). Quit moves to a row added last.
 #include <cstring>
+#include <string>
 
 #include "common/options_menu.h"
 #include "common/panel_rows.h"
+#include "common/translations.h"
 #include "kernel/memory.h"
 #include "xdk/hle.h"
 
@@ -74,12 +76,13 @@ PPC_FUNC(sub_824DC9E0) {
 PPC_FUNC(sub_824E6640) {
     uint32_t menu = uint32_t(ctx.r[3]);
     __imp__sub_824E6640(ctx, base);
-    CallSlot(ctx, RowAt(menu, kStorageRow), kSetText, GuestText(kPageNames[0]));
-    CallSlot(ctx, RowAt(menu, kGameQuitRow), kSetText, GuestText(kPageNames[1]));
+    CallSlot(ctx, RowAt(menu, kStorageRow), kSetText, GuestText(cod3::GameWords(kPageNames[0]).c_str()));
+    CallSlot(ctx, RowAt(menu, kGameQuitRow), kSetText, GuestText(cod3::GameWords(kPageNames[1]).c_str()));
     uint32_t panel = R32(menu + kPanel);
     cod3::PanelRow above = FindRow(ctx, panel, kAboveParts);
     cod3::PanelRow last = FindRow(ctx, panel, kLastParts);
-    cod3::PanelRow extended = cod3::AddRowBelow(ctx, menu, panel, last, above, kStorageRow + 2, kPageNames[2]);
+    std::string extended_name = cod3::GameWords(kPageNames[2]);
+    cod3::PanelRow extended = cod3::AddRowBelow(ctx, menu, panel, last, above, kStorageRow + 2, extended_name.c_str());
     cod3::AddRowBelow(ctx, menu, panel, extended, last, kQuitRow, kQuit);
 }
 

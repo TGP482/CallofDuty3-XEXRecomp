@@ -10,6 +10,7 @@
 #include "common/game_text.h"
 #include "common/image.h"
 #include "common/settings.h"
+#include "common/translations.h"
 #include "common/widescreen.h"
 #include "kernel/memory.h"
 #include "xam/xam.h"
@@ -133,7 +134,7 @@ void DrawShown(PPCContext& ctx, double alpha) {
     static const uint32_t texts = mem::AllocSystem(kLineChars * 3);
     if (!texts) return;
     Line lines[] = {{kTitleSize, kTitleColour}, {kNameSize, kNameColour}, {kDescriptionSize, kDescriptionColour}};
-    lines[0].text = PutText(texts, "ACHIEVEMENT UNLOCKED");
+    lines[0].text = PutText(texts, cod3::GameWords("ACHIEVEMENT UNLOCKED"));
     lines[1].text = PutText(texts + kLineChars, g_shown.name);
     lines[2].text = PutText(texts + kLineChars * 2, g_shown.description);
     double text_w = 0;

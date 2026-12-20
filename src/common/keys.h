@@ -12,7 +12,7 @@ enum Action : int {
     kForward, kBackpedal, kMoveLeft, kMoveRight, kLeanLeft, kLeanRight, kStandJump, kGoToCrouch, kGoToProne,
     kJumpStanceUp, kStanceDown, kStanceUp, kToggleCrouch, kToggleProne, kCrouch, kProne, kTurnLeft, kTurnRight, kStrafe,
     kSprint, kAttack, kToggleAim, kAim, kSwitchWeapon, kReload, kFrag, kSmoke, kBinoculars, kMeleeBreath, kMelee,
-    kHoldBreath, kScores, kUse, kConsole,
+    kHoldBreath, kScores, kUse, kConsole, kScreenshot,
     kActionCount
 };
 constexpr int kFirstMove = kForward;

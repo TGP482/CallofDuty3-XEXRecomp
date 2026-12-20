@@ -8,9 +8,11 @@
 #include <windows.h>
 
 #include <cstring>
+#include <string>
 
 #include "app/app.h"
 #include "common/dialog.h"
+#include "common/translations.h"
 #include "cpu/dispatch.h"
 #include "kernel/memory.h"
 #include "xdk/hle.h"
@@ -56,7 +58,7 @@ void Quit(PPCContext& ctx, uint8_t*) {
 }
 
 void AskToQuit(PPCContext& ctx) {
-    static const uint32_t message = GuestText("Are you sure you want to quit?");
+    static const uint32_t message = GuestText(cod3::GameWords("Are you sure you want to quit?").c_str());
     static const uint32_t quit = dispatch::HostThunk(Quit);
     cod3::AskYesNo(ctx, message, quit);
 }
@@ -67,7 +69,7 @@ void AskToQuit(PPCContext& ctx) {
 PPC_FUNC(sub_824E56B8) {
     uint32_t menu = uint32_t(ctx.r[3]);
     __imp__sub_824E56B8(ctx, base);
-    static const uint32_t text = GuestText("QUIT");
+    static const uint32_t text = GuestText(cod3::GameWords("QUIT").c_str());
     uint32_t row = QuitRow(menu);
     CallGuest(ctx, R32(R32(row) + kSetRowText), {row, text});
 }

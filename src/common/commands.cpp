@@ -8,6 +8,7 @@
 #include "common/menu.h"
 #include "common/mouse.h"
 #include "common/play.h"
+#include "common/screenshot.h"
 #include "common/settings.h"
 #include "xdk/hle.h"
 
@@ -58,6 +59,7 @@ constexpr const char* kCommands[keys::kActionCount] = {
     nullptr,  // +scores, its menu reads the controller's Back (key_pad.cpp)
     "+activate",
     nullptr,  // the console, opened by the host (common/console.cpp)
+    nullptr,  // taken by the host (common/screenshot.cpp)
 };
 
 constexpr uint32_t kFirstKeyNumber = 300;  // past the game's own, a command tells its two keys apart by them
@@ -123,6 +125,7 @@ void RunWheel(PPCContext& ctx) {
 void RunBinds(PPCContext& ctx) {
     static bool held[keys::kActionCount][keys::kSlots];
     bool playing = Playing();
+    UpdateScreenshotKey(playing);
     UpdateKeyMode(playing);
     if (playing) NotePlay();
     kernel::W32(kernel::R32(kFreeLook) + kDvarValue, Get().free_look);

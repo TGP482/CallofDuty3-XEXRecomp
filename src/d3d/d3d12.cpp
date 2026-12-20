@@ -30,6 +30,7 @@
 #include <vector>
 
 #include "app/app.h"
+#include "common/screenshot.h"
 #include "common/settings.h"
 #include "common/ssao.h"
 #include "d3d/shader_list.h"
@@ -992,6 +993,9 @@ private:
     bool CapStep(Target* rt);
     void CapSave(ID3D12Resource* res, D3D12_RESOURCE_STATES& state, DXGI_FORMAT view, uint32_t samples, bool depth,
                  uint32_t w, uint32_t h, float mul, const std::string& name);
+    std::vector<uint8_t> ReadBack(ID3D12Resource* res, D3D12_RESOURCE_STATES& state, DXGI_FORMAT view,
+                                  uint32_t samples, bool depth, uint32_t w, uint32_t h, float mul);
+    void SaveShot(const xenos::TextureFetch& front);
     void CapSave(Target& t, const std::string& name, float mul);
     void CapRaw(Resolved& r, const std::string& name);
     void CapState(const State& s);
@@ -4489,6 +4493,7 @@ void D3D12Backend::Present(const uint32_t front[6]) {
     } else if (g_capture.exchange(false)) {
         StartCapture();
     }
+    if (cod3::TakeScreenshot()) SaveShot(t);
     hdr_ = UpdateHdrDisplay();
     ResizeSwap();
     ShowFrame(t);
@@ -4721,6 +4726,16 @@ void D3D12Backend::FinishCapture(const xenos::TextureFetch& front) {
     LOGR("capture: %u steps saved", cap_i_);
 }
 
+// the picture presented, as Call of Duty 2's screenshot key saves it
+void D3D12Backend::SaveShot(const xenos::TextureFetch& front) {
+    auto resolved = resolved_.find(ResolvedKey(front.base, 0));
+    if (resolved == resolved_.end()) return;
+    Resolved& r = resolved->second;
+    uint32_t w = uint32_t(std::ceil(r.width * r.scale));
+    uint32_t h = uint32_t(std::ceil(r.height * r.scale));
+    cod3::SaveScreenshot(w, h, ReadBack(r.res.Get(), r.state, r.format, 1, false, w, h, 1), front.swizzle);
+}
+
 // the frame moves to another colour target: save the one it leaves
 bool D3D12Backend::CapStep(Target* rt) {
     if (rt == cap_rt_) return false;
@@ -4857,19 +4872,25 @@ void D3D12Backend::CapShader(const Shader* sh, const ShaderOptions& opt, uint64_
     std::ofstream(dir / name, std::ios::binary) << hlsl;
 }
 
-// drawn into an 8 bit copy, read back and written as a BMP; waits for the GPU
 void D3D12Backend::CapSave(ID3D12Resource* res, D3D12_RESOURCE_STATES& state, DXGI_FORMAT view, uint32_t samples,
                            bool depth, uint32_t w, uint32_t h, float mul, const std::string& name) {
+    std::vector<uint8_t> px = ReadBack(res, state, view, samples, depth, w, h, mul);
+    if (!px.empty()) WriteBmp(cap_dir_ / (name + ".bmp"), w, h, px);
+}
+
+// drawn into an 8 bit BGRA copy and read back; waits for the GPU
+std::vector<uint8_t> D3D12Backend::ReadBack(ID3D12Resource* res, D3D12_RESOURCE_STATES& state, DXGI_FORMAT view,
+                                            uint32_t samples, bool depth, uint32_t w, uint32_t h, float mul) {
     constexpr DXGI_FORMAT kBgra = DXGI_FORMAT_B8G8R8A8_UNORM;
     ID3D12PipelineState* pso = EnsureResolvePipeline(kBgra, samples > 1);
-    if (!pso || !w || !h || free_rtv_.empty()) return;
+    if (!pso || !w || !h || free_rtv_.empty()) return {};
     ComPtr<ID3D12Resource> copy;
     D3D12_HEAP_PROPERTIES hp{D3D12_HEAP_TYPE_DEFAULT};
     D3D12_RESOURCE_DESC d = TextureDesc(kBgra, w, h);
     d.Flags = D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET;
     D3D12_RESOURCE_STATES copy_state = D3D12_RESOURCE_STATE_RENDER_TARGET;
     if (FAILED(dev_->CreateCommittedResource(&hp, D3D12_HEAP_FLAG_NONE, &d, copy_state, nullptr, IID_PPV_ARGS(&copy))))
-        return;
+        return {};
     D3D12_PLACED_SUBRESOURCE_FOOTPRINT fp;
     UINT64 total = 0;
     dev_->GetCopyableFootprints(&d, 0, 1, 0, &fp, nullptr, nullptr, &total);
@@ -4878,7 +4899,7 @@ void D3D12Backend::CapSave(ID3D12Resource* res, D3D12_RESOURCE_STATES& state, DX
     D3D12_RESOURCE_DESC bd = BufferDesc(total);
     if (FAILED(dev_->CreateCommittedResource(&rp, D3D12_HEAP_FLAG_NONE, &bd, D3D12_RESOURCE_STATE_COPY_DEST, nullptr,
                                              IID_PPV_ARGS(&readback))))
-        return;
+        return {};
     uint32_t rtv = free_rtv_.back();
     dev_->CreateRenderTargetView(copy.Get(), nullptr, Rtv(rtv));
     uint32_t views = AllocViews(kPsTextures);
@@ -4911,11 +4932,11 @@ void D3D12Backend::CapSave(ID3D12Resource* res, D3D12_RESOURCE_STATES& state, DX
     L().cl->CopyTextureRegion(&dst, 0, 0, 0, &src, nullptr);
     Submit(true);
     uint8_t* p = nullptr;
-    if (FAILED(readback->Map(0, nullptr, reinterpret_cast<void**>(&p)))) return;
+    if (FAILED(readback->Map(0, nullptr, reinterpret_cast<void**>(&p)))) return {};
     std::vector<uint8_t> px(size_t(w) * h * 4);
     for (uint32_t y = 0; y < h; y++) std::memcpy(&px[size_t(y) * w * 4], p + size_t(y) * fp.Footprint.RowPitch, w * 4);
     readback->Unmap(0, nullptr);
-    WriteBmp(cap_dir_ / (name + ".bmp"), w, h, px);
+    return px;
 }
 
 // Queries

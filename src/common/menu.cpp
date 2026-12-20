@@ -34,6 +34,7 @@
 #include "common/mouse.h"
 #include "common/panel_colors.h"
 #include "common/settings.h"
+#include "common/translations.h"
 #include "core/input.h"
 #include "gpu/backend.h"
 
@@ -858,7 +859,7 @@ void Section(const char* title) {
     float em = ImGui::GetFontSize();
     ImGui::Dummy(ImVec2(0, em * 0.5f));
     ImGui::PushStyleColor(ImGuiCol_Text, kHeading);
-    ImGui::TextUnformatted(title);
+    ImGui::TextUnformatted(Translate(title).c_str());
     ImGui::PopStyleColor();
     ImGui::Separator();
     ImGui::Dummy(ImVec2(0, em * 0.2f));
@@ -890,18 +891,19 @@ int OptionRow(const char* label, const char* value) {
     ImGui::SetCursorPos(ImVec2(row_x + style.ItemInnerSpacing.x, row_y));
     ImGui::AlignTextToFramePadding();
     ImGui::PushStyleColor(ImGuiCol_Text, text_colour);
-    ImGui::TextUnformatted(label);
+    ImGui::TextUnformatted(Translate(label).c_str());
     ImGui::PopStyleColor();
     ImGui::PushItemFlag(ImGuiItemFlags_NoNav | ImGuiItemFlags_ButtonRepeat, true);  // held arrows keep stepping
     float block_x = row_x + row_w - block_w;
     ImGui::SetCursorPos(ImVec2(block_x, row_y));
     if (ImGui::ArrowButton("##dec", ImGuiDir_Left)) step = -1;
     float value_x = block_x + row_h + style.ItemSpacing.x;
-    float pad = (value_w - ImGui::CalcTextSize(value).x) * 0.5f;
+    std::string shown = Translate(value);
+    float pad = (value_w - ImGui::CalcTextSize(shown.c_str()).x) * 0.5f;
     ImGui::SetCursorPos(ImVec2(value_x + std::max(pad, 0.0f), row_y));
     ImGui::AlignTextToFramePadding();
     ImGui::PushStyleColor(ImGuiCol_Text, text_colour);
-    ImGui::TextUnformatted(value);
+    ImGui::TextUnformatted(shown.c_str());
     ImGui::PopStyleColor();
     ImGui::SetCursorPos(ImVec2(value_x + value_w + style.ItemSpacing.x, row_y));
     if (ImGui::ArrowButton("##inc", ImGuiDir_Right)) step = 1;
@@ -930,7 +932,7 @@ void JoinRow(const char* label) {
     ImGui::SetCursorPos(ImVec2(row_x + style.ItemInnerSpacing.x, row_y));
     ImGui::AlignTextToFramePadding();
     ImGui::PushStyleColor(ImGuiCol_Text, kText);
-    ImGui::TextUnformatted(label);
+    ImGui::TextUnformatted(Translate(label).c_str());
     ImGui::PopStyleColor();
     ImGui::SetCursorPos(ImVec2(row_x + row_w - box_w, row_y));
     ImGui::SetNextItemWidth(box_w);
@@ -1018,7 +1020,7 @@ int BindRow(const char* label, const std::array<std::string, 2>& keys, int captu
     ImGui::PushID(label);
     ImGui::SetCursorPos(ImVec2(row_x + style.ItemInnerSpacing.x, row_y));
     ImGui::AlignTextToFramePadding();
-    ImGui::TextUnformatted(label);
+    ImGui::TextUnformatted(Translate(label).c_str());
     for (int i = 0; i < 2; i++) {
         float x = value_end - float(2 - i) * box_w - float(1 - i) * style.ItemSpacing.x;
         ImGui::SetCursorPos(ImVec2(x, row_y));
@@ -1032,12 +1034,12 @@ int BindRow(const char* label, const std::array<std::string, 2>& keys, int captu
         bool lit = capturing == i || focused || hovered;
         ImGui::GetWindowDrawList()->AddRectFilled(ImGui::GetItemRectMin(), ImGui::GetItemRectMax(),
                                                   ImGui::GetColorU32(lit ? ImGuiCol_Header : ImGuiCol_FrameBg));
-        const char* value = capturing == i ? "Press a key" : keys[i].c_str();
-        float pad = (box_w - ImGui::CalcTextSize(value).x) * 0.5f;
+        std::string value = Translate(capturing == i ? "Press a key" : keys[i]);
+        float pad = (box_w - ImGui::CalcTextSize(value.c_str()).x) * 0.5f;
         ImGui::SetCursorPos(ImVec2(x + std::max(pad, 0.0f), row_y));
         ImGui::AlignTextToFramePadding();
         ImGui::PushStyleColor(ImGuiCol_Text, lit ? kLitText : kText);
-        ImGui::TextUnformatted(value);
+        ImGui::TextUnformatted(value.c_str());
         ImGui::PopStyleColor();
         ImGui::PopID();
     }
@@ -1167,7 +1169,8 @@ void DrawTabs() {
         for (int i = 0; i < count; i++) {
             ImGui::SetNextItemWidth(w);
             ImGui::PushStyleColor(ImGuiCol_Text, i == g_page ? kLitText : kText);
-            if (ImGui::BeginTabItem(kPages[i], nullptr, set && i == g_page ? ImGuiTabItemFlags_SetSelected : 0)) {
+            std::string tab = Translate(kPages[i]) + "###" + kPages[i];
+            if (ImGui::BeginTabItem(tab.c_str(), nullptr, set && i == g_page ? ImGuiTabItemFlags_SetSelected : 0)) {
                 if (!set && i != g_page) g_page = i;
                 ImGui::EndTabItem();
             }
@@ -1190,7 +1193,7 @@ int Buttons(std::span<const char* const> labels, float width) {
     int pressed = -1;
     for (int i = 0; i < int(labels.size()); i++) {
         if (i) ImGui::SameLine();
-        if (ImGui::Button(labels[size_t(i)], ImVec2(width, 0))) pressed = i;
+        if (ImGui::Button(Translate(labels[size_t(i)]).c_str(), ImVec2(width, 0))) pressed = i;
     }
     return pressed;
 }
@@ -1228,7 +1231,7 @@ void DrawFooter() {
     float em = ImGui::GetFontSize();
     ImGui::Separator();
     ImGui::PushStyleColor(ImGuiCol_Text, kDim);
-    ImGui::TextUnformatted(Hint());
+    ImGui::TextUnformatted(Translate(Hint()).c_str());
     ImGui::PopStyleColor();
     if (g_page == kControlsPage) return DrawControlsButtons();
     float bw = em * 8;
@@ -1239,16 +1242,16 @@ void DrawFooter() {
     }
     float buttons_pad = ImGui::GetContentRegionAvail().x - bw * 3 - ImGui::GetStyle().ItemSpacing.x * 2;
     ImGui::SetCursorPosX(ImGui::GetCursorPosX() + std::max(buttons_pad, 0.0f));
-    if (ImGui::Button("Back", ImVec2(bw, 0))) ToggleMenu();
+    if (ImGui::Button(Translate("Back").c_str(), ImVec2(bw, 0))) ToggleMenu();
     ImGui::SameLine();
-    if (ImGui::Button("Defaults", ImVec2(bw, 0))) {
+    if (ImGui::Button(Translate("Defaults").c_str(), ImVec2(bw, 0))) {
         g_display_held = false;
         if (g_page == kExtendedPage) SetDefaultExtended();
         else RestoreDefaults();
     }
     ImGui::SameLine();
     ImGui::BeginDisabled(!g_display_held);
-    if (ImGui::Button("Apply", ImVec2(bw, 0))) Apply();
+    if (ImGui::Button(Translate("Apply").c_str(), ImVec2(bw, 0))) Apply();
     ImGui::EndDisabled();
 }
 
@@ -1265,10 +1268,10 @@ void DrawPanel() {
     constexpr ImGuiWindowFlags kFlags = ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoCollapse |
                                         ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoTitleBar;
     if (ImGui::Begin("##settings", nullptr, kFlags)) {
-        const char* title = "SETTINGS";
-        float title_pad = (ImGui::GetContentRegionAvail().x - ImGui::CalcTextSize(title).x) * 0.5f;
+        std::string title = Translate("SETTINGS");
+        float title_pad = (ImGui::GetContentRegionAvail().x - ImGui::CalcTextSize(title.c_str()).x) * 0.5f;
         ImGui::SetCursorPosX(ImGui::GetCursorPosX() + std::max(title_pad, 0.0f));
-        ImGui::TextUnformatted(title);
+        ImGui::TextUnformatted(title.c_str());
         DrawTabs();
         float footer = ImGui::GetTextLineHeightWithSpacing() + ImGui::GetFrameHeightWithSpacing() + em;
         ImGui::BeginChild("##rows", ImVec2(0, -footer), ImGuiChildFlags_NavFlattened);

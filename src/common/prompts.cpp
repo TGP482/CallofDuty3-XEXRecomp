@@ -10,6 +10,7 @@
 
 #include "common/keys.h"
 #include "common/language.h"
+#include "common/translations.h"
 
 namespace cod3 {
 
@@ -243,8 +244,8 @@ bool Bound(keys::Action action) { return keys::Key(action, 0) || keys::Key(actio
 
 // [1 or 2], as Call of Duty 2 names an action's keys
 std::string Keys(keys::Action action) {
-    std::string first = keys::KeyLabel(keys::Key(action, 0));
-    std::string second = keys::KeyLabel(keys::Key(action, 1));
+    std::string first = GameWords(keys::KeyLabel(keys::Key(action, 0)));
+    std::string second = GameWords(keys::KeyLabel(keys::Key(action, 1)));
     if (first.empty()) first.swap(second);
     if (first.empty()) return LanguageWords().unbound;
     return second.empty() ? "[" + first + "]" : "[" + first + LanguageWords().either + second + "]";
@@ -340,9 +341,9 @@ std::string KeyIcons(std::string text, bool battle, bool both_triggers) {
         if (both_triggers && name == "l1") name = "r1";
         else if (both_triggers && name == "r1") name = "l1";
         for (const Icon& i : kIcons)
-            if (name == i.name) key = battle || !i.menu ? Keys(i.battle) : i.menu;
+            if (name == i.name) key = battle || !i.menu ? Keys(i.battle) : GameWords(i.menu);
         for (const Phrase& i : kMenuIcons)
-            if (name == i.from) key = i.to;
+            if (name == i.from) key = GameWords(i.to);
         out += text.substr(at, tilde - at) + key;
         at = end;
     }

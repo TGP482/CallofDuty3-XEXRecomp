@@ -69,6 +69,7 @@ constexpr ActionInfo kActions[kActionCount] = {
     {"scores", "Show Objectives/Scores", VK_TAB, 0},
     {"use", "Use", 'F', 0},
     {"console", "Console", VK_OEM_3, 0},
+    {"screenshot", "Screenshot", VK_F12, 0},
 };
 
 struct Name {

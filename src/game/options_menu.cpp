@@ -33,6 +33,7 @@
 #include "common/menu_mouse.h"
 #include "common/mouse.h"
 #include "common/panel_rows.h"
+#include "common/translations.h"
 #include "common/widescreen.h"
 #include "core/log.h"
 #include "cpu/dispatch.h"
@@ -75,6 +76,7 @@ namespace O = cod3::options;
 using cod3::AddRowBelow;
 using cod3::FindPanelPicture;
 using cod3::FindPanelText;
+using cod3::GameWords;
 using cod3::PanelRow;
 
 constexpr uint32_t kControlsPage = 4;  // menus of the front end
@@ -291,20 +293,20 @@ void AddRecompRows(PPCContext& ctx, uint32_t menu) {
     PanelRow fourth = FindRow(ctx, panel, kFourthParts);
     PanelRow fifth = FindRow(ctx, panel, kFifthParts);
     CallSlot(ctx, menu, kAddRow, kRecompRow, fifth.text, 0);
-    CallSlot(ctx, RowAt(menu, kRecompRow), kSetRowText, GuestText(kPageNames[0]));
+    CallSlot(ctx, RowAt(menu, kRecompRow), kSetRowText, GuestText(GameWords(kPageNames[0])));
     for (uint32_t name : kSparePictures) {
         CallSlot(ctx, uint32_t(CallGuest(ctx, kFindPicture, {panel, name})), kShow, 1);
     }
-    PanelRow sixth = AddRowBelow(ctx, menu, panel, fifth, fourth, kRecompRow + 1, kPageNames[1]);
-    AddRowBelow(ctx, menu, panel, sixth, fifth, kRecompRow + 2, kPageNames[2]);
+    PanelRow sixth = AddRowBelow(ctx, menu, panel, fifth, fourth, kRecompRow + 1, GameWords(kPageNames[1]).c_str());
+    AddRowBelow(ctx, menu, panel, sixth, fifth, kRecompRow + 2, GameWords(kPageNames[2]).c_str());
     MoveDescription(ctx, panel, TextY(ctx, fifth.text) - TextY(ctx, fourth.text));
 }
 
 void DescribeRecompRows(PPCContext& ctx, uint32_t menu) {
     uint32_t page = uint32_t(Selected(menu)) - kRecompRow;
     if (page >= kPageRows) return;
-    SetText(ctx, R32(menu + kOptionsSelected), kPageNames[page]);
-    SetText(ctx, R32(menu + kOptionsInstructions), kPageNotes[page]);
+    SetText(ctx, R32(menu + kOptionsSelected), GameWords(kPageNames[page]));
+    SetText(ctx, R32(menu + kOptionsInstructions), GameWords(kPageNotes[page]));
 }
 
 // Page
@@ -549,26 +551,31 @@ uint32_t MakeValues(PPCContext& ctx, uint32_t menu) {
 
 std::string Title() {
     std::string page = kPageNames[int(g_page)];
-    if (g_category >= 0) return page + " / " + Capitals(Categories()[size_t(g_category)].label);
-    return "OPTIONS / " + page;
+    if (g_category >= 0) return GameWords(page + " / " + Capitals(Categories()[size_t(g_category)].label));
+    return GameWords("OPTIONS / " + page);
 }
 
 bool WantsKey() { return g_capture == Capture::Starting || g_capture == Capture::Waiting; }
 
 // the line under the selected row's name
 std::string Note(const O::Row& row) {
-    if (WantsKey()) return "Press a key or mouse button. Escape cancels, Backspace clears.";
-    if (O::Held()) return "Press Enter or A to apply.";
-    if (row.kind == O::Row::Bind) return "Press Enter or A to change.";
+    if (WantsKey()) return GameWords("Press a key or mouse button. Escape cancels, Backspace clears.");
+    if (O::Held()) return GameWords("Press Enter or A to apply.");
+    if (row.kind == O::Row::Bind) return GameWords("Press Enter or A to change.");
     if (const xam::Achievement* a = AchievementOf(row)) return AchievementDescription(*a);
     return "";
 }
 
 std::string RowText(const O::Row& row, bool selected) {
-    if (selected && WantsKey()) return "PRESS A KEY";
-    if (const xam::Achievement* a = AchievementOf(row)) return a->unlocked ? "UNLOCKED" : "LOCKED";
+    if (selected && WantsKey()) return GameWords("PRESS A KEY");
+    if (const xam::Achievement* a = AchievementOf(row)) return GameWords(a->unlocked ? "UNLOCKED" : "LOCKED");
     if (row.id == kAchievementCount.id) return AchievementCount();
-    return Capitals(O::Text(row));
+    return GameWords(Capitals(O::Text(row)));
+}
+
+// a row's name in the game's language; an achievement's is the game's own
+std::string Label(const O::Row& row) {
+    return AchievementOf(row) ? std::string(row.label) : GameWords(Capitals(row.label));
 }
 
 // a panel picture's quads: four vertices of x, y, u, v and colour from +0x10
@@ -628,7 +635,7 @@ void Show(PPCContext& ctx, uint32_t menu) {
         const O::Row* r = i < l.shown && at < ListSize() ? &g_rows[size_t(at)] : nullptr;
         if (ResetDocked() && i == l.reset_line) r = &g_rows.back();
         uint32_t row = RowAt(menu, i);
-        CallSlot(ctx, row, kSetRowText, GuestText(r ? Capitals(r->label) : ""));
+        CallSlot(ctx, row, kSetRowText, GuestText(r ? Label(*r) : ""));
         CallSlot(ctx, row, kSetDisabled, !r);
         if (i < l.shown) SetText(ctx, R32(RowAt(g_values, i) + kRowText), r ? RowText(*r, i == Selected(menu)) : "");
     }
@@ -639,7 +646,7 @@ void Show(PPCContext& ctx, uint32_t menu) {
     PlaceArrows(ctx, menu);
     SetText(ctx, PanelText(ctx, menu, l.title), Title());
     std::string note = Note(current);
-    if (l.selected_text) SetText(ctx, R32(menu + l.selected_text), Capitals(current.label));
+    if (l.selected_text) SetText(ctx, R32(menu + l.selected_text), Label(current));
     if (l.instructions) SetText(ctx, R32(menu + l.instructions), note);
     if (!l.instructions && !note.empty()) SetText(ctx, R32(menu + l.help), note);
     else CallSlot(ctx, R32(menu + l.help), kSetText, steps ? kChangeHelp : kSelectHelp);
@@ -786,7 +793,8 @@ void ResetPage(PPCContext& ctx, uint8_t*) {
 void AskToReset(PPCContext& ctx, uint32_t menu) {
     static const uint32_t reset = dispatch::HostThunk(ResetPage);
     g_asking = menu;
-    cod3::AskYesNo(ctx, GuestText("Each setting will be restored to its default value. Are you sure?"), reset);
+    std::string question = GameWords("Each setting will be restored to its default value. Are you sure?");
+    cod3::AskYesNo(ctx, GuestText(question), reset);
 }
 
 void ResetAchievementsPage(PPCContext& ctx, uint8_t*) {
@@ -799,7 +807,7 @@ void ResetAchievementsPage(PPCContext& ctx, uint8_t*) {
 void AskToResetAchievements(PPCContext& ctx, uint32_t menu) {
     static const uint32_t reset = dispatch::HostThunk(ResetAchievementsPage);
     g_asking = menu;
-    cod3::AskYesNo(ctx, GuestText("Every achievement will be locked again. Are you sure?"), reset);
+    cod3::AskYesNo(ctx, GuestText(GameWords("Every achievement will be locked again. Are you sure?")), reset);
 }
 
 void Activate(PPCContext& ctx, uint32_t menu) {

@@ -37,6 +37,7 @@
 #include <vector>
 
 #include "app/app.h"
+#include "common/screenshot.h"
 #include "common/settings.h"
 #include "common/ssao.h"
 #include "d3d/shader_list.h"
@@ -1062,6 +1063,8 @@ private:
     bool CapStep(Target* rt);
     void CapSave(Image& src, VkImageView view, uint32_t samples, bool depth, uint32_t w, uint32_t h,
                  const std::string& name);
+    std::vector<uint8_t> ReadBack(Image& src, VkImageView view, uint32_t samples, bool depth, uint32_t w, uint32_t h);
+    void SaveShot(const xenos::TextureFetch& front);
     void CapSave(Target& t, const std::string& name);
     void CapShader(const Shader* sh, const ShaderOptions& opt, const Variant* v);
     FILE* cap_ = nullptr;
@@ -4715,6 +4718,7 @@ void VulkanBackend::Present(const uint32_t front[6]) {
     } else if (g_capture.exchange(false)) {
         StartCapture();
     }
+    if (cod3::TakeScreenshot()) SaveShot(t);
     hdr_ = UpdateHdrDisplay();
     ShowFrame(t);
     latency::Submitted(latency_fence_, value_);
@@ -4787,6 +4791,17 @@ void VulkanBackend::FinishCapture(const xenos::TextureFetch& front) {
     LOGR("capture: %u steps saved", cap_i_);
 }
 
+// the picture presented, as Call of Duty 2's screenshot key saves it
+void VulkanBackend::SaveShot(const xenos::TextureFetch& front) {
+    auto resolved = resolved_.find(ResolvedKey(front.base, 0));
+    if (resolved == resolved_.end() || !resolved->second.img.image) return;
+    Resolved& r = resolved->second;
+    uint32_t w = uint32_t(std::ceil(r.width * r.scale));
+    uint32_t h = uint32_t(std::ceil(r.height * r.scale));
+    VkImageView view = View(r.img, VK_IMAGE_VIEW_TYPE_2D, kIdentitySwizzle);
+    cod3::SaveScreenshot(w, h, ReadBack(r.img, view, 1, false, w, h), front.swizzle);
+}
+
 // the frame moves to another colour target: save the one it leaves
 bool VulkanBackend::CapStep(Target* rt) {
     if (rt == cap_rt_) return false;
@@ -4803,18 +4818,24 @@ void VulkanBackend::CapSave(Target& t, const std::string& name) {
     CapSave(t.img, t.read_view, t.samples, t.depth, t.w, t.h, name);
 }
 
-// drawn into an 8 bit copy, read back and written as a BMP; waits for the GPU
 void VulkanBackend::CapSave(Image& src, VkImageView view, uint32_t samples, bool depth, uint32_t w, uint32_t h,
                             const std::string& name) {
+    std::vector<uint8_t> px = ReadBack(src, view, samples, depth, w, h);
+    if (!px.empty()) WriteBmp(cap_dir_ / (name + ".bmp"), w, h, px);
+}
+
+// drawn into an 8 bit BGRA copy and read back; waits for the GPU
+std::vector<uint8_t> VulkanBackend::ReadBack(Image& src, VkImageView view, uint32_t samples, bool depth, uint32_t w,
+                                             uint32_t h) {
     Pass pass = samples > 1 ? Pass::ResolveMs : Pass::Resolve;
-    if (!view || !w || !h) return;
+    if (!view || !w || !h) return {};
     Image copy;
     ImageDesc d{VK_FORMAT_B8G8R8A8_UNORM, w, h, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT};
     Buffer readback;
-    if (!CreateImage(d, copy)) return;
+    if (!CreateImage(d, copy)) return {};
     if (!CreateBuffer(VkDeviceSize(w) * h * 4, VK_BUFFER_USAGE_TRANSFER_DST_BIT, kHostRead, readback)) {
         DestroyImage(copy);
-        return;
+        return {};
     }
     PassConstants c;
     c.rect[2] = float(w);
@@ -4834,9 +4855,9 @@ void VulkanBackend::CapSave(Image& src, VkImageView view, uint32_t samples, bool
     Submit(true);
     Begin();
     std::vector<uint8_t> px(readback.mem.map, readback.mem.map + size_t(w) * h * 4);
-    WriteBmp(cap_dir_ / (name + ".bmp"), w, h, px);
     Retire(copy);
     Retire(readback);
+    return px;
 }
 
 // a shader's HLSL as the draw used it, once per capture in the shaders folder, named by its variant in draws.txt

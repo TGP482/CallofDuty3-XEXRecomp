@@ -34,6 +34,7 @@
 #include <vector>
 
 #include "app/app.h"
+#include "common/screenshot.h"
 #include "common/settings.h"
 #include "common/ssao.h"
 #include "d3d/shader_list.h"
@@ -575,6 +576,8 @@ private:
     bool CapStep(Target* rt);
     void CapSave(ID3D11ShaderResourceView* srv, uint32_t samples, bool depth, uint32_t w, uint32_t h,
                  const std::string& name);
+    std::vector<uint8_t> ReadBack(ID3D11ShaderResourceView* srv, uint32_t samples, bool depth, uint32_t w, uint32_t h);
+    void SaveShot(const xenos::TextureFetch& front);
     void CapSave(Target& t, const std::string& name);
     void CapShader(const Shader* sh, const ShaderOptions& opt, const Variant* v, const FetchLayouts& layouts = {});
     FILE* cap_ = nullptr;
@@ -3020,6 +3023,7 @@ void D3D11Backend::Present(const uint32_t front[6]) {
     } else if (g_capture.exchange(false)) {
         StartCapture();
     }
+    if (cod3::TakeScreenshot()) SaveShot(t);
     hdr_ = UpdateHdrDisplay();
     ResizeSwap();
     Unmap();
@@ -3098,6 +3102,16 @@ void D3D11Backend::FinishCapture(const xenos::TextureFetch& front) {
     LOGR("capture: %u steps saved", cap_i_);
 }
 
+// the picture presented, as Call of Duty 2's screenshot key saves it
+void D3D11Backend::SaveShot(const xenos::TextureFetch& front) {
+    auto resolved = resolved_.find(ResolvedKey(front.base, 0));
+    if (resolved == resolved_.end() || !resolved->second.srv) return;
+    Resolved& r = resolved->second;
+    uint32_t w = uint32_t(std::ceil(r.width * r.scale));
+    uint32_t h = uint32_t(std::ceil(r.height * r.scale));
+    cod3::SaveScreenshot(w, h, ReadBack(r.srv.Get(), 1, false, w, h), front.swizzle);
+}
+
 // the frame moves to another colour target: save the one it leaves
 bool D3D11Backend::CapStep(Target* rt) {
     if (rt == cap_rt_) return false;
@@ -3114,18 +3128,24 @@ void D3D11Backend::CapSave(Target& t, const std::string& name) {
     CapSave(t.srv.Get(), t.samples, t.depth, t.w, t.h, name);
 }
 
-// drawn into an 8 bit copy, read back and written as a BMP; waits for the GPU
 void D3D11Backend::CapSave(ID3D11ShaderResourceView* srv, uint32_t samples, bool depth, uint32_t w, uint32_t h,
                            const std::string& name) {
+    std::vector<uint8_t> px = ReadBack(srv, samples, depth, w, h);
+    if (!px.empty()) WriteBmp(cap_dir_ / (name + ".bmp"), w, h, px);
+}
+
+// drawn into an 8 bit BGRA copy and read back; waits for the GPU
+std::vector<uint8_t> D3D11Backend::ReadBack(ID3D11ShaderResourceView* srv, uint32_t samples, bool depth, uint32_t w,
+                                            uint32_t h) {
     Pass pass = samples > 1 ? Pass::ResolveMs : Pass::Resolve;
-    if (!srv || !w || !h || !EnsurePass(pass)) return;
+    if (!srv || !w || !h || !EnsurePass(pass)) return {};
     D3D11_TEXTURE2D_DESC d{w, h, 1, 1, DXGI_FORMAT_B8G8R8A8_UNORM, {1, 0}, D3D11_USAGE_DEFAULT,
                            D3D11_BIND_RENDER_TARGET, 0, 0};
     ComPtr<ID3D11Texture2D> copy;
     ComPtr<ID3D11RenderTargetView> rtv;
     if (FAILED(dev_->CreateTexture2D(&d, nullptr, &copy)) ||
         FAILED(dev_->CreateRenderTargetView(copy.Get(), nullptr, &rtv))) {
-        return;
+        return {};
     }
     PassConstants c;
     c.rect[2] = float(w);
@@ -3139,15 +3159,15 @@ void D3D11Backend::CapSave(ID3D11ShaderResourceView* srv, uint32_t samples, bool
     d.BindFlags = 0;
     d.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
     ComPtr<ID3D11Texture2D> staging;
-    if (FAILED(dev_->CreateTexture2D(&d, nullptr, &staging))) return;
+    if (FAILED(dev_->CreateTexture2D(&d, nullptr, &staging))) return {};
     C()->CopyResource(staging.Get(), copy.Get());
     D3D11_MAPPED_SUBRESOURCE m{};
-    if (FAILED(C()->Map(staging.Get(), 0, D3D11_MAP_READ, 0, &m))) return;
+    if (FAILED(C()->Map(staging.Get(), 0, D3D11_MAP_READ, 0, &m))) return {};
     std::vector<uint8_t> px(size_t(w) * h * 4);
     auto* p = static_cast<const uint8_t*>(m.pData);
     for (uint32_t y = 0; y < h; y++) std::memcpy(&px[size_t(y) * w * 4], p + size_t(y) * m.RowPitch, w * 4);
     C()->Unmap(staging.Get(), 0);
-    WriteBmp(cap_dir_ / (name + ".bmp"), w, h, px);
+    return px;
 }
 
 // a shader's HLSL as the draw used it, once per capture in the shaders folder, named by its variant in draws.txt
