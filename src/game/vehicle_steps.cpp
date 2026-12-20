@@ -24,6 +24,7 @@ constexpr uint32_t kLinkEntity = 0x82513198;    // (entity)
 constexpr uint32_t kPlaceVehicle = 0x82541DE8;  // (entity, origin, angles, velocity): moves it and what rides on it
 constexpr uint32_t kAimBones = 0x8254F4E8;      // (entity): turret, barrel and wheel bones from the aim below
 constexpr uint32_t kRandSeed = 0x825F2E94;      // kAimBones shakes a firing barrel with it
+constexpr uint32_t kInClientFrame = 0x82A2A0DC;  // set while the client frame runs the player's vehicle think
 
 // gentity
 constexpr uint32_t kTrajectories = 0x14;  // position then angle trajectory, which the snapshot and the push read
@@ -33,6 +34,8 @@ constexpr uint32_t kOldAngles = 0x48;
 constexpr uint32_t kOrigin = 0x150;
 constexpr uint32_t kAngles = 0x160;
 constexpr uint32_t kVehicle = 0x21C;
+constexpr uint32_t kDriveMode = 0x26B;  // byte
+constexpr uint8_t kPlayerDrives = 2;
 constexpr uint32_t kVehicleThink = 24;
 
 // physics vehicle
@@ -164,7 +167,9 @@ PPC_FUNC(sub_8256B460) {
     uint32_t entity = uint32_t(ctx.r[3]);
     int msec = int32_t(ctx.r[4]);
     uint32_t vehicle = R32(entity + kVehicle);
-    if (msec <= 0 || !vehicle) return __imp__sub_8256B460(ctx, base);
+    // the player's vehicle thinks in the client frame, its turn in the entity loop does nothing
+    bool loop_turn = kernel::R8(entity + kDriveMode) == kPlayerDrives && !R32(kInClientFrame);
+    if (msec <= 0 || !vehicle || loop_turn) return __imp__sub_8256B460(ctx, base);
     VehicleSteps& s = g_vehicles[entity];
     Pose now = VehiclePose(vehicle);
     uint32_t frame = R32(kFrameCount);
