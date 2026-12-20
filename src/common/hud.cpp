@@ -3,11 +3,13 @@
 #include <bit>
 #include <cmath>
 #include <cstring>
+#include <string>
 #include <unordered_map>
 
 #include "common/aspect.h"
 #include "common/hud_text.h"
 #include "common/image.h"
+#include "common/language.h"
 #include "common/menu_mouse.h"
 #include "common/options_menu.h"
 #include "common/settings.h"
@@ -39,8 +41,6 @@ namespace {
 using cod3::ByImage;
 
 constexpr uint32_t kCheckpointReached = 0x8207714C;  // its name, INGAME_CHECKPOINT_REACHED
-constexpr uint32_t kLanguage = 0x829C91E8;  // cl_language, 0 is English
-constexpr uint32_t kCvarValue = 32;
 
 constexpr uint32_t kWidgetShown = 4;
 constexpr uint32_t kGrenadesHidden = 36;
@@ -312,15 +312,16 @@ PPC_FUNC(GUEST(Game_Subtitles)) { DrawAt({320, 418, 320, 418, 0.75}, GUEST_ORIG(
 #if HAS_Game_TextInLanguage
 PPC_EXTERN_FUNC(GUEST_ORIG(Game_TextInLanguage));
 
-// (texts, name): a text in the player's language; a save reads as in Call of Duty 2 on PC, EXE_GAMESAVED in its English
+// (texts, name): a text in the player's language; a save reads as in Call of Duty 2 on PC, EXE_GAMESAVED
 PPC_FUNC(GUEST(Game_TextInLanguage)) {
     bool saved = uint32_t(ctx.r[4]) == kCheckpointReached && cod3::Get().pc_hud;
     GUEST_ORIG(Game_TextInLanguage)(ctx, base);
-    if (!saved || R32(R32(kLanguage) + kCvarValue)) return;
+    if (!saved) return;
     static const uint32_t text = [] {
-        constexpr char kText[] = "Game Saved";
-        uint32_t at = mem::AllocSystem(sizeof(kText));
-        std::memcpy(kernel::HostPtr(at), kText, sizeof(kText));
+        constexpr const char* kSaved[] = {"Game Saved", "Partie sauvegardée", "Partida guardada", "Partita salvata"};
+        std::string words = cod3::Latin1(cod3::ForLanguage(kSaved));
+        uint32_t at = mem::AllocSystem(uint32_t(words.size() + 1));
+        std::memcpy(kernel::HostPtr(at), words.c_str(), words.size() + 1);
         return at;
     }();
     ctx.r[3] = text;
