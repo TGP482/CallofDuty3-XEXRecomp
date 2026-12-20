@@ -1,5 +1,6 @@
 #include "common/game_text.h"
 
+#include "common/image.h"
 #include "kernel/memory.h"
 #include "xdk/hle.h"
 
@@ -7,9 +8,13 @@ using kernel::CallGuest;
 
 namespace {
 
-constexpr uint32_t kGameFont = 0x824CEB20;
-constexpr uint32_t kAddString = 0x82134F70;  // (font, text, x, y, z, colour, x scale, y scale)
-constexpr uint32_t kMeasure = 0x82134B90;  // (font, characters, width out, height out, x scale, y scale)
+using cod3::ByImage;
+
+constexpr uint32_t kGameFont = ByImage(0x824CEB20, 0x824EAE20);
+// (font, text, x, y, z, colour, x scale, y scale)
+constexpr uint32_t kAddString = ByImage(0x82134F70, 0x8214CE30);
+// (font, characters, width out, height out, x scale, y scale)
+constexpr uint32_t kMeasure = ByImage(0x82134B90, 0x8214CA50);
 constexpr uint32_t kFontHeight = 28;
 
 constexpr double kSize = 15;

@@ -5,6 +5,7 @@
 #include <unordered_map>
 
 #include "common/hud_text.h"
+#include "common/image.h"
 #include "common/keys.h"
 #include "common/widescreen.h"
 #include "kernel/memory.h"
@@ -14,29 +15,29 @@ using kernel::CallGuest;
 using kernel::R32;
 using kernel::W32;
 
-PPC_EXTERN_FUNC(__imp__sub_824DD630);
-PPC_EXTERN_FUNC(__imp__sub_824DD790);
-PPC_EXTERN_FUNC(__imp__sub_824DE710);
-PPC_EXTERN_FUNC(__imp__sub_824E8098);
-PPC_EXTERN_FUNC(__imp__sub_824E8180);
+PPC_EXTERN_FUNC(GUEST_ORIG(Game_WrapText));
+PPC_EXTERN_FUNC(GUEST_ORIG(Game_SetText));
+PPC_EXTERN_FUNC(GUEST_ORIG(Game_DrawText));
+PPC_EXTERN_FUNC(GUEST_ORIG(Game_WrapPrompt));
+PPC_EXTERN_FUNC(GUEST_ORIG(Game_SetPrompt));
 
 namespace {
 
 using namespace cod3;
 
 // FEMultiLineText
-constexpr uint32_t kVtable = 0x82070C84;
+constexpr uint32_t kVtable = ByImage(0x82070C84, 0x8207041C);
 constexpr uint32_t kLines = 144;
 
 // the ways it takes a text: characters, or a string with the width to wrap at
-constexpr uint32_t kSetPrompt = 0x824E8180;
-constexpr uint32_t kSetText = 0x824DD790;
-constexpr uint32_t kWrapPrompt = 0x824E8098;
-constexpr uint32_t kWrapText = 0x824DD630;
+constexpr uint32_t kSetPrompt = ByImage(0x824E8180, 0x824F76A0);
+constexpr uint32_t kSetText = ByImage(0x824DD790, 0x824F7410);
+constexpr uint32_t kWrapPrompt = ByImage(0x824E8098, 0x824F75A8);
+constexpr uint32_t kWrapText = ByImage(0x824DD630, 0x824F72B0);
 
 // string: a pointer to its characters, after a header
 constexpr uint32_t kStringHeader = 12;
-constexpr uint32_t kAssignString = 0x824A8E00;  // (string, characters)
+constexpr uint32_t kAssignString = ByImage(0x824A8E00, 0x821DF378);  // (string, characters)
 
 constexpr uint32_t kMaxText = 1024;
 
@@ -98,17 +99,21 @@ bool cod3::SetTextAgain(PPCContext& ctx, uint32_t at) {
 }
 
 // (text, characters)
-PPC_FUNC(sub_824E8180) { Set(kSetPrompt, __imp__sub_824E8180, uint32_t(ctx.r[4]), ctx, base); }
-PPC_FUNC(sub_824DD790) { Set(kSetText, __imp__sub_824DD790, uint32_t(ctx.r[4]), ctx, base); }
+PPC_FUNC(GUEST(Game_SetPrompt)) { Set(kSetPrompt, GUEST_ORIG(Game_SetPrompt), uint32_t(ctx.r[4]), ctx, base); }
+PPC_FUNC(GUEST(Game_SetText)) { Set(kSetText, GUEST_ORIG(Game_SetText), uint32_t(ctx.r[4]), ctx, base); }
 
 // (text, string, width)
-PPC_FUNC(sub_824E8098) { Set(kWrapPrompt, __imp__sub_824E8098, StringCharacters(uint32_t(ctx.r[4])), ctx, base); }
-PPC_FUNC(sub_824DD630) { Set(kWrapText, __imp__sub_824DD630, StringCharacters(uint32_t(ctx.r[4])), ctx, base); }
+PPC_FUNC(GUEST(Game_WrapPrompt)) {
+    Set(kWrapPrompt, GUEST_ORIG(Game_WrapPrompt), StringCharacters(uint32_t(ctx.r[4])), ctx, base);
+}
+PPC_FUNC(GUEST(Game_WrapText)) {
+    Set(kWrapText, GUEST_ORIG(Game_WrapText), StringCharacters(uint32_t(ctx.r[4])), ctx, base);
+}
 
 // (text, first line, last line): draws it
-PPC_FUNC(sub_824DE710) {
+PPC_FUNC(GUEST(Game_DrawText)) {
     uint32_t at = uint32_t(ctx.r[3]);
     auto it = g_prompts.find(at);
     if (it != g_prompts.end() && it->second.buttons && it->second.keyboard != keys::KbmActive()) SetTextAgain(ctx, at);
-    __imp__sub_824DE710(ctx, base);
+    GUEST_ORIG(Game_DrawText)(ctx, base);
 }

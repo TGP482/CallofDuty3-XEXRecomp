@@ -129,7 +129,7 @@ uint16_t WheelButtons() {
 uint16_t MenuButtons() {
     uint16_t buttons = HeldButtons(kMoveButtons) | WheelButtons();
     for (const MenuKey& k : kMenuKeys) {
-        if (k.vk == VK_LBUTTON && MenuRowsShown()) continue;  // works the row under the cursor (game/menu_mouse.cpp)
+        if (k.vk == VK_LBUTTON && MenuRowsShown()) continue;  // works the row under the cursor (menu_mouse.cpp)
         if (keys::Down(k.vk)) buttons |= k.button;
     }
     if ((buttons & input::kA) && AtTitle()) buttons |= input::kStart;

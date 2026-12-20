@@ -13,6 +13,7 @@
 #include <bit>
 
 #include "app/app.h"
+#include "common/image.h"
 #include "common/play.h"
 #include "kernel/memory.h"
 #include "xdk/hle.h"
@@ -21,7 +22,7 @@ using kernel::CallGuest;
 using kernel::R32;
 using kernel::W32;
 
-PPC_EXTERN_FUNC(__imp__sub_8212AEA8);
+PPC_EXTERN_FUNC(GUEST_ORIG(Game_ViewAspect));
 
 namespace {
 
@@ -39,7 +40,8 @@ constexpr uint32_t kCorners = 4;
 constexpr uint32_t kCornerBytes = 20;
 constexpr uint32_t kTexture = 0x60;
 
-constexpr uint32_t kMeasure = 0x82134B90;  // (font, characters, width out, height out, x scale, y scale)
+// (font, characters, width out, height out, x scale, y scale)
+constexpr uint32_t kMeasure = cod3::ByImage(0x82134B90, 0x8214CA50);
 constexpr uint64_t kCheckMs = 250;  // the output's shape is looked up again after this
 
 bool g_widget = false;
@@ -133,11 +135,11 @@ void FitText(PPCContext& ctx) {
 }  // namespace cod3
 
 // (aspect): the view's width over its height; the game's own shape, which it set at boot, becomes the frame's
-PPC_FUNC(sub_8212AEA8) {
+PPC_FUNC(GUEST(Game_ViewAspect)) {
     float aspect = float(ctx.f[1]);
     if (aspect == kWide || aspect == kNarrow) {
         g_game_aspect = aspect;
         ctx.f[1] = cod3::FrameAspect();
     }
-    __imp__sub_8212AEA8(ctx, base);
+    GUEST_ORIG(Game_ViewAspect)(ctx, base);
 }

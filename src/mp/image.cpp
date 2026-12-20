@@ -1,13 +1,20 @@
-// What the shared code asks of the multiplayer image: no single player levels or menu, the console's frame shape.
-#include "app/app.h"
-#include "common/aspect.h"
+// What the shared code asks of the multiplayer image: no single player levels, settings pages or sprint meter.
 #include "common/cheats.h"
-#include "common/menu_mouse.h"
+#include "common/options_menu.h"
+#include "common/sprint_meter.h"
+#include "xdk/hle.h"
+
+PPC_EXTERN_FUNC(GUEST_ORIG(Game_HudStance));
 
 bool cod3::CanLoadLevel() { return false; }
 
 void cod3::LoadLevel(int) {}
 
-bool cod3::MenuRowsShown() { return false; }
+uint32_t cod3::RecompValues(uint32_t) { return 0; }
 
-float cod3::FrameAspect() { return app::Widescreen() ? 16.0f / 9.0f : 4.0f / 3.0f; }
+bool cod3::ValueOpens(uint32_t, int) { return false; }
+
+// its stance widget has a sprint meter of its own
+void cod3::DrawStance(PPCContext& ctx, uint8_t* base) { GUEST_ORIG(Game_HudStance)(ctx, base); }
+
+void cod3::ClipQuad(uint32_t) {}

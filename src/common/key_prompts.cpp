@@ -7,22 +7,24 @@
 #include <string>
 #include <unordered_map>
 
+#include "common/image.h"
 #include "common/keys.h"
 #include "common/play.h"
 #include "common/prompts.h"
 #include "kernel/memory.h"
 #include "xdk/hle.h"
 
-PPC_EXTERN_FUNC(__imp__sub_824DE290);
-PPC_EXTERN_FUNC(__imp__sub_824D8108);
-PPC_EXTERN_FUNC(__imp__sub_8252A638);
+PPC_EXTERN_FUNC(GUEST_ORIG(Game_TranslatePrompt));
+PPC_EXTERN_FUNC(GUEST_ORIG(Game_DrawLine));
+PPC_EXTERN_FUNC(GUEST_ORIG(Game_FindText));
 
 namespace {
 
 using namespace cod3;
 
-constexpr uint32_t kPrompt = 0x82A8E380;  // the translated text, which its caller copies
-constexpr uint32_t kPromptLength = 510;   // after it, 16 bit
+// the translated text, which its caller copies; single player keeps its length after it, 16 bit
+constexpr uint32_t kPrompt = ByImage(0x82A8E380, 0x82B793F0);
+constexpr uint32_t kPromptLength = 510;
 constexpr uint32_t kMaxText = 509;
 constexpr uint32_t kScratch = 0x210;  // stack for a text, and under it what a caller leaves its callee
 constexpr uint32_t kLinkArea = 0x80;
@@ -49,22 +51,23 @@ uint32_t Copy(uint32_t text, const std::string& words) {
 
 }  // namespace
 
-// (text): puts button pictures in place of the commands
-PPC_FUNC(sub_824DE290) {
-    uint32_t text = uint32_t(ctx.r[3]);
-    if (!text || !keys::KbmActive()) return __imp__sub_824DE290(ctx, base);
+// (text), multiplayer's a text object's method (this, text): puts button pictures in place of the commands
+PPC_FUNC(GUEST(Game_TranslatePrompt)) {
+    uint32_t text = uint32_t(kMultiplayer ? ctx.r[4] : ctx.r[3]);
+    if (!text || !keys::KbmActive()) return GUEST_ORIG(Game_TranslatePrompt)(ctx, base);
     std::string prompt = IsButtonRow(Text(text)) ? "" : Text(text);
     size_t action = prompt.find(kBattleToken);
     if (action != std::string::npos) prompt.replace(action, std::strlen(kBattleToken), BattleButton());
     prompt = KeyIcons(KeyPrompts(prompt), InBattleAction(), BothTriggers());
-    kernel::W16(kPrompt + kPromptLength, uint16_t(Store(kPrompt, prompt)));
+    uint32_t length = Store(kPrompt, prompt);
+    if (!kMultiplayer) kernel::W16(kPrompt + kPromptLength, uint16_t(length));
     ctx.r[3] = kPrompt;
 }
 
 // (line, text, font, ...): a line of text, pictures between
-PPC_FUNC(sub_824D8108) {
+PPC_FUNC(GUEST(Game_DrawLine)) {
     uint32_t text = uint32_t(ctx.r[4]);
-    if (!text || !keys::KbmActive() || !std::strchr(Text(text), '~')) return __imp__sub_824D8108(ctx, base);
+    if (!text || !keys::KbmActive() || !std::strchr(Text(text), '~')) return GUEST_ORIG(Game_DrawLine)(ctx, base);
     uint64_t stack = ctx.r[1];
     uint32_t scratch = uint32_t(stack) - kScratch;
     std::string line = IsButtonRow(Text(text)) ? "" : KeyIcons(Text(text), InBattleAction(), BothTriggers());
@@ -72,13 +75,13 @@ PPC_FUNC(sub_824D8108) {
     ctx.r[1] = scratch - kLinkArea;
     kernel::W32(scratch - kLinkArea, uint32_t(stack));
     ctx.r[4] = scratch;
-    __imp__sub_824D8108(ctx, base);
+    GUEST_ORIG(Game_DrawLine)(ctx, base);
     ctx.r[1] = stack;
 }
 
 // (texts, name): a text by its name, the console's own first
-PPC_FUNC(sub_8252A638) {
-    __imp__sub_8252A638(ctx, base);
+PPC_FUNC(GUEST(Game_FindText)) {
+    GUEST_ORIG(Game_FindText)(ctx, base);
     uint32_t text = uint32_t(ctx.r[3]);
     if (!text || !keys::KbmActive()) return;
     std::string tutorial = KeyTutorial(Text(text), InBattleAction(), BothTriggers());

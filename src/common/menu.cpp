@@ -224,7 +224,7 @@ constexpr Row kSettingsRows[] = {
     {Kind::Value, kDumpFormat, "DUMP FORMAT"},
 };
 
-// the multiplayer image's: the settings that need no single player hooks
+// the multiplayer image's: the settings its hooks carry out
 constexpr Row kMultiplayerRows[] = {
     {Kind::Heading, -1, "DISPLAY"},
     {Kind::Value, kMonitor, "MONITOR"},
@@ -234,13 +234,20 @@ constexpr Row kMultiplayerRows[] = {
     {Kind::Value, kVsync, "VERTICAL SYNC"},
     {Kind::Value, kHdrOutput, "HDR OUTPUT"},
     {Kind::Value, kMaxFps, "MAX FRAME RATE"},
+    {Kind::Value, kFpsCounter, "FPS COUNTER"},
     {Kind::Value, kColourBlind, "COLOUR BLIND MODE"},
+    {Kind::Value, kHudScale, "HUD SCALE"},
+    {Kind::Value, kHitIndicator, "HIT INDICATOR"},
     {Kind::Heading, -1, "GRAPHICS"},
     {Kind::Value, kRenderer, "RENDERER"},
     {Kind::Value, kMsaa, "MSAA"},
     {Kind::Value, kSmaa, "SMAA"},
     {Kind::Value, kAniso, "ANISOTROPIC FILTERING"},
+    {Kind::Heading, -1, "FIELD OF VIEW"},
+    {Kind::Value, kFieldOfView, "FIELD OF VIEW"},
+    {Kind::Value, kViewmodelFieldOfView, "VIEWMODEL FIELD OF VIEW"},
     {Kind::Heading, -1, "GENERAL"},
+    {Kind::Value, kAchievementNotification, "ACHIEVEMENT NOTIFICATION"},
     {Kind::Value, kPauseOnFocusLoss, "PAUSE ON FOCUS LOSS"},
     {Kind::Value, kLanguage, "LANGUAGE"},
     {Kind::Value, kAudioOutput, "AUDIO OUTPUT"},

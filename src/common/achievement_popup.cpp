@@ -8,6 +8,7 @@
 
 #include "common/achievement_icons.h"
 #include "common/game_text.h"
+#include "common/image.h"
 #include "common/settings.h"
 #include "common/widescreen.h"
 #include "kernel/memory.h"
@@ -45,8 +46,9 @@ constexpr double kIconZ = -9998;
 constexpr double kPanelZ = -9997;
 
 // nglQuad: four corners of x, y, u, v, colour, then z and at +0x60 the texture
-constexpr uint32_t kInitQuad = 0x8212A7B0;  // (quad): untextured, white, corners' uv the whole texture
-constexpr uint32_t kAddQuad = 0x8212AC58;   // (quad): copied into the frame
+// (quad): untextured, white, corners' uv the whole texture
+constexpr uint32_t kInitQuad = cod3::ByImage(0x8212A7B0, 0x821424E0);
+constexpr uint32_t kAddQuad = cod3::ByImage(0x8212AC58, 0x82142988);  // (quad): copied into the frame
 constexpr uint32_t kCornerBytes = 20;
 constexpr uint32_t kCornerColour = 16;
 constexpr uint32_t kQuadZ = 0x50;

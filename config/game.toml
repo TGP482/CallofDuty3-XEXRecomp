@@ -119,6 +119,55 @@ Game_BuildCommand                    = 0x82510748  # (command out) from the butt
 Game_ProfileDefaults                 = 0x824D9C50  # (options)
 Game_StickLook                       = 0x8250FF48  # (command)
 Game_UseHeld                         = 0x8254A460  # (player)
+# prompts and texts, in src/common: key_prompts.cpp, live_prompts.cpp and pc_wording.cpp
+Game_DrawLine                        = 0x824D8108  # (line, text, font, ...) a line of text, pictures between
+Game_DrawText                        = 0x824DE710  # (text, first line, last line)
+Game_FindText                        = 0x8252A638  # (texts, name)
+Game_SetPrompt                       = 0x824E8180  # (text, characters)
+Game_SetText                         = 0x824DD790  # (text, characters)
+Game_TextRecord                      = 0x82527FD0  # (texts, name's hash)
+Game_TranslatePrompt                 = 0x824DE290  # (text)
+Game_WrapPrompt                      = 0x824E8098  # (text, string, width)
+Game_WrapText                        = 0x824DD630  # (text, string, width)
+# screen, HUD and menus, in src/common: widescreen.cpp, hud.cpp, aspect.cpp, fov.cpp, screen_quads.cpp, resolution.cpp,
+# fps_counter.cpp and menu_mouse.cpp; 0 where multiplayer has none
+Game_AddQuad                         = 0x8212AC58  # (quad) nglListAddQuad
+Game_AddString                       = 0x82134F70  # (font, text, x, y, z, colour, x scale, y scale) nglListAddString
+Game_AimMark                         = 0x8243FF80  # a mark in the middle while aiming
+Game_Crosshair                       = 0x824447C8
+Game_CrosshairMarks                  = 0x82431BD8  # four marks at 45 degrees
+Game_CrosshairSides                  = 0x82442BB0
+Game_DrawDialogBox                   = 0x824C4738  # (dialog box)
+Game_DrawMenuRow                     = 0x820AD5E0  # (row) FEMenuEntry draw
+Game_DrawMode                        = 0x8212FDB8  # (modes, count)
+Game_FrameView                       = 0x82443A98  # the frame's fov, look speed and model detail
+Game_HitIndicator                    = 0x8243FD70
+Game_HudAmmo                         = 0x824C1E38  # (widget)
+Game_HudCompass                      = 0x824C9D28  # (widget)
+Game_HudGrenades                     = 0x824C1D90  # (widget)
+Game_HudHint                         = 0x824C1430  # (widget)
+Game_HudJeepMap                      = 0x824C14D0  # (widget)
+Game_HudMessages                     = 0x824C08A8  # (widget)
+Game_HudStance                       = 0x824C2088  # (widget)
+Game_HudTankHealth                   = 0x824C1C18  # (widget)
+Game_HudTanks                        = 0x824C1BB8  # (widget)
+Game_HudWeaponName                   = 0x824C1C98  # (widget)
+Game_LayOutLines                     = 0x824DD290  # (text, characters, width, _)
+Game_LinePiece                       = 0x824BEEF8  # (text, _, font, scale)
+Game_MenuFrame                       = 0x824C4DB8  # (menu system)
+Game_ModelBone                       = 0x8242E718  # (model, bone, out origin and axes)
+Game_Present                         = 0x8212DED0  # nglPresent
+Game_QuadCorner                      = 0x8212A8C8  # (quad, corner, x, y)
+Game_SceneView                       = 0x8242C428  # (scene view)
+Game_Scope                           = 0x82440128
+Game_ScreenQuad                      = 0x82153EA0  # (command)
+Game_StringSize                      = 0x82134B90  # (font, text, out width, out height, x scale, y scale)
+Game_Subtitles                       = 0x824D0038  # (widget)
+Game_TextInLanguage                  = 0x8252CB98  # (texts, name)
+Game_TextWidth                       = 0x824CFBE8  # (FEText)
+Game_ViewAspect                      = 0x8212AEA8  # (aspect)
+Game_ViewFov                         = 0x8243A198  # the view's fov in f1
+Game_WeaponSway                      = 0x8243D390  # (out x, out y)
 
 [data]
 

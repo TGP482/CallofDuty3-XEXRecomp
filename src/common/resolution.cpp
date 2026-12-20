@@ -2,7 +2,7 @@
 // antialiasing does. It knows 1280x720 too, which fills the screen pixel for pixel.
 #include "xdk/hle.h"
 
-PPC_EXTERN_FUNC(__imp__sub_8212FDB8);
+PPC_EXTERN_FUNC(GUEST_ORIG(Game_DrawMode));
 
 namespace {
 
@@ -12,8 +12,8 @@ constexpr uint32_t k1280x720 = 6;
 }  // namespace
 
 // (modes, count): picks the mode the game draws at
-PPC_FUNC(sub_8212FDB8) {
+PPC_FUNC(GUEST(Game_DrawMode)) {
     uint32_t modes = uint32_t(ctx.r[3]);
     if (kernel::R32(modes) == k1040x624) kernel::W32(modes, k1280x720);
-    __imp__sub_8212FDB8(ctx, base);
+    GUEST_ORIG(Game_DrawMode)(ctx, base);
 }

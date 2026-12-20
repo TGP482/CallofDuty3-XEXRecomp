@@ -7,6 +7,7 @@
 
 #include "common/aspect.h"
 #include "common/hud_text.h"
+#include "common/image.h"
 #include "common/menu_mouse.h"
 #include "common/settings.h"
 #include "common/sprint_meter.h"
@@ -20,21 +21,21 @@ using kernel::R32;
 using kernel::R8;
 using kernel::W32;
 
-PPC_EXTERN_FUNC(__imp__sub_8212A8C8);
-PPC_EXTERN_FUNC(__imp__sub_82134F70);
-PPC_EXTERN_FUNC(__imp__sub_824C08A8);
-PPC_EXTERN_FUNC(__imp__sub_824C14D0);
-PPC_EXTERN_FUNC(__imp__sub_824C1430);
-PPC_EXTERN_FUNC(__imp__sub_824C1BB8);
-PPC_EXTERN_FUNC(__imp__sub_824C1C18);
-PPC_EXTERN_FUNC(__imp__sub_824C1C98);
-PPC_EXTERN_FUNC(__imp__sub_824C1D90);
-PPC_EXTERN_FUNC(__imp__sub_824C1E38);
-PPC_EXTERN_FUNC(__imp__sub_824C9D28);
-PPC_EXTERN_FUNC(__imp__sub_824D0038);
-PPC_EXTERN_FUNC(__imp__sub_8252CB98);
+PPC_EXTERN_FUNC(GUEST_ORIG(Game_QuadCorner));
+PPC_EXTERN_FUNC(GUEST_ORIG(Game_AddString));
+PPC_EXTERN_FUNC(GUEST_ORIG(Game_HudJeepMap));
+PPC_EXTERN_FUNC(GUEST_ORIG(Game_HudHint));
+PPC_EXTERN_FUNC(GUEST_ORIG(Game_HudTanks));
+PPC_EXTERN_FUNC(GUEST_ORIG(Game_HudTankHealth));
+PPC_EXTERN_FUNC(GUEST_ORIG(Game_HudWeaponName));
+PPC_EXTERN_FUNC(GUEST_ORIG(Game_HudGrenades));
+PPC_EXTERN_FUNC(GUEST_ORIG(Game_HudAmmo));
+PPC_EXTERN_FUNC(GUEST_ORIG(Game_HudCompass));
+PPC_EXTERN_FUNC(GUEST_ORIG(Game_Subtitles));
 
 namespace {
+
+using cod3::ByImage;
 
 constexpr uint32_t kCheckpointReached = 0x8207714C;  // its name, INGAME_CHECKPOINT_REACHED
 constexpr uint32_t kLanguage = 0x829C91E8;  // cl_language, 0 is English
@@ -44,10 +45,10 @@ constexpr uint32_t kWidgetShown = 4;
 constexpr uint32_t kGrenadesHidden = 36;
 
 // use hint
-constexpr uint32_t kHintIcons = 8;
-constexpr uint32_t kHintIconCount = 133;
-constexpr uint32_t kHintText = 540;
-constexpr uint32_t kHintIcon = 544;  // the one shown
+constexpr uint32_t kHintIcons = ByImage(8, 12);
+constexpr uint32_t kHintIconCount = ByImage(133, 138);
+constexpr uint32_t kHintText = ByImage(540, 564);
+constexpr uint32_t kHintIcon = ByImage(544, 568);  // the one shown
 constexpr float kHintTextScale = 0.6f;  // Call of Duty 2's 0.21 over the console's 0.35
 
 // FEText
@@ -61,7 +62,7 @@ struct TextScale {
 std::unordered_map<uint32_t, TextScale> g_hud_texts;  // the game's own scales of the texts the PC HUD shrinks
 
 // PanelQuad
-constexpr uint32_t kNarrowQuad = 0x824C7AE0;  // (quad, narrower or wider, around x)
+constexpr uint32_t kNarrowQuad = ByImage(0x824C7AE0, 0x824E0EF0);  // (quad, narrower or wider, around x)
 constexpr uint32_t kQuadParts = 32;
 constexpr uint32_t kQuadPartCount = 40;
 constexpr uint32_t kPartCorners = 16;
@@ -212,13 +213,13 @@ void DrawGrenade(PPCContext& ctx, uint32_t widget, std::initializer_list<uint32_
 }  // namespace
 
 // (quad, corner, x, y)
-PPC_FUNC(sub_8212A8C8) {
+PPC_FUNC(GUEST(Game_QuadCorner)) {
     if (g_pictures) Move(*g_pictures, ctx);
-    __imp__sub_8212A8C8(ctx, base);
+    GUEST_ORIG(Game_QuadCorner)(ctx, base);
 }
 
 // nglListAddString (font, text, x, y, z, colour, x scale, y scale)
-PPC_FUNC(sub_82134F70) {
+PPC_FUNC(GUEST(Game_AddString)) {
     ctx.f[4] = cod3::NarrowText(ctx.f[4], ctx.f[5]);
     if (g_text) {
         Move(*g_text, ctx);
@@ -228,13 +229,16 @@ PPC_FUNC(sub_82134F70) {
     if (g_message) PlaceMessage(ctx);
     cod3::FitText(ctx);
     cod3::DrawnText text{uint32_t(ctx.r[3]), uint32_t(ctx.r[4]), ctx.f[1], ctx.f[2], ctx.f[4], ctx.f[5]};
-    __imp__sub_82134F70(ctx, base);
+    GUEST_ORIG(Game_AddString)(ctx, base);
     cod3::NoteMenuText(ctx, text);
 }
 
-// game messages, such as Objectives updated
-PPC_FUNC(sub_824C08A8) {
-    if (!cod3::Get().pc_hud) return __imp__sub_824C08A8(ctx, base);
+#if HAS_Game_HudMessages
+PPC_EXTERN_FUNC(GUEST_ORIG(Game_HudMessages));
+
+// game messages, such as Objectives updated, single player's
+PPC_FUNC(GUEST(Game_HudMessages)) {
+    if (!cod3::Get().pc_hud) return GUEST_ORIG(Game_HudMessages)(ctx, base);
     uint32_t first = uint32_t(ctx.r[3]) + kFirstMessage;
     for (uint32_t i = 0; i < kMessageLines; i++) {
         uint32_t line = first + i * kMessageBytes;
@@ -244,33 +248,43 @@ PPC_FUNC(sub_824C08A8) {
     }
     g_message = nullptr;
 }
+#endif
 
 // compass
-PPC_FUNC(sub_824C9D28) { DrawAt(Compass(), __imp__sub_824C9D28, ctx, base); }
+PPC_FUNC(GUEST(Game_HudCompass)) { DrawAt(Compass(), GUEST_ORIG(Game_HudCompass), ctx, base); }
 
 // jeep map, in the compass's place
-PPC_FUNC(sub_824C14D0) { DrawAt(Compass(), __imp__sub_824C14D0, ctx, base); }
+PPC_FUNC(GUEST(Game_HudJeepMap)) { DrawAt(Compass(), GUEST_ORIG(Game_HudJeepMap), ctx, base); }
 
 // tank positions, beside the compass
-PPC_FUNC(sub_824C1BB8) { DrawAt(Compass(), __imp__sub_824C1BB8, ctx, base); }
+PPC_FUNC(GUEST(Game_HudTanks)) { DrawAt(Compass(), GUEST_ORIG(Game_HudTanks), ctx, base); }
 
 // stance
-PPC_FUNC(sub_824C2088) {
+PPC_FUNC(GUEST(Game_HudStance)) {
     DrawAt({ConsoleLeft(170), 418, FromLeft(115), 444, 1.25}, cod3::DrawStance, ctx, base);
 }
 
 // ammo
-PPC_FUNC(sub_824C1E38) { DrawAt({ConsoleRight(547), 429, FromRight(50), 455}, __imp__sub_824C1E38, ctx, base); }
+PPC_FUNC(GUEST(Game_HudAmmo)) {
+    DrawAt({ConsoleRight(547), 429, FromRight(50), 455}, GUEST_ORIG(Game_HudAmmo), ctx, base);
+}
 
 // tank health, its right edge where the ammo's is
-PPC_FUNC(sub_824C1C18) { DrawAt({590, 426, FromRight(7), 455}, __imp__sub_824C1C18, ctx, base); }
+PPC_FUNC(GUEST(Game_HudTankHealth)) {
+    DrawAt({590, 426, FromRight(7), 455}, GUEST_ORIG(Game_HudTankHealth), ctx, base);
+}
 
 // weapon name, left of the ammo
-PPC_FUNC(sub_824C1C98) { DrawAt({545, 375, FromRight(100), 455}, __imp__sub_824C1C98, ctx, base); }
+PPC_FUNC(GUEST(Game_HudWeaponName)) {
+    DrawAt({545, 375, FromRight(100), 455}, GUEST_ORIG(Game_HudWeaponName), ctx, base);
+}
 
-// grenades, smoke above frag
-PPC_FUNC(sub_824C1D90) {
-    if (!cod3::Get().pc_hud) return __imp__sub_824C1D90(ctx, base);
+// grenades, smoke above frag; multiplayer's own widget moves as one
+PPC_FUNC(GUEST(Game_HudGrenades)) {
+    if (cod3::kMultiplayer) {
+        return DrawAt({ConsoleRight(558), 402, FromRight(60), 416, 0.83}, GUEST_ORIG(Game_HudGrenades), ctx, base);
+    }
+    if (!cod3::Get().pc_hud) return GUEST_ORIG(Game_HudGrenades)(ctx, base);
     uint32_t widget = uint32_t(ctx.r[3]);
     if (!R8(widget + kWidgetShown) || R8(widget + kGrenadesHidden)) return;
     DrawGrenade(ctx, widget, {8, 12, 20}, 558, 416);
@@ -278,11 +292,11 @@ PPC_FUNC(sub_824C1D90) {
 }
 
 // use hint
-PPC_FUNC(sub_824C1430) {
+PPC_FUNC(GUEST(Game_HudHint)) {
     uint32_t widget = uint32_t(ctx.r[3]);
     NarrowHintIcon(ctx, widget);
     UpdateHintText(ctx, widget);
-    DrawAt({320, 360, 320, 370}, {320, 310, 320, 324}, __imp__sub_824C1430, ctx, base);
+    DrawAt({320, 360, 320, 370}, {320, 310, 320, 324}, GUEST_ORIG(Game_HudHint), ctx, base);
 }
 
 void cod3::ApplyHudTextScale(uint32_t text) {
@@ -291,12 +305,15 @@ void cod3::ApplyHudTextScale(uint32_t text) {
 }
 
 // subtitles
-PPC_FUNC(sub_824D0038) { DrawAt({320, 418, 320, 418, 0.75}, __imp__sub_824D0038, ctx, base); }
+PPC_FUNC(GUEST(Game_Subtitles)) { DrawAt({320, 418, 320, 418, 0.75}, GUEST_ORIG(Game_Subtitles), ctx, base); }
+
+#if HAS_Game_TextInLanguage
+PPC_EXTERN_FUNC(GUEST_ORIG(Game_TextInLanguage));
 
 // (texts, name): a text in the player's language; a save reads as in Call of Duty 2 on PC, EXE_GAMESAVED in its English
-PPC_FUNC(sub_8252CB98) {
+PPC_FUNC(GUEST(Game_TextInLanguage)) {
     bool saved = uint32_t(ctx.r[4]) == kCheckpointReached && cod3::Get().pc_hud;
-    __imp__sub_8252CB98(ctx, base);
+    GUEST_ORIG(Game_TextInLanguage)(ctx, base);
     if (!saved || R32(R32(kLanguage) + kCvarValue)) return;
     static const uint32_t text = [] {
         constexpr char kText[] = "Game Saved";
@@ -306,3 +323,4 @@ PPC_FUNC(sub_8252CB98) {
     }();
     ctx.r[3] = text;
 }
+#endif

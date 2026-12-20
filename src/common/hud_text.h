@@ -6,7 +6,7 @@ struct PPCContext;
 
 namespace cod3 {
 
-void ApplyHudTextScale(uint32_t text);  // guest thread, as a text is set (game/hud.cpp)
-bool SetTextAgain(PPCContext& ctx, uint32_t text);  // lays the last text set on it out again (game/live_prompts.cpp)
+void ApplyHudTextScale(uint32_t text);  // guest thread, as a text is set (hud.cpp)
+bool SetTextAgain(PPCContext& ctx, uint32_t text);  // lays the last text set on it out again (live_prompts.cpp)
 
 }  // namespace cod3

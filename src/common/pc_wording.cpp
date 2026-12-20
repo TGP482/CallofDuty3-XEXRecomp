@@ -5,7 +5,7 @@
 
 #include "xdk/hle.h"
 
-PPC_EXTERN_FUNC(__imp__sub_82527FD0);
+PPC_EXTERN_FUNC(GUEST_ORIG(Game_TextRecord));
 
 namespace {
 
@@ -48,8 +48,8 @@ void Reword(char* text) {
 }  // namespace
 
 // (texts, name's hash): a text's record, 0 for none
-PPC_FUNC(sub_82527FD0) {
-    __imp__sub_82527FD0(ctx, base);
+PPC_FUNC(GUEST(Game_TextRecord)) {
+    GUEST_ORIG(Game_TextRecord)(ctx, base);
     uint32_t record = uint32_t(ctx.r[3]);
     uint32_t text = record ? kernel::R32(record + kText) : 0;
     if (text) Reword(reinterpret_cast<char*>(kernel::HostPtr(text)));

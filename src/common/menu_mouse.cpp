@@ -15,6 +15,7 @@
 #include <optional>
 #include <unordered_map>
 
+#include "common/image.h"
 #include "common/mouse.h"
 #include "common/options_menu.h"
 #include "common/play.h"
@@ -26,9 +27,8 @@ using kernel::R16;
 using kernel::R32;
 using kernel::R8;
 
-PPC_EXTERN_FUNC(__imp__sub_820AD5E0);
-PPC_EXTERN_FUNC(__imp__sub_824C4DB8);
-PPC_EXTERN_FUNC(sub_824BFA70);
+PPC_EXTERN_FUNC(GUEST_ORIG(Game_DrawMenuRow));
+PPC_EXTERN_FUNC(GUEST_ORIG(Game_MenuFrame));
 
 namespace {
 
@@ -36,7 +36,7 @@ using namespace cod3;
 
 // FEMenuEntry, a row
 constexpr uint32_t kRowMenu = 0x04;
-constexpr uint32_t kRowDisabled = 0x24;  // vtable slot
+constexpr uint32_t kRowDisabled = ByImage(0x24, 0x44);  // vtable slot
 
 // FEMenu
 constexpr uint32_t kRows = 0x04;
@@ -46,24 +46,30 @@ constexpr uint32_t kLocked = 0x30;  // a byte
 constexpr uint32_t kControlValues = 0x50;   // the controls page's values, a menu beside its own
 constexpr uint32_t kGameplayValues = 0x60;  // the gameplay page's
 
+constexpr uint32_t kSounds = 0x31;  // a byte, a new selection plays one
+
 // its vtable slots
 constexpr uint32_t kPlaySound = 0x1C;
-constexpr uint32_t kUp = 0x64;
-constexpr uint32_t kDown = 0x68;
-constexpr uint32_t kSelect = 0xA4;
-constexpr uint32_t kStepUp = 0xCC;
-constexpr uint32_t kListStepUp = 0x824C5E50;  // FEMenu's own, for a list of rows
-constexpr uint32_t kNothing = 0x82144CA8;
+constexpr uint32_t kUp = ByImage(0x64, 0x80);
+constexpr uint32_t kDown = ByImage(0x68, 0x84);
+constexpr uint32_t kSelect = ByImage(0xA4, 0xC0);
+constexpr uint32_t kStepUp = ByImage(0xCC, 0xE8);
+constexpr uint32_t kListStepUp = ByImage(0x824C5E50, 0x824DDFA8);  // FEMenu's own, for a list of rows
+constexpr uint32_t kNothing = ByImage(0x82144CA8, 0x8215CA98);
 
 // FEMenuSystem
 constexpr uint32_t kMenus = 0x04;
-constexpr uint32_t kCurrent = 0x0C;  // an index per player, below 0 for none
+constexpr uint32_t kCurrent = ByImage(0x0C, 0x1C);  // below 0 for none; single player's is an index per player
 
 // DialogMenuSystem, its menu's answers are drawn by a box of their own
-constexpr uint32_t kDialogs = 0x82A8DFF4;  // one per client, over the other menus
-constexpr uint32_t kDialogBox = 0x34;
+constexpr uint32_t kDialogs = ByImage(0x82A8DFF4, 0x82C6B2BC);  // one per client, over the other menus
+constexpr uint32_t kDialogBox = ByImage(0x34, 0x2C);
 constexpr uint32_t kDialogPlayer = 0x3C;
-constexpr uint32_t kAnswerCount = 0x38;  // in the menu
+constexpr uint32_t kAnswerCount = ByImage(0x38, 0x4C);  // in the menu
+constexpr uint32_t kDrawPanel = ByImage(0x824BFA70, 0x824D7AF8);  // (panel)
+constexpr uint32_t kDrawText = 0x4C;  // a text's vtable slot, (selected)
+
+// single player's box
 constexpr uint32_t kBoxPanel = 0x00;
 constexpr uint32_t kBoxTitle = 0x04;
 constexpr uint32_t kBoxMessage = 0x08;
@@ -71,13 +77,29 @@ constexpr uint32_t kBoxTexts = 0x18;
 constexpr uint32_t kBoxTextCount = 4;
 constexpr uint32_t kBoxSelected = 0x3C;  // a text, fewer answers start further down
 constexpr uint32_t kSelectAnswer = 0x824BDDE8;  // (box, answer)
-constexpr uint32_t kDrawText = 0x4C;  // a text's vtable slot, (selected)
+
+// multiplayer's, a small box with two answers or a large one with two more texts
+constexpr uint32_t kSmallPanel = 0x04;
+constexpr uint32_t kLargePanel = 0x08;
+constexpr uint32_t kSmallMessage = 0x0C;
+constexpr uint32_t kSmallAnswers = 0x14;
+constexpr uint32_t kLargeMessage = 0x1C;
+constexpr uint32_t kLargeExtra = 0x20;  // drawn by its own slot 4
+constexpr uint32_t kLargeAnswers = 0x24;
+constexpr uint32_t kAnswers = 2;
+constexpr uint32_t kAnswer = 0x38;  // the one picked, -1 for none
+constexpr uint32_t kLarge = 0x3C;
+constexpr uint32_t kClosing = 0x40;  // a byte, the box closes instead of drawing
+constexpr uint32_t kBoxDialogs = 0x44;
+constexpr uint32_t kCloseBox = 0x824E8390;  // (dialogs)
+constexpr uint32_t kBehindLarge = 0x82BCCB24;  // a panel or null
+constexpr uint32_t kShowAnswer = 0x824D50C8;  // (box, answer): lights it
 
 // a menu system's vtable slots
-constexpr uint32_t kPress = 0x44;  // (button, port)
-constexpr uint32_t kRelease = 0x48;
-constexpr uint32_t kPort = 0x58;
-constexpr uint32_t kPlayer = 0x5C;  // (port)
+constexpr uint32_t kPress = ByImage(0x44, 0x70);  // (button, port)
+constexpr uint32_t kRelease = ByImage(0x48, 0x74);
+constexpr uint32_t kPort = ByImage(0x58, 0x6C);
+constexpr uint32_t kPlayer = 0x5C;  // (port), single player's
 
 constexpr uint32_t kButtonLeft = 0x10;
 constexpr uint32_t kButtonRight = 0x20;
@@ -142,12 +164,20 @@ std::optional<Target> FindValue(uint32_t menu, ScreenPoint at) {
     return std::nullopt;
 }
 
+uint32_t MultiplayerAnswers(uint32_t box) { return box + (R32(box + kLarge) ? kLargeAnswers : kSmallAnswers); }
+
+// the answer's text, 0 for none
+uint32_t AnswerText(uint32_t menu, uint32_t box, int answer) {
+    if (kMultiplayer) return uint32_t(answer) < kAnswers ? R32(MultiplayerAnswers(box) + answer * 4) : 0;
+    uint32_t text = uint32_t(int(R32(box + kBoxSelected)) - Selected(menu) + answer);
+    return text < kBoxTextCount ? R32(box + kBoxTexts + text * 4) : 0;
+}
+
 std::optional<Target> FindAnswer(uint32_t menu, uint32_t box, ScreenPoint at) {
-    int first = int(R32(box + kBoxSelected)) - Selected(menu);
     for (int i = 0; i < int(R32(menu + kAnswerCount)); i++) {
-        uint32_t text = uint32_t(first + i);
-        if (text >= kBoxTextCount) break;
-        auto it = g_boxes.find(R32(box + kBoxTexts + text * 4));
+        uint32_t text = AnswerText(menu, box, i);
+        if (!text) break;
+        auto it = g_boxes.find(text);
         if (it != g_boxes.end() && Contains(it->second, at, kRowMargin)) return Target{i, kButtonA};
     }
     return std::nullopt;
@@ -155,21 +185,40 @@ std::optional<Target> FindAnswer(uint32_t menu, uint32_t box, ScreenPoint at) {
 
 void SelectDialogAnswer(PPCContext& ctx, uint32_t menu, uint32_t box, int answer) {
     CallGuest(ctx, Slot(menu, kSelect), {menu, uint32_t(answer), 1});
-    CallGuest(ctx, kSelectAnswer, {box, uint32_t(answer)});
+    if (kMultiplayer) {
+        kernel::W32(box + kAnswer, uint32_t(answer));
+        CallGuest(ctx, kShowAnswer, {box, uint32_t(answer)});
+    } else {
+        CallGuest(ctx, kSelectAnswer, {box, uint32_t(answer)});
+    }
     CallGuest(ctx, Slot(menu, kPlaySound), {menu});
 }
 
-// from the row beside it, so the menu's own step does all that comes with a new selection
+// from the row beside it, so the menu's own step does all that comes with a new selection; multiplayer's step only
+// selects, as here
 void SelectRow(PPCContext& ctx, uint32_t menu, int row, uint32_t port) {
     uint32_t entry = RowAt(menu, row);
     if (RowCount(menu) < 2 || uint8_t(CallGuest(ctx, Slot(entry, kRowDisabled), {entry}))) return;
+    if (kMultiplayer) {
+        if (R8(menu + kSounds)) CallGuest(ctx, Slot(menu, kPlaySound), {menu});
+        CallGuest(ctx, Slot(menu, kSelect), {menu, uint32_t(row), 1});
+        return;
+    }
     bool down = row > 0;
     CallGuest(ctx, Slot(menu, kSelect), {menu, uint32_t(down ? row - 1 : row + 1), 0});
     CallGuest(ctx, Slot(menu, down ? kDown : kUp), {menu, port});
 }
 
+// the index of the menu it shows, below 0 for none
+int32_t CurrentMenu(PPCContext& ctx, uint32_t system, uint32_t port) {
+    if (kMultiplayer) return int32_t(R32(system + kCurrent));
+    uint32_t player = uint32_t(CallGuest(ctx, Slot(system, kPlayer), {system, port}));
+    return int32_t(R32(system + kCurrent + player * 4));
+}
+
 bool DialogShown(uint32_t dialogs) {
     if (!dialogs) return false;
+    if (kMultiplayer) return int32_t(R32(dialogs + kCurrent)) >= 0;
     return int32_t(R32(dialogs + kCurrent + R32(dialogs + kDialogPlayer) * 4)) >= 0;
 }
 
@@ -180,8 +229,7 @@ void WorkMenu(PPCContext& ctx, uint32_t system) {
     uint32_t box = system == dialogs ? R32(system + kDialogBox) : 0;
     if (!at || (!box && DialogShown(dialogs))) return;
     uint32_t port = uint32_t(CallGuest(ctx, Slot(system, kPort), {system}));
-    uint32_t player = uint32_t(CallGuest(ctx, Slot(system, kPlayer), {system, port}));
-    int32_t current = int32_t(R32(system + kCurrent + player * 4));
+    int32_t current = CurrentMenu(ctx, system, port);
     if (current < 0) return;
     uint32_t menu = R32(R32(system + kMenus) + uint32_t(current) * 4);
     if (!menu || R8(menu + kLocked) || !IsList(menu)) return;
@@ -190,7 +238,8 @@ void WorkMenu(PPCContext& ctx, uint32_t system) {
     bool clicked = TakeClick();
     if (!moved && !clicked) return;
     std::optional<Target> target = box ? FindAnswer(menu, box, *at) : FindRow(menu, *at);
-    if (!target && !box) target = FindValue(menu, *at);
+    // multiplayer's pages of values are not known
+    if (!target && !box && !kMultiplayer) target = FindValue(menu, *at);
     if (!target) return;
     if (target->row != Selected(menu)) {
         if (box) SelectDialogAnswer(ctx, menu, box, target->row);
@@ -207,7 +256,8 @@ bool cod3::MenuRowsShown() { return GetTickCount64() - g_drawn_ms < kFreshMs; }
 
 void cod3::NoteMenuText(PPCContext& ctx, const DrawnText& text) {
     if (!g_drawing) return;
-    constexpr uint32_t kMeasure = 0x82134B90;  // (font, characters, width out, height out, x scale, y scale)
+    // (font, characters, width out, height out, x scale, y scale)
+    constexpr uint32_t kMeasure = ByImage(0x82134B90, 0x8214CA50);
     static const uint32_t size = mem::AllocSystem(8);
     ctx.f[1] = text.scale_x;
     ctx.f[2] = text.scale_y;
@@ -230,40 +280,71 @@ void cod3::NoteMenuText(PPCContext& ctx, const DrawnText& text) {
 }
 
 // (row): draws its text
-PPC_FUNC(sub_820AD5E0) {
+PPC_FUNC(GUEST(Game_DrawMenuRow)) {
     uint32_t row = uint32_t(ctx.r[3]);
     uint32_t menu = R32(row + kRowMenu);
     if (menu && IsList(menu)) {
         g_drawing = row;
         g_boxes[row] = {.menu = menu};  // a text of several lines grows it again
     }
-    __imp__sub_820AD5E0(ctx, base);
+    GUEST_ORIG(Game_DrawMenuRow)(ctx, base);
     g_drawing = 0;
 }
 
-// (dialog box): draws its panel, title, message and answers
-PPC_FUNC(sub_824C4738) {
-    uint32_t box = uint32_t(ctx.r[3]);
-    auto draw_text = [&](uint32_t text, bool selected) {
-        CallGuest(ctx, Slot(text, kDrawText), {text, selected});
-    };
-    ctx.r[3] = R32(box + kBoxPanel);
-    sub_824BFA70(ctx, base);
-    draw_text(R32(box + kBoxMessage), false);
-    draw_text(R32(box + kBoxTitle), true);
+namespace {
+
+void DrawText(PPCContext& ctx, uint32_t text, bool selected) { CallGuest(ctx, Slot(text, kDrawText), {text, selected}); }
+
+// the answers are noted where they are drawn while the box is up
+void DrawAnswers(PPCContext& ctx, uint32_t box, uint32_t texts, uint32_t count, uint32_t selected) {
     bool shown = DialogShown(R32(kDialogs + ClientIndex() * 4));
-    for (uint32_t i = 0; i < kBoxTextCount; i++) {
-        uint32_t text = R32(box + kBoxTexts + i * 4);
+    for (uint32_t i = 0; i < count; i++) {
+        uint32_t text = R32(texts + i * 4);
         if (!text) continue;
         g_drawing = shown ? text : 0;
         if (shown) g_boxes[text] = {.menu = box};
-        draw_text(text, R32(box + kBoxSelected) == i);
+        DrawText(ctx, text, selected == i);
     }
     g_drawing = 0;
 }
 
+void DrawSinglePlayerBox(PPCContext& ctx, uint32_t box) {
+    CallGuest(ctx, kDrawPanel, {R32(box + kBoxPanel)});
+    DrawText(ctx, R32(box + kBoxMessage), false);
+    DrawText(ctx, R32(box + kBoxTitle), true);
+    DrawAnswers(ctx, box, box + kBoxTexts, kBoxTextCount, R32(box + kBoxSelected));
+}
+
+void DrawMultiplayerBox(PPCContext& ctx, uint32_t box) {
+    if (R8(box + kClosing)) {
+        CallGuest(ctx, kCloseBox, {R32(kDialogs + R32(box + kBoxDialogs) * 4)});
+        kernel::W8(box + kClosing, 0);
+        return;
+    }
+    if (!R32(box + kLarge)) {
+        CallGuest(ctx, kDrawPanel, {R32(box + kSmallPanel)});
+        DrawText(ctx, R32(box + kSmallMessage), false);
+    } else {
+        if (!R32(box + kLargePanel)) return;
+        if (uint32_t behind = R32(kBehindLarge)) CallGuest(ctx, kDrawPanel, {behind});
+        CallGuest(ctx, kDrawPanel, {R32(box + kLargePanel)});
+        DrawText(ctx, R32(box + kLargeMessage), false);
+        uint32_t extra = R32(box + kLargeExtra);
+        CallGuest(ctx, Slot(extra, 4), {extra});
+    }
+    DrawAnswers(ctx, box, MultiplayerAnswers(box), kAnswers, R32(box + kAnswer));
+}
+
+}  // namespace
+
+// (dialog box): draws its panel, texts and answers
+PPC_FUNC(GUEST(Game_DrawDialogBox)) {
+    if (kMultiplayer) DrawMultiplayerBox(ctx, uint32_t(ctx.r[3]));
+    else DrawSinglePlayerBox(ctx, uint32_t(ctx.r[3]));
+}
+
 // (menu system): its frame's presses
-PPC_FUNC(sub_824C4DB8) {
+PPC_FUNC(GUEST(Game_MenuFrame)) {
     WorkMenu(ctx, uint32_t(ctx.r[3]));
-    __imp__sub_824C4DB8(ctx, base);
+    GUEST_ORIG(Game_MenuFrame)(ctx, base);
 }

@@ -7,7 +7,7 @@
 using kernel::R32;
 using kernel::W32;
 
-PPC_EXTERN_FUNC(__imp__sub_82153EA0);
+PPC_EXTERN_FUNC(GUEST_ORIG(Game_ScreenQuad));
 
 namespace {
 
@@ -28,11 +28,11 @@ void PastEdge(uint32_t at, float last) {
 }  // namespace
 
 // (command): draws a screen quad
-PPC_FUNC(sub_82153EA0) {
+PPC_FUNC(GUEST(Game_ScreenQuad)) {
     uint32_t corner = uint32_t(ctx.r[3]) + kQuad;
     for (uint32_t i = 0; i < kCorners; i++, corner += kCornerBytes) {
         PastEdge(corner, kLastColumn);
         PastEdge(corner + 4, kLastRow);
     }
-    __imp__sub_82153EA0(ctx, base);
+    GUEST_ORIG(Game_ScreenQuad)(ctx, base);
 }

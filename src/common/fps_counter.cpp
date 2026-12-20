@@ -8,7 +8,7 @@
 #include "kernel/memory.h"
 #include "xdk/hle.h"
 
-PPC_EXTERN_FUNC(__imp__sub_8212DED0);
+PPC_EXTERN_FUNC(GUEST_ORIG(Game_Present));
 
 namespace {
 
@@ -40,9 +40,9 @@ void DrawFps(PPCContext& ctx, double fps) {
 }  // namespace
 
 // nglPresent: sorts the frame's text by z, then sends it
-PPC_FUNC(sub_8212DED0) {
+PPC_FUNC(GUEST(Game_Present)) {
     double fps = CountFrame();
     if (cod3::Get().fps_counter) DrawFps(ctx, fps);
     cod3::DrawAchievementPopup(ctx);
-    __imp__sub_8212DED0(ctx, base);
+    GUEST_ORIG(Game_Present)(ctx, base);
 }
