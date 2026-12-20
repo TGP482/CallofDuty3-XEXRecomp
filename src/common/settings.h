@@ -3,6 +3,8 @@
 #include <cstdint>
 #include <string>
 
+#include "common/gyro.h"
+
 namespace cod3 {
 
 inline constexpr int kStockFov = 65;
@@ -40,6 +42,7 @@ struct Settings {
     bool skip_intros = false;
     bool sprint = false;
     uint32_t vibration_strength = 100;  // percent of the game's rumble
+    gyro::Settings gyro;  // the controller's gyro turns the view, beside the right stick
     // Call of Duty 2's mouse options and their defaults
     bool invert_mouse = false;
     bool free_look = true;

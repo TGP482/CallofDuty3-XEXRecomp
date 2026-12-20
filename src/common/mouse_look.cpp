@@ -6,6 +6,7 @@
 
 #include "common/image.h"
 #include "common/keys.h"
+#include "common/menu.h"
 #include "common/mouse.h"
 #include "common/play.h"
 #include "common/settings.h"
@@ -43,10 +44,14 @@ constexpr uint32_t kMouseLookHeld = ByImage(0x829C9118, 0x82B540D0);
 constexpr uint32_t kCrankYawScale = ByImage(0x829C9194, 0x82BCBE90);
 constexpr uint32_t kCrankPitchScale = ByImage(0x829C9198, 0x82BCBE90);
 constexpr float kCrankLimit = 0.08f;  // a frame's turn
-// the option, a byte in each profile: single player's one, multiplayer's four players'
+// the options, bytes in each profile: single player's one, multiplayer's four players'
+constexpr uint32_t kInvertLook = ByImage(0x82A8E651, 0x82C6B771);
 constexpr uint32_t kAimAssist = ByImage(0x82A8E653, 0x82C6B773);
 constexpr uint32_t kProfiles = ByImage(1, 4);
 constexpr uint32_t kProfileBytes = 0x1B48;
+// multiplayer's profile of each client
+constexpr uint32_t kClientProfiles = 0x82C7A324;
+constexpr uint32_t kClientProfileBytes = 0xC88;
 
 // the command
 constexpr uint32_t kForwardMove = 24;
@@ -110,6 +115,25 @@ void Look(PPCContext& ctx, uint32_t command) {
     }
 }
 
+// the stick's own invert, as the stick look reads it
+bool InvertedLook() {
+    uint32_t profile = kMultiplayer ? R32(kClientProfiles + ClientIndex() * kClientProfileBytes) : 0;
+    return R8(kInvertLook + profile * kProfileBytes);
+}
+
+// Black's gyro aiming on the same angles, scaled by the zoom as the stick and mouse are
+void GyroLook(PPCContext& ctx) {
+    gyro::Turn turn = gyro::Take(Get().gyro);
+    if (turn.yaw == 0 && turn.pitch == 0) return;
+    if (MenuOpen() || (InBattleAction() && !ReturningGrenade()) || !CanLook(ctx)) return;
+    uint32_t client = Client();
+    float zoom = GF(client + kSensitivityScale);
+    float yaw = Limited(turn.yaw * zoom, TurnLimit(kMaxYawRate, kCrankYawScale));
+    float pitch = Limited(turn.pitch * zoom, TurnLimit(kMaxPitchRate, kCrankPitchScale));
+    StoreFloat(client + kYaw, GF(client + kYaw) + yaw);
+    StoreFloat(client + kPitch, GF(client + kPitch) + (InvertedLook() ? -pitch : pitch));
+}
+
 }  // namespace
 
 bool cod3::MouseMoved() { return g_moved; }
@@ -119,6 +143,7 @@ PPC_FUNC(GUEST(Game_StickLook)) {
     uint32_t command = uint32_t(ctx.r[3]);
     GUEST_ORIG(Game_StickLook)(ctx, base);
     Look(ctx, command);
+    GyroLook(ctx);
 }
 
 // the aim assist, off on the mouse as its option would

@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <iterator>
 
 #include <toml++/toml.hpp>
 
@@ -42,6 +43,12 @@ void LoadSettings(const void* table) {
     s.sprint = t["sprint"].value_or(s.sprint);
     uint32_t vibration = t["vibration_strength"].value_or(s.vibration_strength);
     s.vibration_strength = std::clamp(vibration, kMinVibration, kMaxVibration);
+    uint32_t last_button = uint32_t(std::size(gyro::kButtonNames) - 1);
+    s.gyro.enabled = t["gyro_aiming"].value_or(s.gyro.enabled);
+    s.gyro.sensitivity = std::clamp(t["gyro_sensitivity"].value_or(s.gyro.sensitivity), 0.1f, 5.0f);
+    s.gyro.axis = std::min(t["gyro_axis"].value_or(s.gyro.axis), uint32_t(gyro::kWorld));
+    s.gyro.button = std::min(t["gyro_button"].value_or(s.gyro.button), last_button);
+    s.gyro.button_mode = std::min(t["gyro_button_mode"].value_or(s.gyro.button_mode), uint32_t(gyro::kToggle));
     s.invert_mouse = t["invert_mouse"].value_or(s.invert_mouse);
     s.free_look = t["free_look"].value_or(s.free_look);
     s.smooth_mouse = t["smooth_mouse"].value_or(s.smooth_mouse);
@@ -78,6 +85,11 @@ void SaveSettings(void* table) {
     t.insert_or_assign("skip_intros", s.skip_intros);
     t.insert_or_assign("sprint", s.sprint);
     t.insert_or_assign("vibration_strength", int64_t(s.vibration_strength));
+    t.insert_or_assign("gyro_aiming", s.gyro.enabled);
+    t.insert_or_assign("gyro_sensitivity", std::round(s.gyro.sensitivity * 10.0) / 10.0);
+    t.insert_or_assign("gyro_axis", int64_t(s.gyro.axis));
+    t.insert_or_assign("gyro_button", int64_t(s.gyro.button));
+    t.insert_or_assign("gyro_button_mode", int64_t(s.gyro.button_mode));
     t.insert_or_assign("invert_mouse", s.invert_mouse);
     t.insert_or_assign("free_look", s.free_look);
     t.insert_or_assign("smooth_mouse", s.smooth_mouse);

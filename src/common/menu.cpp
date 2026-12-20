@@ -27,6 +27,7 @@
 #include "audio/xaudio2.h"
 #include "common/cheats.h"
 #include "common/console.h"
+#include "common/gyro.h"
 #include "common/image.h"
 #include "common/keys.h"
 #include "common/monitor.h"
@@ -164,6 +165,12 @@ enum RowId {
     kAudioOutput,
     kPlayer1,
     kVibration,
+    kGyroAiming,
+    kGyroSensitivity,
+    kGyroAxis,
+    kGyroButton,
+    kGyroButtonMode,
+    kGyroCalibrate,
     kTextureReplacement,
     kTextureDumping,
     kDumpFormat,
@@ -217,7 +224,6 @@ constexpr Row kSettingsRows[] = {
     {Kind::Value, kAudioOutput, "AUDIO OUTPUT"},
     {Kind::Heading, -1, "INPUT DEVICES"},
     {Kind::Value, kPlayer1, "PLAYER 1"},
-    {Kind::Value, kVibration, "VIBRATION STRENGTH"},
     {Kind::Heading, -1, "TEXTURES"},
     {Kind::Value, kTextureReplacement, "TEXTURE REPLACEMENT"},
     {Kind::Value, kTextureDumping, "TEXTURE DUMPING"},
@@ -265,11 +271,22 @@ constexpr Row kMultiplayerRows[] = {
     {Kind::Text, kJoinIp, "JOIN IP"},
     {Kind::Heading, -1, "INPUT DEVICES"},
     {Kind::Value, kPlayer1, "PLAYER 1"},
-    {Kind::Value, kVibration, "VIBRATION STRENGTH"},
     {Kind::Heading, -1, "TEXTURES"},
     {Kind::Value, kTextureReplacement, "TEXTURE REPLACEMENT"},
     {Kind::Value, kTextureDumping, "TEXTURE DUMPING"},
     {Kind::Value, kDumpFormat, "DUMP FORMAT"},
+};
+
+constexpr Row kExtendedRows[] = {
+    {Kind::Heading, -1, "GENERAL"},
+    {Kind::Value, kVibration, "VIBRATION STRENGTH"},
+    {Kind::Heading, -1, "GYRO"},
+    {Kind::Value, kGyroAiming, "GYRO AIMING"},
+    {Kind::Value, kGyroSensitivity, "GYRO SENSITIVITY"},
+    {Kind::Value, kGyroAxis, "GYRO AXIS"},
+    {Kind::Value, kGyroButton, "GYRO BUTTON"},
+    {Kind::Value, kGyroButtonMode, "GYRO BUTTON MODE"},
+    {Kind::Value, kGyroCalibrate, "CALIBRATE GYRO"},
 };
 
 // Call of Duty 2's options menu, its headings, order and wording
@@ -306,10 +323,11 @@ const std::vector<Row>& DebugRows() {
     return rows;
 }
 
-const char* const kPages[] = {"RECOMP SETTINGS", "CONTROLS", "DEBUG"};
+const char* const kPages[] = {"RECOMP SETTINGS", "CONTROLS", "EXTENDED CONTROLS", "DEBUG"};
 constexpr int kSettingsPage = 0;
 constexpr int kControlsPage = 1;
-constexpr int kDebugPage = 2;
+constexpr int kExtendedPage = 2;
+constexpr int kDebugPage = 3;
 
 // the debug page is single player's
 int PageCount() { return kMultiplayer ? kDebugPage : int(std::size(kPages)); }
@@ -460,6 +478,28 @@ void StepSensitivity(int step, char (&text)[64]) {
     int tenths = StepRange(int(std::lround(value * 10)), int(kMinSensitivity * 10), int(kMaxSensitivity * 10), 1, step);
     if (step) value = float(tenths) / 10.0f;
     std::snprintf(text, sizeof(text), "%.1f", float(tenths) / 10.0f);
+}
+
+// 0.1 to 5.0 in steps of 0.1
+void StepGyroSensitivity(int step, char (&text)[64]) {
+    float& value = Get().gyro.sensitivity;
+    if (step) value = float(StepRange(int(std::lround(value * 10.0f)), 1, 50, 1, step)) / 10.0f;
+    std::snprintf(text, sizeof(text), "%.1f", value);
+}
+
+// one of names, stepped first
+template <size_t N>
+void StepName(uint32_t& value, const char* const (&names)[N], int step, char (&text)[64]) {
+    value = uint32_t(StepIndex(int(std::min<size_t>(value, N - 1)), step, int(N)));
+    std::snprintf(text, sizeof(text), "%s", names[value]);
+}
+
+// a step starts it; the drift is taken once a gyro reports and the controller lies still
+void StepGyroCalibrate(int step, char (&text)[64]) {
+    if (step) gyro::StartCalibration();
+    const char* shown = "START";
+    if (gyro::Calibrating()) shown = gyro::Found() ? "KEEP STILL" : "NO GYRO FOUND";
+    std::snprintf(text, sizeof(text), "%s", shown);
 }
 
 void StepYesNo(bool& on, int step, char (&text)[64]) {
@@ -649,6 +689,25 @@ void StepRow(int id, int step, app::Settings& s, char (&text)[64]) {
             std::snprintf(text, sizeof(text), v == 100 ? "%u%% (DEFAULT)" : "%u%%", v);
             break;
         }
+        case kGyroAiming:
+            Flip(Get().gyro.enabled, step);
+            std::snprintf(text, sizeof(text), "%s", OnOff(Get().gyro.enabled));
+            break;
+        case kGyroSensitivity:
+            StepGyroSensitivity(step, text);
+            break;
+        case kGyroAxis:
+            StepName(Get().gyro.axis, gyro::kAxisNames, step, text);
+            break;
+        case kGyroButton:
+            StepName(Get().gyro.button, gyro::kButtonNames, step, text);
+            break;
+        case kGyroButtonMode:
+            StepName(Get().gyro.button_mode, gyro::kButtonModeNames, step, text);
+            break;
+        case kGyroCalibrate:
+            StepGyroCalibrate(step, text);
+            break;
         case kTextureReplacement:
             Flip(s.custom_textures, step);
             std::snprintf(text, sizeof(text), "%s", OnOff(s.custom_textures));
@@ -738,7 +797,6 @@ void RestoreDefaults() {
     s.audio_output = def.audio_output;
     audio::SetOutputMode(s.audio_output);
     std::copy(std::begin(def.players), std::end(def.players), s.players);
-    Get().vibration_strength = Settings{}.vibration_strength;
     s.custom_textures = def.custom_textures;
     s.dump_textures = def.dump_textures;
     s.texture_dump_format = def.texture_dump_format;
@@ -752,6 +810,13 @@ void SetDefaultControls() {
     Get().smooth_mouse = def.smooth_mouse;
     Get().mouse_sensitivity = def.mouse_sensitivity;
     keys::ResetBinds();
+    Changed(false);
+}
+
+void SetDefaultExtended() {
+    const Settings def;
+    Get().vibration_strength = def.vibration_strength;
+    Get().gyro = def.gyro;
     Changed(false);
 }
 
@@ -872,6 +937,7 @@ std::span<const Row> PageRows(int page) {
     if (page == kSettingsPage && kMultiplayer) return kMultiplayerRows;
     if (page == kSettingsPage) return kSettingsRows;
     if (page == kControlsPage) return ControlRows();
+    if (page == kExtendedPage) return kExtendedRows;
     if (page == kDebugPage) return DebugRows();
     return {};
 }
@@ -1135,7 +1201,8 @@ void DrawFooter() {
     ImGui::SameLine();
     if (ImGui::Button("Defaults", ImVec2(bw, 0))) {
         g_display_held = false;
-        RestoreDefaults();
+        if (g_page == kExtendedPage) SetDefaultExtended();
+        else RestoreDefaults();
     }
     ImGui::SameLine();
     ImGui::BeginDisabled(!g_display_held);
@@ -1176,8 +1243,9 @@ void DrawPanel() {
 }  // namespace
 
 std::vector<options::Row> options::Rows(Page page) {
+    static constexpr int kPageOf[] = {kSettingsPage, kControlsPage, kExtendedPage};
     std::vector<options::Row> out;
-    for (const auto& r : PageRows(page == Page::Controls ? kControlsPage : kSettingsPage)) {
+    for (const auto& r : PageRows(kPageOf[int(page)])) {
         options::Row::Kind kind = options::Row::Value;
         if (r.kind == Kind::Heading) kind = options::Row::Heading;
         if (r.kind == Kind::Bind) kind = options::Row::Bind;
@@ -1217,6 +1285,7 @@ void options::DropHeld() {
 void options::Reset(Page page) {
     std::lock_guard lock(app::UiLock());
     if (page == Page::Controls) return SetDefaultControls();
+    if (page == Page::Extended) return SetDefaultExtended();
     g_display_held = false;
     RestoreDefaults();
 }

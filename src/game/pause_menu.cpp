@@ -1,7 +1,9 @@
-// The pause menu's Select Storage Device row opens Recomp Settings (options_menu.cpp).
+// The pause menu's Select Storage Device row opens Recomp Settings, then Mouse and Keyboard on Quit's row and Extended
+// Controls on one copied below it, as the options menu has them (options_menu.cpp). Quit moves to a row added last.
 #include <cstring>
 
 #include "common/options_menu.h"
+#include "common/panel_rows.h"
 #include "kernel/memory.h"
 #include "xdk/hle.h"
 
@@ -10,49 +12,84 @@ using kernel::R32;
 using kernel::R8;
 
 PPC_EXTERN_FUNC(__imp__sub_824CD768);
+PPC_EXTERN_FUNC(__imp__sub_824DC9E0);
 PPC_EXTERN_FUNC(__imp__sub_824E6640);
 PPC_EXTERN_FUNC(__imp__sub_824F0B50);
 
 namespace {
 
-constexpr uint32_t kStorageRow = 5;
-constexpr uint32_t kRows = 0x04;  // pause menu
+constexpr uint32_t kStorageRow = 5;  // the first page's, a row each after it
+constexpr uint32_t kGameQuitRow = 6;
+constexpr uint32_t kPages = 3;
+constexpr uint32_t kQuitRow = kStorageRow + kPages;
+constexpr int kRowCount = int(kQuitRow) + 1;
+
+// pause menu
+constexpr uint32_t kRows = 0x04;
+constexpr uint32_t kPanel = 0x38;
 
 // a row
 constexpr uint32_t kDisabled = 0x16;     // a byte
 constexpr uint32_t kSetDisabled = 0x20;  // vtable slots
 constexpr uint32_t kSetText = 0x30;      // (name, or the text itself)
-constexpr char kName[] = "RECOMP SETTINGS";
+
+constexpr const char* kPageNames[] = {"RECOMP SETTINGS", "MOUSE AND KEYBOARD", "EXTENDED CONTROLS"};
+constexpr char kQuit[] = "PAUSEMENU_QUIT";
+// the panel's last two rows, storage's and Quit's
+constexpr const char* kAboveParts[] = {"text_option_01", "bkg_detail_10"};
+constexpr const char* kLastParts[] = {"text_option_02", "bkg_detail_11"};
 
 void CallSlot(PPCContext& ctx, uint32_t object, uint32_t slot, uint32_t value) {
     CallGuest(ctx, R32(R32(object) + slot), {object, value});
 }
 
-uint32_t StorageRow(uint32_t menu) { return R32(R32(menu + kRows) + kStorageRow * 4); }
+uint32_t RowAt(uint32_t menu, uint32_t index) { return R32(R32(menu + kRows) + index * 4); }
+
+// good until the next one, the row copies it
+uint32_t GuestText(const char* text) {
+    constexpr size_t kBytes = 32;
+    static const uint32_t at = mem::AllocSystem(kBytes);
+    std::strncpy(reinterpret_cast<char*>(kernel::HostPtr(at)), text, kBytes - 1);
+    return at;
+}
+
+cod3::PanelRow FindRow(PPCContext& ctx, uint32_t panel, const char* const (&parts)[2]) {
+    return {cod3::FindPanelText(ctx, panel, parts[0]), {cod3::FindPanelPicture(ctx, panel, parts[1]), 0}};
+}
 
 }  // namespace
+
+// (pause menu, menu system): its constructor, given room for the recomp's rows
+PPC_FUNC(sub_824DC9E0) {
+    uint32_t menu = uint32_t(ctx.r[3]);
+    __imp__sub_824DC9E0(ctx, base);
+    cod3::MakeRoom(ctx, menu, kRowCount);
+}
 
 // (pause menu, panel): makes its rows
 PPC_FUNC(sub_824E6640) {
     uint32_t menu = uint32_t(ctx.r[3]);
     __imp__sub_824E6640(ctx, base);
-    static const uint32_t name = [] {
-        uint32_t at = mem::AllocSystem(sizeof(kName));
-        std::memcpy(kernel::HostPtr(at), kName, sizeof(kName));
-        return at;
-    }();
-    CallSlot(ctx, StorageRow(menu), kSetText, name);
+    CallSlot(ctx, RowAt(menu, kStorageRow), kSetText, GuestText(kPageNames[0]));
+    CallSlot(ctx, RowAt(menu, kGameQuitRow), kSetText, GuestText(kPageNames[1]));
+    uint32_t panel = R32(menu + kPanel);
+    cod3::PanelRow above = FindRow(ctx, panel, kAboveParts);
+    cod3::PanelRow last = FindRow(ctx, panel, kLastParts);
+    cod3::PanelRow extended = cod3::AddRowBelow(ctx, menu, panel, last, above, kStorageRow + 2, kPageNames[2]);
+    cod3::AddRowBelow(ctx, menu, panel, extended, last, kQuitRow, kQuit);
 }
 
 // (pause menu): greys out what can't be picked now, the storage device among it
 PPC_FUNC(sub_824CD768) {
-    uint32_t row = StorageRow(uint32_t(ctx.r[3]));
+    uint32_t row = RowAt(uint32_t(ctx.r[3]), kStorageRow);
     __imp__sub_824CD768(ctx, base);
     if (R8(row + kDisabled)) CallSlot(ctx, row, kSetDisabled, 0);
 }
 
 // (pause menu, row): the row picked
 PPC_FUNC(sub_824F0B50) {
-    if (uint32_t(ctx.r[4]) != kStorageRow) return __imp__sub_824F0B50(ctx, base);
-    cod3::OpenRecompSettings(ctx, uint32_t(ctx.r[3]));
+    uint32_t row = uint32_t(ctx.r[4]);
+    if (row == kQuitRow) ctx.r[4] = kGameQuitRow;
+    if (row < kStorageRow || row >= kQuitRow) return __imp__sub_824F0B50(ctx, base);
+    cod3::OpenRecompPage(ctx, uint32_t(ctx.r[3]), int(row - kStorageRow));
 }

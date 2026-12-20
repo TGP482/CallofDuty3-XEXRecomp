@@ -1,7 +1,7 @@
-// Recomp Settings and Mouse and Keyboard in the main menu's options menu, on the fifth row its panel has spare and a
-// sixth copied from it, and Recomp Settings in the pause menu (pause_menu.cpp), where Mouse and Keyboard is one of
-// its categories. Achievements are a category of both. The page is the game's controls page, or in a level its
-// options page, with its rows, values and input replaced.
+// Recomp Settings, Mouse and Keyboard and Extended Controls in the main menu's options menu, on the fifth row its
+// panel has spare and two copied below it, and in the pause menu (pause_menu.cpp). Achievements are a category of
+// Recomp Settings. The page is the game's controls page, or in a level its options page, with its rows, values and
+// input replaced.
 #include "common/options_menu.h"
 
 #ifndef WIN32_LEAN_AND_MEAN
@@ -16,7 +16,6 @@
 #include <bit>
 #include <cctype>
 #include <cstdio>
-#include <cstring>
 #include <iterator>
 #include <span>
 #include <string>
@@ -30,6 +29,8 @@
 #include "common/keys.h"
 #include "common/menu.h"
 #include "common/mouse.h"
+#include "common/panel_rows.h"
+#include "core/log.h"
 #include "cpu/dispatch.h"
 #include "kernel/memory.h"
 #include "xam/xam.h"
@@ -39,7 +40,6 @@ using kernel::CallGuest;
 using kernel::R16;
 using kernel::R32;
 using kernel::R8;
-using kernel::W16;
 using kernel::W32;
 
 PPC_EXTERN_FUNC(__imp__sub_824BC070);
@@ -68,6 +68,10 @@ PPC_EXTERN_FUNC(__imp__sub_824ED298);
 namespace {
 
 namespace O = cod3::options;
+using cod3::AddRowBelow;
+using cod3::FindPanelPicture;
+using cod3::FindPanelText;
+using cod3::PanelRow;
 
 constexpr uint32_t kControlsPage = 4;  // menus of the front end
 constexpr uint32_t kLevelOptions = 1;  // and of a level
@@ -89,23 +93,25 @@ constexpr uint32_t kMenuBytes = 0x38;
 constexpr uint32_t kMenus = 0x04;  // a menu system's
 
 // the options menu
-constexpr uint32_t kOptionsRows = 4;  // the game's, the recomp's two rows come after them
+constexpr uint32_t kOptionsRows = 4;  // the game's, the recomp's rows come after them, one a page
 constexpr uint32_t kRecompRow = kOptionsRows;
-constexpr uint32_t kControlsRow = kOptionsRows + 1;
-constexpr uint32_t kHubRows = kOptionsRows + 2;
+constexpr uint32_t kPageRows = 3;
+constexpr uint32_t kHubRows = kOptionsRows + kPageRows;
 constexpr uint32_t kOptionsPanel = 0x3C;
 constexpr uint32_t kOptionsSelected = 0x48;  // the text naming the selected row
 constexpr uint32_t kOptionsInstructions = 0x50;
 constexpr uint32_t kSparePictures[] = {0x82070084, 0x82070078};  // bkg_line_04, bkg_row_05
-// the panel has parts for five rows; the sixth copies the fifth's, a row lower
-constexpr const char* kFifthText = "text_option_05";
-constexpr const char* kFourthText = "text_option_04";
-constexpr const char* kSixthPictures[][2] = {{"bkg_row_05", "bkg_row_04"}, {"bkg_line_04", "bkg_line_03"}};
+// the panel has parts for five rows; the sixth and seventh copy the fifth's, a row lower each
+constexpr const char* kFourthParts[] = {"text_option_04", "bkg_row_04", "bkg_line_03"};
+constexpr const char* kFifthParts[] = {"text_option_05", "bkg_row_05", "bkg_line_04"};
+// under the rows, a row lower to make room for the seventh
+constexpr const char* kDescriptionTexts[] = {"text_option_selected", "text_option_instructions"};
+constexpr const char* kDescriptionPicture = "bkg_detail_02";
 
 // the page in each, where its parts are
 struct Layout {
     uint32_t vtable;
-    uint32_t home;  // the menu Back goes to, and its row
+    uint32_t home;  // the menu Back goes to, and the row of the first page there
     uint32_t home_row;
     int shown;  // lines a list fills
     uint32_t values;  // a menu of value texts beside the page's own
@@ -153,7 +159,6 @@ constexpr uint32_t kSetTextY = 0x9C;
 constexpr uint32_t kSetPictureAt = 0x9C;  // (x, y)
 constexpr uint32_t kPictureX = 0xAC;
 constexpr uint32_t kPictureY = 0xB0;
-constexpr uint32_t kCopyPicture = 0x48;  // (from)
 constexpr uint32_t kCloneText = 0x120;
 
 constexpr uint32_t kFindText = 0x824D07D0;  // (panel, name)
@@ -162,12 +167,6 @@ constexpr uint32_t kAlloc = 0x820CC1D0;
 constexpr uint32_t kFree = 0x820CC468;
 constexpr uint32_t kMakeMenu = 0x824CE638;  // (menu, system, rows, x, y, 8, 0)
 constexpr uint32_t kDeleteRows = 0x824D74E8;
-constexpr uint32_t kNewPicture = 0x824C8498;  // (memory)
-constexpr uint32_t kPictureBytes = 80;
-constexpr uint32_t kPushBack = 0x820AF568;  // (vector, item pointer)
-// vectors of the panel's parts, which it draws and deletes
-constexpr uint32_t kPanelPictures = 0x0;
-constexpr uint32_t kPanelTexts = 0xC;
 // (handle out, entity, name, 0, 0, 0, place, velocity, four floats)
 constexpr uint32_t kStartSound = 0x82487DC8;
 constexpr uint32_t kSoundEntity = 0x82A2A2C4;
@@ -178,10 +177,13 @@ constexpr uint32_t kChangeSound = 0x8206FAA0;   // the one the game plays as a m
 constexpr uint8_t kLeft = 0x10;  // buttons
 constexpr uint8_t kRight = 0x20;
 
-constexpr char kName[] = "RECOMP SETTINGS";
+// each page's name, by O::Page
+constexpr const char* kPageNames[] = {"RECOMP SETTINGS", "MOUSE AND KEYBOARD", "EXTENDED CONTROLS"};
+constexpr const char* kPageNotes[] = {"Configure display, graphics and other PC options.",
+                                      "Configure mouse options and key bindings.",
+                                      "Configure vibration and gyro aiming."};
 
 // rows of a list that are no category
-constexpr O::Row kControls{O::Row::Heading, -2, "MOUSE AND KEYBOARD"};
 constexpr O::Row kReset{O::Row::Heading, -3, "RESET TO DEFAULT"};
 constexpr O::Row kAchievements{O::Row::Heading, -4, "ACHIEVEMENTS"};
 // and of the achievements' list, whose others are the achievements by id past kFirstAchievement
@@ -196,7 +198,13 @@ uint32_t g_taken = 0;  // the page showing it
 const Layout* g_layout = &kFront;
 uint32_t g_values = 0;  // the recomp's value texts, in place of the page's own
 uint32_t g_page_values = 0;
-std::vector<std::pair<uint32_t, bool>> g_hidden;  // pictures and whether they were shown
+// a picture hidden while it shows the recomp's
+struct Hidden {
+    uint32_t picture;
+    bool shown;  // before
+    bool logged;
+};
+std::vector<Hidden> g_hidden;
 O::Page g_page = O::Page::Settings;
 int g_category = -1;  // in the page's list, below 0 while that list is shown
 std::vector<O::Row> g_rows;  // shown now
@@ -242,76 +250,51 @@ void ChangeMenu(PPCContext& ctx, uint32_t from, uint32_t to) { CallSlot(ctx, R32
 
 // Options menu
 
-uint32_t FindText(PPCContext& ctx, uint32_t panel, const char* name) {
-    return uint32_t(CallGuest(ctx, kFindText, {panel, GuestText(name)}));
-}
-
-uint32_t FindPicture(PPCContext& ctx, uint32_t panel, const char* name) {
-    return uint32_t(CallGuest(ctx, kFindPicture, {panel, GuestText(name)}));
-}
-
 double TextY(PPCContext& ctx, uint32_t text) {
     CallSlot(ctx, text, kTextY);
     return ctx.f[1];
 }
 
-double PictureY(PPCContext& ctx, uint32_t picture) {
-    CallSlot(ctx, picture, kPictureY);
-    return ctx.f[1];
+PanelRow FindRow(PPCContext& ctx, uint32_t panel, const char* const (&parts)[3]) {
+    return {FindPanelText(ctx, panel, parts[0]),
+            {FindPanelPicture(ctx, panel, parts[1]), FindPanelPicture(ctx, panel, parts[2])}};
 }
 
-void AddToPanel(PPCContext& ctx, uint32_t vector, uint32_t part) {
-    static const uint32_t item = mem::AllocSystem(4);
-    W32(item, part);
-    CallGuest(ctx, kPushBack, {vector, item});
-}
-
-// shown a row below (from), as far below as it is below (above)
-void CopyPictureBelow(PPCContext& ctx, uint32_t panel, uint32_t from, uint32_t above) {
-    uint32_t picture = uint32_t(CallGuest(ctx, kAlloc, {kPictureBytes}));
-    if (!picture) return;
-    CallGuest(ctx, kNewPicture, {picture});
-    CallSlot(ctx, picture, kCopyPicture, from);
-    double y = PictureY(ctx, from) * 2 - PictureY(ctx, above);
-    CallSlot(ctx, from, kPictureX);
-    ctx.f[2] = y;
-    CallSlot(ctx, picture, kSetPictureAt);
-    CallSlot(ctx, picture, kShow, 1);
-    AddToPanel(ctx, panel + kPanelPictures, picture);
-}
-
-void AddControlsRow(PPCContext& ctx, uint32_t menu, uint32_t panel) {
-    uint32_t fifth = FindText(ctx, panel, kFifthText);
-    uint32_t text = uint32_t(CallSlot(ctx, fifth, kCloneText));
-    ctx.f[1] = TextY(ctx, fifth) * 2 - TextY(ctx, FindText(ctx, panel, kFourthText));
-    CallSlot(ctx, text, kSetTextY);
-    AddToPanel(ctx, panel + kPanelTexts, text);  // as the game's rows, a menu's own text is placed by the menu
-    CallSlot(ctx, menu, kAddRow, kControlsRow, text, 0);
-    CallSlot(ctx, RowAt(menu, kControlsRow), kSetRowText, GuestText(kControls.label));
-    for (const auto& [from, above] : kSixthPictures) {
-        CopyPictureBelow(ctx, panel, FindPicture(ctx, panel, from), FindPicture(ctx, panel, above));
+// the text and box under the rows, lowered by a row
+void MoveDescription(PPCContext& ctx, uint32_t panel, double row) {
+    for (const char* name : kDescriptionTexts) {
+        uint32_t text = FindPanelText(ctx, panel, name);
+        CallSlot(ctx, text, kTextY);
+        ctx.f[1] += row;
+        CallSlot(ctx, text, kSetTextY);
     }
+    uint32_t box = FindPanelPicture(ctx, panel, kDescriptionPicture);
+    CallSlot(ctx, box, kPictureY);
+    double y = ctx.f[1] + row;
+    CallSlot(ctx, box, kPictureX);
+    ctx.f[2] = y;
+    CallSlot(ctx, box, kSetPictureAt);
 }
 
 void AddRecompRows(PPCContext& ctx, uint32_t menu) {
     uint32_t panel = R32(menu + kOptionsPanel);
-    CallSlot(ctx, menu, kAddRow, kRecompRow, FindText(ctx, panel, kFifthText), 0);
-    CallSlot(ctx, RowAt(menu, kRecompRow), kSetRowText, GuestText(kName));
+    PanelRow fourth = FindRow(ctx, panel, kFourthParts);
+    PanelRow fifth = FindRow(ctx, panel, kFifthParts);
+    CallSlot(ctx, menu, kAddRow, kRecompRow, fifth.text, 0);
+    CallSlot(ctx, RowAt(menu, kRecompRow), kSetRowText, GuestText(kPageNames[0]));
     for (uint32_t name : kSparePictures) {
         CallSlot(ctx, uint32_t(CallGuest(ctx, kFindPicture, {panel, name})), kShow, 1);
     }
-    AddControlsRow(ctx, menu, panel);
+    PanelRow sixth = AddRowBelow(ctx, menu, panel, fifth, fourth, kRecompRow + 1, kPageNames[1]);
+    AddRowBelow(ctx, menu, panel, sixth, fifth, kRecompRow + 2, kPageNames[2]);
+    MoveDescription(ctx, panel, TextY(ctx, fifth.text) - TextY(ctx, fourth.text));
 }
 
 void DescribeRecompRows(PPCContext& ctx, uint32_t menu) {
-    int row = Selected(menu);
-    if (row == int(kRecompRow)) {
-        SetText(ctx, R32(menu + kOptionsSelected), kName);
-        SetText(ctx, R32(menu + kOptionsInstructions), "Configure display, graphics and other PC options.");
-    } else if (row == int(kControlsRow)) {
-        SetText(ctx, R32(menu + kOptionsSelected), kControls.label);
-        SetText(ctx, R32(menu + kOptionsInstructions), "Configure mouse options and key bindings.");
-    }
+    uint32_t page = uint32_t(Selected(menu)) - kRecompRow;
+    if (page >= kPageRows) return;
+    SetText(ctx, R32(menu + kOptionsSelected), kPageNames[page]);
+    SetText(ctx, R32(menu + kOptionsInstructions), kPageNotes[page]);
 }
 
 // Page
@@ -320,10 +303,7 @@ std::vector<O::Row> Categories() {
     std::vector<O::Row> out;
     for (const O::Row& r : O::Rows(g_page))
         if (r.kind == O::Row::Heading) out.push_back(r);
-    if (g_page == O::Page::Settings) {
-        if (g_layout == &kLevel) out.push_back(kControls);  // a level's options have no row of their own for it
-        out.push_back(kAchievements);
-    }
+    if (g_page == O::Page::Settings) out.push_back(kAchievements);
     out.push_back(kReset);
     return out;
 }
@@ -438,9 +418,20 @@ void ShowArrows(PPCContext& ctx, uint32_t menu, bool shown) {
     for (int side = 0; side < 2; side++) CallSlot(ctx, Arrow(menu, g_layout->arrow_line, side), kShow, shown);
 }
 
+bool Shown(PPCContext& ctx, uint32_t picture) { return uint8_t(CallSlot(ctx, picture, kShown)) != 0; }
+
 void Hide(PPCContext& ctx, uint32_t picture) {
-    g_hidden.push_back({picture, uint8_t(CallSlot(ctx, picture, kShown)) != 0});
+    g_hidden.push_back({picture, Shown(ctx, picture), false});
     CallSlot(ctx, picture, kShow, 0);
+}
+
+// diag: the level page's bars were seen again while hidden; this names what shows them and keeps them hidden
+void KeepHidden(PPCContext& ctx) {
+    for (Hidden& h : g_hidden) {
+        if (!Shown(ctx, h.picture)) continue;
+        if (!std::exchange(h.logged, true)) LOGR("options page: picture %08X shown again while hidden", h.picture);
+        CallSlot(ctx, h.picture, kShow, 0);
+    }
 }
 
 uint32_t PanelText(PPCContext& ctx, uint32_t menu, const char* name) {
@@ -463,10 +454,9 @@ uint32_t MakeValues(PPCContext& ctx, uint32_t menu) {
 }
 
 std::string Title() {
-    std::string page = g_page == O::Page::Controls ? kControls.label : kName;
+    std::string page = kPageNames[int(g_page)];
     if (g_category >= 0) return page + " / " + Capitals(Categories()[size_t(g_category)].label);
-    bool nested = g_page != g_open_page;  // Mouse and Keyboard inside a level's Recomp Settings
-    return (nested ? std::string(kName) : "OPTIONS") + " / " + page;
+    return "OPTIONS / " + page;
 }
 
 bool WantsKey() { return g_capture == Capture::Starting || g_capture == Capture::Waiting; }
@@ -531,7 +521,9 @@ void Open(PPCContext& ctx, uint32_t menu) {
     g_taken = menu;
     g_layout = R32(menu) == kLevel.vtable ? &kLevel : &kFront;
     for (const char* name : g_layout->bars) {
-        Hide(ctx, uint32_t(CallGuest(ctx, kFindPicture, {R32(menu + kPanel), GuestText(name)})));
+        uint32_t bar = uint32_t(CallGuest(ctx, kFindPicture, {R32(menu + kPanel), GuestText(name)}));
+        LOGR("options page: bar %s %08X vtable %08X shown %d", name, bar, R32(bar), int(Shown(ctx, bar)));
+        Hide(ctx, bar);
     }
     for (int pair = 0; pair < g_layout->arrow_pairs; pair++) {
         for (int side = 0; side < 2; side++) Hide(ctx, Arrow(menu, pair, side));
@@ -547,7 +539,7 @@ void Close(PPCContext& ctx, uint32_t menu) {
     const Layout& l = *g_layout;
     if (g_capture != Capture::Idle) cod3::keys::TakeKeys(false);
     g_capture = Capture::Idle;
-    for (auto [picture, shown] : g_hidden) CallSlot(ctx, picture, kShow, shown);
+    for (const Hidden& h : g_hidden) CallSlot(ctx, h.picture, kShow, h.shown);
     g_hidden.clear();
     MoveArrows(ctx, menu, l.arrow_line);
     W32(menu + l.values, g_page_values);
@@ -568,7 +560,7 @@ void Leave(PPCContext& ctx, uint32_t menu) {
     Close(ctx, menu);
     ChangeMenu(ctx, menu, l.home);
     if (!std::exchange(g_open, false)) return;  // the options menu's own enter selected it
-    CallSlot(ctx, R32(R32(system + kMenus) + l.home * 4), kSelect, l.home_row, 1);
+    CallSlot(ctx, R32(R32(system + kMenus) + l.home * 4), kSelect, l.home_row + uint32_t(g_open_page), 1);
 }
 
 // to the row beside it, round from the last to the first
@@ -676,7 +668,6 @@ void Activate(PPCContext& ctx, uint32_t menu) {
     const O::Row& row = Current(menu);
     if (row.id == kReset.id) return AskToReset(ctx, menu);
     if (row.id == kResetAchievements.id) return AskToResetAchievements(ctx, menu);
-    if (row.id == kControls.id) return OpenList(ctx, menu, O::Page::Controls, 0);
     if (row.kind == O::Row::Bind) return StartCapture(ctx, menu);
     if (row.id == kAchievements.id) {
         g_category = g_first + Selected(menu);
@@ -694,19 +685,24 @@ void Activate(PPCContext& ctx, uint32_t menu) {
 void Back(PPCContext& ctx, uint32_t menu) {
     if (WantsKey()) return EndCapture(ctx, menu);
     if (g_capture == Capture::Ending) return;
-    if (g_category < 0 && g_page == g_open_page) return Leave(ctx, menu);
+    if (g_category < 0) return Leave(ctx, menu);
     PlayChangeSound(ctx);
     O::DropHeld();
-    if (g_category >= 0) return OpenList(ctx, menu, g_page, g_category);
-    g_page = O::Page::Settings;
-    OpenList(ctx, menu, g_page, int(Categories().size()) - 2);  // Mouse and Keyboard, above the reset
+    OpenList(ctx, menu, g_page, g_category);
+}
+
+// the calibration's progress shows without a key press
+void UpdateFrame(PPCContext& ctx, uint32_t menu) {
+    KeepHidden(ctx);
+    if (g_page == O::Page::Extended && g_category >= 0) Show(ctx, menu);
+    PollCapture(ctx, menu);
 }
 
 }  // namespace
 
-void cod3::OpenRecompSettings(PPCContext& ctx, uint32_t pause_menu) {
+void cod3::OpenRecompPage(PPCContext& ctx, uint32_t pause_menu, int page) {
     g_open = true;
-    g_open_page = O::Page::Settings;
+    g_open_page = O::Page(page);
     ChangeMenu(ctx, pause_menu, kLevelOptions);
 }
 
@@ -718,16 +714,11 @@ bool cod3::ValueOpens(uint32_t page, int line) {
     return at < g_rows.size() && g_rows[at].kind == O::Row::Bind;
 }
 
-// (options menu, menu system): its constructor, given room for one more row
+// (options menu, menu system): its constructor, given room for the recomp's rows
 PPC_FUNC(sub_824DA8A8) {
     uint32_t menu = uint32_t(ctx.r[3]);
     __imp__sub_824DA8A8(ctx, base);
-    constexpr uint32_t kBytes = kHubRows * 4;
-    uint32_t rows = uint32_t(CallGuest(ctx, kAlloc, {kBytes}));
-    std::memset(kernel::HostPtr(rows), 0, kBytes);
-    CallGuest(ctx, kFree, {R32(menu + kRows)});
-    W32(menu + kRows, rows);
-    W16(menu + kRowCount, uint16_t(kHubRows));
+    cod3::MakeRoom(ctx, menu, kHubRows);
 }
 
 // (options menu, panel): makes its rows
@@ -742,7 +733,7 @@ PPC_FUNC(sub_824ED298) {
     uint32_t menu = uint32_t(ctx.r[3]);
     __imp__sub_824ED298(ctx, base);
     if (!std::exchange(g_open, false)) return;
-    CallSlot(ctx, menu, kSelect, g_open_page == O::Page::Controls ? kControlsRow : kRecompRow, 1);
+    CallSlot(ctx, menu, kSelect, kRecompRow + uint32_t(g_open_page), 1);
     DescribeRecompRows(ctx, menu);
 }
 
@@ -761,10 +752,10 @@ PPC_FUNC(sub_824C3190) {
 
 // (options menu, row): the row picked
 PPC_FUNC(sub_824BC070) {
-    uint32_t row = uint32_t(ctx.r[4]);
-    if (row != kRecompRow && row != kControlsRow) return __imp__sub_824BC070(ctx, base);
+    uint32_t page = uint32_t(ctx.r[4]) - kRecompRow;
+    if (page >= kPageRows) return __imp__sub_824BC070(ctx, base);
     g_open = true;
-    g_open_page = row == kControlsRow ? O::Page::Controls : O::Page::Settings;
+    g_open_page = O::Page(page);
     ChangeMenu(ctx, uint32_t(ctx.r[3]), kControlsPage);
 }
 
@@ -859,11 +850,11 @@ PPC_FUNC(sub_824F07B0) {
 PPC_FUNC(sub_824CD1A0) {
     uint32_t menu = uint32_t(ctx.r[3]);
     __imp__sub_824CD1A0(ctx, base);
-    if (menu == g_taken) PollCapture(ctx, menu);
+    if (menu == g_taken) UpdateFrame(ctx, menu);
 }
 
 PPC_FUNC(sub_824EE128) {
     uint32_t menu = uint32_t(ctx.r[3]);
     __imp__sub_824EE128(ctx, base);
-    if (menu == g_taken) PollCapture(ctx, menu);
+    if (menu == g_taken) UpdateFrame(ctx, menu);
 }

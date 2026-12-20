@@ -13,10 +13,11 @@ void ToggleMenu();
 void DrawUi(double fps);
 bool MenuMessage(void* hwnd, uint32_t msg, uintptr_t wp, intptr_t lp, intptr_t* result);
 
-// the RECOMP SETTINGS and CONTROLS pages as the game's own options menu shows it (game/options_menu.cpp), any thread
+// the RECOMP SETTINGS, CONTROLS and EXTENDED CONTROLS pages as the game's own options menu shows it
+// (game/options_menu.cpp), any thread
 namespace options {
 
-enum class Page : uint8_t { Settings, Controls };
+enum class Page : uint8_t { Settings, Controls, Extended };
 
 struct Row {
     enum Kind : uint8_t { Heading, Value, Bind } kind;

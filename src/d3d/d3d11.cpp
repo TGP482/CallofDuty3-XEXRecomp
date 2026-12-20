@@ -406,6 +406,7 @@ struct Perf {
     std::chrono::steady_clock::time_point start = std::chrono::steady_clock::now();
 };
 Perf g_perf;
+std::atomic<uint32_t> g_losses{0};  // diag: GPUs lost this run
 
 void LogPerf() {
     Perf& p = g_perf;
@@ -429,7 +430,7 @@ public:
     bool Init(uint32_t width, uint32_t height) override;
     void Adopt(Shader& s, const std::string& hlsl) override;
     void Draw(const State& s, const DrawArgs& a) override;
-    bool BatchesDraws() const override { return !lanes_.empty() && !cap_ && !open_queries_; }
+    bool BatchesDraws() const override { return !lanes_.empty() && !cap_ && !open_queries_ && !careful_; }
     void DrawBatch(size_t count, const DrawSource& get, const DrawFinish& finish) override;
     void Clear(const State& s, uint32_t flags, const float color[4], float z, uint32_t stencil,
                const Rect* rect) override;
@@ -584,6 +585,14 @@ private:
     bool frame_issued_[kFrames] = {};
     bool started_ = false;  // Init went through
     bool present_failed_ = false;  // logged once
+    // diag: a start after a lost GPU waits for the GPU after every step, to name the step that loses it
+    bool careful_ = false;
+    std::atomic<bool> loss_logged_{false};
+    ComPtr<ID3D11Query> step_done_;
+    void LogAdapter(IDXGIAdapter1* adapter);
+    void NoteLost(const char* where, HRESULT hr);
+    bool StepRan(const char* what);
+    void OpenLostDraw();
     std::atomic<bool> lost_{false};
     uint64_t frame_ = 0;
     uint64_t presents_ = 0;
@@ -787,6 +796,9 @@ bool D3D11Backend::Init(uint32_t width, uint32_t height) {
     guest_h_ = height;
     if (!CreateDevice() || !CreateSwapChain() || !CreateRings()) return false;
     CreateFrames();
+    // diag
+    careful_ = g_losses > 0;
+    if (careful_) LOGR("D3D11 diag: the GPU was lost before, every step now waits for the GPU");
     if (!EnsurePass(Pass::Resolve)) return false;
     ImGui_ImplDX11_Init(dev_.Get(), ctx_.Get());
     scale_ = std::min(app::RenderScale(guest_h_), float(max_size_) / float(std::max(guest_w_, guest_h_)));
@@ -827,6 +839,7 @@ bool D3D11Backend::CreateDevice() {
     }
     DXGI_ADAPTER_DESC1 ad{};
     if (adapter) adapter->GetDesc1(&ad);
+    if (adapter) LogAdapter(adapter.Get());
     D3D11_FEATURE_DATA_D3D11_OPTIONS o{};
     dev_->CheckFeatureSupport(D3D11_FEATURE_D3D11_OPTIONS, &o, sizeof(o));
     bool fences = SUCCEEDED(dev_.As(&dev5_)) && SUCCEEDED(ctx_.As(&ctx4_)) &&
@@ -912,6 +925,7 @@ bool D3D11Backend::CreateRings() {
 void D3D11Backend::CreateFrames() {
     D3D11_QUERY_DESC qd{D3D11_QUERY_EVENT, 0};
     for (auto& q : frame_done_) dev_->CreateQuery(&qd, &q);
+    dev_->CreateQuery(&qd, &step_done_);
     D3D11_SAMPLER_DESC ls{};
     ls.Filter = D3D11_FILTER_MIN_MAG_MIP_LINEAR;
     ls.AddressU = ls.AddressV = ls.AddressW = D3D11_TEXTURE_ADDRESS_CLAMP;
@@ -936,6 +950,57 @@ void D3D11Backend::CreateFrames() {
     dev_->CreateDepthStencilState(&dd, &pass_depth_[1]);
 }
 
+// diag: the driver and memory behind the adapter
+void D3D11Backend::LogAdapter(IDXGIAdapter1* adapter) {
+    DXGI_ADAPTER_DESC1 ad{};
+    adapter->GetDesc1(&ad);
+    LARGE_INTEGER driver{};
+    adapter->CheckInterfaceSupport(__uuidof(IDXGIDevice), &driver);
+    uint64_t v = uint64_t(driver.QuadPart);
+    LOGR("D3D11 diag: adapter %04X:%04X, driver %u.%u.%u.%u, %llu MB of its own, %llu MB shared", ad.VendorId,
+         ad.DeviceId, uint32_t(v >> 48), uint32_t(v >> 32 & 0xFFFF), uint32_t(v >> 16 & 0xFFFF), uint32_t(v & 0xFFFF),
+         static_cast<unsigned long long>(ad.DedicatedVideoMemory >> 20),
+         static_cast<unsigned long long>(ad.SharedSystemMemory >> 20));
+}
+
+// diag: the first call that finds the device removed
+void D3D11Backend::NoteLost(const char* where, HRESULT hr) {
+    HRESULT why = dev_->GetDeviceRemovedReason();
+    if (why == S_OK || loss_logged_.exchange(true)) return;
+    LOGE("D3D11 diag: device removed for %08X, found at %s (%08X) in frame %llu", uint32_t(why), where, uint32_t(hr),
+         static_cast<unsigned long long>(frame_));
+}
+
+// diag: waits until the GPU ran everything sent so far; false the first time that took the device away
+bool D3D11Backend::StepRan(const char* what) {
+    if (!careful_ || loss_logged_ || !OnRenderThread()) return true;
+    ctx_->End(step_done_.Get());
+    ctx_->Flush();
+    auto start = std::chrono::steady_clock::now();
+    while (ctx_->GetData(step_done_.Get(), nullptr, 0, 0) == S_FALSE) {
+        if (std::chrono::steady_clock::now() - start > std::chrono::seconds(10)) {
+            LOGE("D3D11 diag: the GPU is still on a %s after 10 seconds", what);
+            break;
+        }
+        std::this_thread::yield();
+    }
+    if (dev_->GetDeviceRemovedReason() == S_OK) return true;
+    NoteLost(what, S_OK);
+    return false;
+}
+
+// diag: the draw that lost the GPU goes to logs\lost_draw as a capture of its own
+void D3D11Backend::OpenLostDraw() {
+    if (cap_) return;
+    cap_dir_ = app::ExeDir() / "logs" / "lost_draw";
+    std::error_code ec;
+    std::filesystem::create_directories(cap_dir_, ec);
+    cap_ = _wfopen((cap_dir_ / "draws.txt").c_str(), L"w");
+    cap_i_ = 0;
+    cap_shaders_.clear();
+    LOGE("D3D11 diag: the draw that lost the GPU is written to %ls", cap_dir_.c_str());
+}
+
 // the GPU past the frame that last used slot f
 void D3D11Backend::WaitFrame(uint32_t f) {
     if (!frame_issued_[f]) return;
@@ -950,7 +1015,9 @@ void D3D11Backend::Reserve(Ring& ring, uint32_t size) {
     if (ring.map) C()->Unmap(ring.buffer.Get(), 0);
     bool fits = ring.at + size <= ring.size;
     D3D11_MAPPED_SUBRESOURCE m{};
-    if (FAILED(C()->Map(ring.buffer.Get(), 0, fits ? D3D11_MAP_WRITE_NO_OVERWRITE : D3D11_MAP_WRITE_DISCARD, 0, &m))) {
+    HRESULT hr = C()->Map(ring.buffer.Get(), 0, fits ? D3D11_MAP_WRITE_NO_OVERWRITE : D3D11_MAP_WRITE_DISCARD, 0, &m);
+    if (FAILED(hr)) {
+        NoteLost("a ring map", hr);  // diag
         ring.map = nullptr;
         return;
     }
@@ -1024,7 +1091,9 @@ Target* D3D11Backend::EnsureTarget(const Edram& sf, bool depth, uint32_t width, 
     d.Format = depth ? DXGI_FORMAT_R32G8X24_TYPELESS : ColorResourceFormat(sf.format);
     d.SampleDesc.Count = t.samples;
     d.BindFlags = D3D11_BIND_SHADER_RESOURCE | (depth ? D3D11_BIND_DEPTH_STENCIL : D3D11_BIND_RENDER_TARGET);
-    if (FAILED(dev_->CreateTexture2D(&d, nullptr, &t.tex))) {
+    HRESULT hr = dev_->CreateTexture2D(&d, nullptr, &t.tex);
+    if (FAILED(hr)) {
+        NoteLost("a target", hr);  // diag
         LOGE("D3D11: target %ux%u format %u failed", t.w, t.h, sf.format);
         span_clears_.erase(&t);
         targets_.erase(map_key);
@@ -1234,16 +1303,20 @@ Variant* D3D11Backend::FindVariant(Shader* s, const ShaderOptions& opt, const Fe
 
 ID3D11VertexShader* D3D11Backend::VertexShader(const Variant& v) {
     auto [it, added] = vertex_shaders_.try_emplace(&v);
-    if (added && FAILED(dev_->CreateVertexShader(v.dxbc.data(), v.dxbc.size(), nullptr, &it->second))) {
-        LOGE("D3D11: vertex shader failed");
+    HRESULT hr = added ? dev_->CreateVertexShader(v.dxbc.data(), v.dxbc.size(), nullptr, &it->second) : S_OK;
+    if (FAILED(hr)) {
+        NoteLost("a vertex shader", hr);  // diag
+        LOGE("D3D11: vertex shader failed (%08X, %zu bytes)", uint32_t(hr), v.dxbc.size());
     }
     return it->second.Get();
 }
 
 ID3D11PixelShader* D3D11Backend::PixelShader(const Variant& v) {
     auto [it, added] = pixel_shaders_.try_emplace(&v);
-    if (added && FAILED(dev_->CreatePixelShader(v.dxbc.data(), v.dxbc.size(), nullptr, &it->second))) {
-        LOGE("D3D11: pixel shader failed");
+    HRESULT hr = added ? dev_->CreatePixelShader(v.dxbc.data(), v.dxbc.size(), nullptr, &it->second) : S_OK;
+    if (FAILED(hr)) {
+        NoteLost("a pixel shader", hr);  // diag
+        LOGE("D3D11: pixel shader failed (%08X, %zu bytes)", uint32_t(hr), v.dxbc.size());
     }
     return it->second.Get();
 }
@@ -1434,7 +1507,9 @@ ID3D11ShaderResourceView* D3D11Backend::TextureView(const TextureBinding& b, con
         v.ViewDimension = D3D11_SRV_DIMENSION_TEXTURE2D;
         v.Texture2D.MipLevels = tex->levels;
     }
-    if (FAILED(dev_->CreateShaderResourceView(tex->res.Get(), &v, &view))) {
+    HRESULT hr = dev_->CreateShaderResourceView(tex->res.Get(), &v, &view);
+    if (FAILED(hr)) {
+        NoteLost("a texture view", hr);  // diag
         static bool logged = false;
         if (!std::exchange(logged, true)) LOGR("D3D11: a texture view of dimension %u could not be made", dim);
     }
@@ -2132,8 +2207,8 @@ void D3D11Backend::Draw(const State& s, const DrawArgs& a) {
     ShaderOptions ps_opt;
     ps_opt.vpos_reg = s.link.vpos_reg;
     ps_opt.alpha_test = Bits(s.Reg(kRbColorControl), 3, 1) && Bits(s.Reg(kRbColorControl), 0, 3) != 7;
-    FlatFetches(s, s.vs->info, vs_opt.flat, vs_opt.deep);
-    if (s.ps) FlatFetches(s, s.ps->info, ps_opt.flat, ps_opt.deep);
+    FlatFetches(s, s.vs->info, vs_opt.flat, vs_opt.deep, vs_opt.gamma);
+    if (s.ps) FlatFetches(s, s.ps->info, ps_opt.flat, ps_opt.deep, ps_opt.gamma);
     FillFetchLayouts(a, s.vs->info, L().draw_layouts);
     Variant* vs = EnsureVariant(s.vs, vs_opt, L().draw_layouts);
     // no pixel shader: a depth only draw
@@ -2207,6 +2282,9 @@ void D3D11Backend::Draw(const State& s, const DrawArgs& a) {
     Unmap();
     C()->DrawIndexed(count, 0, 0);
     L().binds.valid = true;
+    // diag
+    bool lost_draw = !StepRan("draw");
+    if (lost_draw) OpenLostDraw();
     if (cap_) {
         uint32_t rt = bound.rt ? bound.rt->surface.base : 0;
         uint32_t ds = bound.ds ? bound.ds->surface.base : 0;
@@ -2218,6 +2296,7 @@ void D3D11Backend::Draw(const State& s, const DrawArgs& a) {
         CapConstants(cap_, "vs", s.consts, vs->info);
         CapConstants(cap_, "ps", s.consts + kConstBytes, ps_info);
         CapStreams(cap_, a, vs->info, min, max);
+        CapBuffers(cap_, cap_dir_, cap_i_ - 1, a, vs->info, min, max);
         for (uint32_t i = 0; i < ps_info.textures.size(); i++) {
             uint32_t fetch[6];
             ReadFetch(s, ps_info.textures[i].fetch, fetch);
@@ -2236,6 +2315,11 @@ void D3D11Backend::Draw(const State& s, const DrawArgs& a) {
                          t.base, uint32_t(t.format), t.width, t.height, resolve ? " resolve" : "");
             CapFetch(cap_, fetch, t);
         }
+    }
+    // diag
+    if (lost_draw && cap_) {
+        std::fclose(cap_);
+        cap_ = nullptr;
     }
 }
 
@@ -2267,6 +2351,7 @@ void D3D11Backend::Clear(const State& s, uint32_t flags, const float color[4], f
         if (flags >> i & 1) clear(ColorTarget(s, i, height), 1u << i);
     }
     if (flags & (kClearZ | kClearStencil)) clear(DepthTarget(s, height), flags & (kClearZ | kClearStencil));
+    StepRan("clear");  // diag
 }
 
 // D3D Resolve: the target's rect to the texture at dst_base, held on the host and read in place of guest memory
@@ -2312,6 +2397,7 @@ void D3D11Backend::Resolve(const State& s, const ResolveArgs& r) {
         ClearTarget(*src, r.clear, r.clear_color, r.clear_z, stencil, whole ? nullptr : &host);
         if (whole) ClearSpan(*src, r.clear, r.clear_color, r.clear_z, stencil);
     }
+    StepRan("resolve");  // diag
 }
 
 bool Fits(const Resolved& r, DXGI_FORMAT format, uint32_t w, uint32_t h, uint32_t faces, uint32_t levels, float scale) {
@@ -2989,7 +3075,10 @@ void D3D11Backend::ShowFrame(const xenos::TextureFetch& t) {
         uint32_t why = uint32_t(dev_->GetDeviceRemovedReason());
         LOGE("D3D11: present failed %08X, device removed for %08X", uint32_t(hr), why);
     }
-    if (hr == DXGI_ERROR_DEVICE_REMOVED || hr == DXGI_ERROR_DEVICE_RESET) lost_ = true;
+    if (hr == DXGI_ERROR_DEVICE_REMOVED || hr == DXGI_ERROR_DEVICE_RESET) {
+        lost_ = true;
+        g_losses++;  // diag
+    }
     // a flip model swap chain unbinds its back buffer at present
     Unbind();
 }
