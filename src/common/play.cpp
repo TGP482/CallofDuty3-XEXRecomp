@@ -14,30 +14,30 @@ namespace cod3 {
 
 namespace {
 
-constexpr uint32_t kClientIndex = 0x82A2A1C8;
-constexpr uint32_t kClients = 0x82A57900;
-constexpr uint32_t kClientBytes = 7280;
-constexpr uint32_t kPlayers = 0x82A2AB40;
+constexpr uint32_t kClientIndex = ByImage(0x82A2A1C8, 0x82BCBE9C);
+constexpr uint32_t kClients = ByImage(0x82A57900, 0x82C2ECF0);
+constexpr uint32_t kClientBytes = ByImage(0x1C70, 0x18D0);
+constexpr uint32_t kPlayers = ByImage(0x82A2AB40, 0x82BCC7FC);
 
-constexpr uint32_t kState = 0x829C3F08;
+constexpr uint32_t kState = ByImage(0x829C3F08, 0x82C2DAC8);
 constexpr uint32_t kStateLevel = 2;
 constexpr uint32_t kStateCinematic = 3;  // and 4
-constexpr uint32_t kKeyCatchers = 0x829C3F0C;
+constexpr uint32_t kKeyCatchers = kState + 4;
 constexpr uint32_t kCatchMenu = 2;
-constexpr uint32_t kPaused = 0x82A90A6A;  // a byte per client
-constexpr uint32_t kMoviePlayer = 0x82A2A24C;  // null while no movie plays
-constexpr uint32_t kSceneCamera = 0x829C91A3;  // a byte, set while a cutscene's own camera is the view
+constexpr uint32_t kPaused = ByImage(0x82A90A6A, 0x82C73024);  // a byte per client
+constexpr uint32_t kMoviePlayer = ByImage(0x82A2A24C, 0x82BCBF28);  // null while no movie plays
+constexpr uint32_t kSceneCamera = ByImage(0x829C91A3, 0x82B5544A);  // a byte, a cutscene camera is the view
 
 // FEMenuSystem
-constexpr uint32_t kFrontEnd = 0x82A8DF48;
-constexpr uint32_t kInGameMenus = 0x82A8DF4C;
+constexpr uint32_t kFrontEnd = ByImage(0x82A8DF48, 0x82C6B218);
+constexpr uint32_t kInGameMenus = kFrontEnd + 4;
 constexpr uint32_t kMenuList = 0x04;
 constexpr uint32_t kMenuIndex = 0x0C;
 constexpr uint32_t kMenuShown = 0x1C;  // a byte per client
 constexpr uint32_t kObjectiveMenu = 3;  // shown over the game, which goes on
-constexpr uint32_t kTitleMenu = 0x82071724;  // vtable
+constexpr uint32_t kTitleMenu = ByImage(0x82071724, 0x82071EEC);  // vtable
 
-constexpr uint32_t kActions = 0x82A59DA0;  // a pointer per client
+constexpr uint32_t kActions = ByImage(0x82A59DA0, 0x82C37070);  // a pointer per client
 constexpr uint32_t kActionState = 0x04;
 constexpr uint32_t kStateKeyDown = 0x14;  // vtable slot
 constexpr uint32_t kKeyDownNone = 0x820A5070;  // takes no keys, as the vehicles' state
@@ -58,7 +58,7 @@ constexpr uint32_t kScriptSecond = 1008;
 constexpr uint32_t kRightTrigger = 8;
 constexpr uint32_t kLeftTrigger = 9;
 
-constexpr uint32_t kKeyTable = 0x82A59570;
+constexpr uint32_t kKeyTable = ByImage(0x82A59570, 0x82C35030);
 constexpr uint32_t kKeyTableBytes = 2052;
 constexpr uint32_t kKeyBytes = 8;
 constexpr uint32_t kKeyBinding = 0x04;
@@ -72,7 +72,7 @@ uint64_t NowMs() {
     return uint64_t(std::chrono::duration_cast<std::chrono::milliseconds>(since).count());
 }
 
-// what reads the controller over the game, 0 for nothing
+// what reads the controller over the game, 0 for nothing; multiplayer has none of these actions
 uint32_t ActionState() {
     if (kMultiplayer) return 0;
     uint32_t actions = R32(kActions + ClientIndex() * 4);
@@ -98,20 +98,18 @@ uint32_t Client() { return kClients + ClientIndex() * kClientBytes; }
 
 uint32_t Player() { return R32(R32(kPlayers) + (ClientIndex() + 1) * 4); }
 
-bool Playing() { return !kMultiplayer && R32(kState) == kStateLevel && !MenuOnScreen() && !InCinematic(); }
+bool Playing() { return R32(kState) == kStateLevel && !MenuOnScreen() && !InCinematic(); }
 
 bool Paused() { return R8(kPaused + ClientIndex()); }
 
 bool InCinematic() {
-    if (kMultiplayer) return false;
     uint32_t state = R32(kState);
     return state == kStateCinematic || state == kStateCinematic + 1;
 }
 
-bool MoviePlaying() { return !kMultiplayer && R32(kMoviePlayer) != 0; }
+bool MoviePlaying() { return R32(kMoviePlayer) != 0; }
 
 bool AtTitle() {
-    if (kMultiplayer) return false;
     uint32_t menus = R32(kFrontEnd);
     if (!menus || !R32(menus + kMenuList)) return false;
     uint32_t menu = R32(R32(menus + kMenuList) + R32(menus + kMenuIndex) * 4);

@@ -1,11 +1,12 @@
 // The right stick turns as fast up and down as it does sideways. The console halves the vertical turn after the stick
 // is read, and starts its vertical slider higher than the horizontal one.
+#include "common/image.h"
 #include "xdk/hle.h"
 
 using kernel::R32;
 using kernel::W32;
 
-PPC_EXTERN_FUNC(__imp__sub_824D9C50);
+PPC_EXTERN_FUNC(GUEST_ORIG(Game_ProfileDefaults));
 
 namespace {
 
@@ -15,12 +16,12 @@ constexpr uint32_t kVerticalSensitivity = 0x48;
 
 }  // namespace
 
-// after 82510164 in the stick look 8250FF48: f29 is the vertical turn, just multiplied by 0.5
-void FullVerticalTurn(PPCContext& ctx, uint8_t*) { ctx.f[29] *= 2.0; }
+// after the stick look's multiply by 0.5 (82510164, 8252B794): the vertical turn, in f29 or f30
+void FullVerticalTurn(PPCContext& ctx, uint8_t*) { ctx.f[cod3::kMultiplayer ? 30 : 29] *= 2.0; }
 
 // (options): the profile's defaults, horizontal 24 and vertical 32
-PPC_FUNC(sub_824D9C50) {
+PPC_FUNC(GUEST(Game_ProfileDefaults)) {
     uint32_t options = uint32_t(ctx.r[3]);
-    __imp__sub_824D9C50(ctx, base);
+    GUEST_ORIG(Game_ProfileDefaults)(ctx, base);
     W32(options + kVerticalSensitivity, R32(options + kHorizontalSensitivity));
 }

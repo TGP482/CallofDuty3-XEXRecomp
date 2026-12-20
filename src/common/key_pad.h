@@ -1,5 +1,5 @@
 // the keyboard and mouse as a controller, for what the game reads from one alone: its menus, cutscenes, battle actions
-// and the vehicles' cameras; in play the binds run the game's commands instead (game/commands.cpp)
+// and the vehicles' cameras; in play the binds run the game's commands instead (commands.cpp)
 #pragma once
 #include <cstdint>
 

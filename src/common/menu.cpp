@@ -294,8 +294,8 @@ constexpr int kSettingsPage = 0;
 constexpr int kControlsPage = 1;
 constexpr int kDebugPage = 2;
 
-// the controls and debug pages are single player's
-int PageCount() { return kMultiplayer ? 1 : int(std::size(kPages)); }
+// the debug page is single player's
+int PageCount() { return kMultiplayer ? kDebugPage : int(std::size(kPages)); }
 
 bool DisplayRow(int id) { return id == kMonitor || id == kDisplayMode || id == kResolution; }
 

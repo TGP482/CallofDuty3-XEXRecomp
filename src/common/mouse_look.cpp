@@ -4,6 +4,7 @@
 #include <cfloat>
 #include <cmath>
 
+#include "common/image.h"
 #include "common/keys.h"
 #include "common/mouse.h"
 #include "common/play.h"
@@ -15,8 +16,8 @@ using kernel::R8;
 using kernel::W32;
 using kernel::W8;
 
-PPC_EXTERN_FUNC(__imp__sub_8250FF48);
-PPC_EXTERN_FUNC(__imp__sub_8248D138);
+PPC_EXTERN_FUNC(GUEST_ORIG(Game_StickLook));
+PPC_EXTERN_FUNC(GUEST_ORIG(Game_AimAssist));
 
 namespace {
 
@@ -25,22 +26,27 @@ using namespace cod3;
 // Client
 constexpr uint32_t kMoveFlags = 76;
 constexpr uint32_t kFrozen = 0x4000;
-constexpr uint32_t kMoveState = 1304;
+constexpr uint32_t kMoveState = ByImage(0x518, 0x538);
 constexpr uint32_t kStateCranking = 5;  // guns turned by swirling the sticks
-constexpr uint32_t kSensitivityScale = 5696;  // the zoom's
-constexpr uint32_t kMaxPitchRate = 5700;  // degrees a second, 0 for none
-constexpr uint32_t kMaxYawRate = 5704;
-constexpr uint32_t kPitch = 5732;
-constexpr uint32_t kYaw = 5736;
+constexpr uint32_t kSensitivityScale = ByImage(0x1640, 0x660);  // the zoom's
+constexpr uint32_t kMaxPitchRate = kSensitivityScale + 4;  // degrees a second, 0 for none
+constexpr uint32_t kMaxYawRate = kSensitivityScale + 8;
+constexpr uint32_t kPitch = ByImage(0x1664, 0x684);
+constexpr uint32_t kYaw = kPitch + 4;
 
-constexpr uint32_t kPlayerBody = 528;
-constexpr uint32_t kCanLook = 0x820A1170;  // (player)
-constexpr uint32_t kFrameMs = 0x829C41E4;
-constexpr uint32_t kStrafeHeld = 0x829C8F38;
-constexpr uint32_t kMouseLookHeld = 0x829C9118;
-constexpr uint32_t kCrankScales = 0x829C9194;  // yaw, pitch
+constexpr uint32_t kPlayerBody = ByImage(0x210, 0x200);
+constexpr uint32_t kCanLook = ByImage(0x820A1170, 0x820B12D8);  // (player)
+constexpr uint32_t kFrameMs = ByImage(0x829C41E4, 0x82B40CBC);
+constexpr uint32_t kStrafeHeld = ByImage(0x829C8F38, 0x82B53EF0);
+constexpr uint32_t kMouseLookHeld = ByImage(0x829C9118, 0x82B540D0);
+// multiplayer turns both axes by one
+constexpr uint32_t kCrankYawScale = ByImage(0x829C9194, 0x82BCBE90);
+constexpr uint32_t kCrankPitchScale = ByImage(0x829C9198, 0x82BCBE90);
 constexpr float kCrankLimit = 0.08f;  // a frame's turn
-constexpr uint32_t kAimAssist = 0x82A8E653;  // the option, a byte
+// the option, a byte in each profile: single player's one, multiplayer's four players'
+constexpr uint32_t kAimAssist = ByImage(0x82A8E653, 0x82C6B773);
+constexpr uint32_t kProfiles = ByImage(1, 4);
+constexpr uint32_t kProfileBytes = 0x1B48;
 
 // the command
 constexpr uint32_t kForwardMove = 24;
@@ -93,13 +99,13 @@ void Look(PPCContext& ctx, uint32_t command) {
     if (strafe) {
         AddMove(command + kRightMove, x * kMovePerCount);
     } else {
-        float turn = Limited(x * kDegreesPerCount, TurnLimit(kMaxYawRate, kCrankScales));
+        float turn = Limited(x * kDegreesPerCount, TurnLimit(kMaxYawRate, kCrankYawScale));
         StoreFloat(client + kYaw, GF(client + kYaw) - turn);
     }
     if (strafe || !(Get().free_look || R32(kMouseLookHeld))) {
         AddMove(command + kForwardMove, -y * kMovePerCount);
     } else {
-        float turn = Limited(y * kDegreesPerCount, TurnLimit(kMaxPitchRate, kCrankScales + 4));
+        float turn = Limited(y * kDegreesPerCount, TurnLimit(kMaxPitchRate, kCrankPitchScale));
         StoreFloat(client + kPitch, GF(client + kPitch) + (Get().invert_mouse ? -turn : turn));
     }
 }
@@ -109,16 +115,19 @@ void Look(PPCContext& ctx, uint32_t command) {
 bool cod3::MouseMoved() { return g_moved; }
 
 // (command): the sticks' look and move
-PPC_FUNC(sub_8250FF48) {
+PPC_FUNC(GUEST(Game_StickLook)) {
     uint32_t command = uint32_t(ctx.r[3]);
-    __imp__sub_8250FF48(ctx, base);
+    GUEST_ORIG(Game_StickLook)(ctx, base);
     Look(ctx, command);
 }
 
 // the aim assist, off on the mouse as its option would
-PPC_FUNC(sub_8248D138) {
-    uint8_t option = R8(kAimAssist);
-    if (keys::KbmActive()) W8(kAimAssist, 0);
-    __imp__sub_8248D138(ctx, base);
-    W8(kAimAssist, option);
+PPC_FUNC(GUEST(Game_AimAssist)) {
+    uint8_t options[kProfiles];
+    for (uint32_t i = 0; i < kProfiles; i++) {
+        options[i] = R8(kAimAssist + i * kProfileBytes);
+        if (keys::KbmActive()) W8(kAimAssist + i * kProfileBytes, 0);
+    }
+    GUEST_ORIG(Game_AimAssist)(ctx, base);
+    for (uint32_t i = 0; i < kProfiles; i++) W8(kAimAssist + i * kProfileBytes, options[i]);
 }

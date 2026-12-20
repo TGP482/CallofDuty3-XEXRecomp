@@ -113,6 +113,12 @@ XAudioVoice_SetVolume                = 0x822BFA90
 XAudioVoice_Stop                     = 0x822BF870
 # title relaunch
 XLaunchNewImage                      = 0x82343928
+# keyboard and mouse, in src/common: commands.cpp, mouse_look.cpp and stick_look.cpp
+Game_AimAssist                       = 0x8248D138
+Game_BuildCommand                    = 0x82510748  # (command out) from the buttons
+Game_ProfileDefaults                 = 0x824D9C50  # (options)
+Game_StickLook                       = 0x8250FF48  # (command)
+Game_UseHeld                         = 0x8254A460  # (player)
 
 [data]
 
@@ -127,7 +133,7 @@ on_true = 0x824A62A8
 at = 0x8234EEC0
 call = "WaitInScript"
 
-# the right stick's vertical turn at full speed, in src/game/stick_look.cpp
+# the right stick's vertical turn at full speed, in src/common/stick_look.cpp
 [[hook]]
 at = 0x82510164
 call = "FullVerticalTurn"

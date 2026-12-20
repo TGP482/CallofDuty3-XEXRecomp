@@ -94,8 +94,21 @@ XAudioVoice_SetVolume                = 0x8228E920
 XAudioVoice_Stop                     = 0x8228E700  # slot 0x3C
 # title relaunch: single player and the dashboard
 XLaunchNewImage                      = 0x82312BC0
+# keyboard and mouse, in src/common: commands.cpp, mouse_look.cpp and stick_look.cpp
+Game_AimAssist                       = 0x824ABCC8
+Game_BuildCommand                    = 0x8252C7A8  # (command out) from the buttons
+Game_ProfileDefaults                 = 0x82506E78  # (options)
+Game_StickLook                       = 0x8252B578  # (command)
+Game_UseHeld                         = 0x8256B478  # (player)
 
 [data]
+
+# the right stick's vertical turn at full speed, in src/common/stick_look.cpp
+[[hook]]
+at = 0x8252B794
+call = "FullVerticalTurn"
+after = true
+regs = ["f30"]
 
 # switches on a 0xC88 byte record's +0xAC (3 to 8) the analysis does not bound: the index is loaded in the window
 [[switch]]

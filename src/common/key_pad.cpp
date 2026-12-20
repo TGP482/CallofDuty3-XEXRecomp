@@ -16,12 +16,14 @@
 #include <numbers>
 
 #include "app/app.h"
+#include "common/image.h"
 #include "common/keys.h"
 #include "common/menu_mouse.h"
 #include "common/mouse.h"
 #include "common/play.h"
 #include "common/settings.h"
 #include "core/input.h"
+#include "core/log.h"
 
 namespace cod3 {
 
@@ -213,6 +215,15 @@ void PlayPad(input::Pad& pad) {
     else if (Driving()) pad.buttons |= HeldButtons(kDrivingButtons);
 }
 
+// diag: multiplayer's play, title and movie reads, till confirmed in game
+void LogPlayState(bool playing) {
+    if (!kMultiplayer) return;
+    static std::atomic<int> last{-1};
+    int now = int(playing) | int(AtTitle()) << 1 | int(InCinematic()) << 2 | int(MoviePlaying()) << 3;
+    if (last.exchange(now) == now) return;
+    LOGR("play: playing %d, title %d, cinematic %d, movie %d", now & 1, now >> 1 & 1, now >> 2 & 1, now >> 3 & 1);
+}
+
 }  // namespace
 
 void UpdateKeyMode(bool playing) {
@@ -231,6 +242,7 @@ void MergeKeys(input::Pad& pad) {
     if (!keys::Listening()) return;
     uint16_t before = pad.buttons;
     bool playing = Playing();
+    LogPlayState(playing);
     UpdateKeyMode(playing);
     if (playing) PlayPad(pad);
     else if (InCinematic()) pad.buttons |= CinematicButtons();

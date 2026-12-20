@@ -12,7 +12,7 @@ struct Motion {  // counts, right and down positive
 Motion TakeMotion();  // since the last take
 int TakeWheel();  // notches since the last take, up positive; any thread
 void NotePlay();  // guest thread, each frame the mouse belongs to the game
-bool MouseMoved();  // the view turned by it this frame, guest thread (game/mouse_look.cpp)
+bool MouseMoved();  // the view turned by it this frame, guest thread (mouse_look.cpp)
 
 // on the game's 640x480 screen
 struct ScreenPoint {
