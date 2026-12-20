@@ -334,7 +334,7 @@ const std::vector<Row>& DebugRows() {
     return rows;
 }
 
-const char* const kPages[] = {"RECOMP SETTINGS", "CONTROLS", "EXTENDED CONTROLS", "DEBUG"};
+const char* const kPages[] = {"RECOMP SETTINGS", "MOUSE AND KEYBOARD", "EXTENDED CONTROLS", "DEBUG"};
 constexpr int kSettingsPage = 0;
 constexpr int kControlsPage = 1;
 constexpr int kExtendedPage = 2;

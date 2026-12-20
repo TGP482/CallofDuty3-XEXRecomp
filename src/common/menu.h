@@ -13,7 +13,7 @@ void ToggleMenu();
 void DrawUi(double fps);
 bool MenuMessage(void* hwnd, uint32_t msg, uintptr_t wp, intptr_t lp, intptr_t* result);
 
-// the RECOMP SETTINGS, CONTROLS and EXTENDED CONTROLS pages as the game's own options menu shows it
+// the RECOMP SETTINGS, MOUSE AND KEYBOARD and EXTENDED CONTROLS pages as the game's own options menu shows it
 // (game/options_menu.cpp), any thread
 namespace options {
 
