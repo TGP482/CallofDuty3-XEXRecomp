@@ -222,8 +222,11 @@ PPC_FUNC(sub_8256D3E0) {
     for (auto& [entity, s] : g_actors) {
         if (s.thought == frame && R32(entity + kThink) == kActorThink) Show(entity, s, ctx, base);
     }
-    ShowVehicles(ctx);
+    // step bones kept before physics draws its wheels, which RestorePhysics puts back after the vehicles' own
+    KeepVehicleBones();
     ShowPhysics(ctx);
+    ShowVehicles(ctx);
+    ShowRiders(ctx);
 }
 
 // (entity, ms): a soldier's think, each frame

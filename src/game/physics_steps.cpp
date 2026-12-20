@@ -1,7 +1,8 @@
 // The physics world takes the shared steps of a 60th of a second whatever the frame rate, as hinged gates and doors
 // pushed by a tank and ragdolls behave differently in short frames. A ragdoll writes its bones only on steps while the
-// corpse's animation is built into the same bones every frame, so after the game frame they, and every physics
-// object, are put between their last two steps.
+// corpse's animation is built into the same bones every frame, so after the game frame they, every physics object and
+// the wheels of every physics vehicle are put between their last two steps.
+#include <array>
 #include <cstring>
 #include <unordered_map>
 
@@ -13,6 +14,7 @@ using namespace cod3;
 PPC_EXTERN_FUNC(__imp__sub_824139B8);
 PPC_EXTERN_FUNC(__imp__sub_8240DA08);
 PPC_EXTERN_FUNC(__imp__sub_8240FEC8);
+PPC_EXTERN_FUNC(__imp__sub_824113F8);
 
 namespace {
 
@@ -27,6 +29,11 @@ constexpr uint32_t kObjectEntity = 0x44;
 constexpr uint32_t kFlags = 0x278;
 constexpr uint32_t kUnplaced = 0x80000000;  // the physics leaves its matrix alone
 constexpr uint32_t kMatrix = 0x170;  // 4x4, set from its body each step
+
+// physics vehicle
+constexpr uint32_t kWheelBones = 0x24;  // the bones each step writes, negative unused
+constexpr uint32_t kPhysicsEntity = 0x270;
+constexpr uint32_t kWheels = 8;
 
 struct RagdollSteps {
     BoneSteps bones;
@@ -46,13 +53,53 @@ struct ObjectSteps {
     uint32_t handle = 0;
 };
 
+// a physics vehicle's bones after its last two steps, of which only the wheels are its own
+struct WheelSteps {
+    BoneSteps bones;
+    std::array<int32_t, kWheels> wheels{};
+    uint32_t step = 0;
+    uint32_t handle = 0;
+};
+
 uint32_t g_step = 0;  // game thread only
 std::unordered_map<uint32_t, RagdollSteps> g_ragdolls;  // by entity
 std::unordered_map<uint32_t, ObjectSteps> g_objects;    // by entity
+std::unordered_map<uint32_t, WheelSteps> g_wheels;      // by entity
 
 void PlaceObject(PPCContext& ctx, uint32_t entity, const uint8_t* matrix) {
     std::memcpy(Host(entity + kMatrix), matrix, kMatrixBytes);
     kernel::CallGuest(ctx, kPlaceObject, {entity});
+}
+
+// the wheel's offset in the bones, or past the end when unused
+uint32_t WheelAt(int32_t bone) { return bone < 0 ? UINT32_MAX : uint32_t(bone) * kMatrixBytes; }
+
+// only the wheels, the other bones are the frame's
+void ShowWheels(uint32_t entity, WheelSteps& w, float t) {
+    BoneSteps& b = w.bones;
+    b.shown.clear();
+    BoneSpan span = BonesOf(entity);
+    bool kept = span.at == b.at && b.before.size() == span.bytes && b.after.size() == span.bytes;
+    if (!span.bytes || !kept) return;
+    uint8_t* out = Host(span.at);
+    for (int32_t bone : w.wheels) {
+        uint32_t at = WheelAt(bone);
+        if (at < span.bytes) BlendMatrix(&b.before[at], &b.after[at], t, out + at);
+    }
+    b.shown.assign(out, out + span.bytes);
+}
+
+// the last step's wheels again, those still as drawn
+void RestoreWheels(uint32_t entity, const WheelSteps& w) {
+    const BoneSteps& b = w.bones;
+    BoneSpan span = BonesOf(entity);
+    if (span.at != b.at || b.shown.size() != span.bytes || b.after.size() != span.bytes) return;
+    uint8_t* bones = Host(span.at);
+    for (int32_t bone : w.wheels) {
+        uint32_t at = WheelAt(bone);
+        if (at >= span.bytes || std::memcmp(bones + at, &b.shown[at], kMatrixBytes) != 0) continue;
+        std::memcpy(bones + at, &b.after[at], kMatrixBytes);
+    }
 }
 
 }  // namespace
@@ -62,7 +109,9 @@ namespace cod3 {
 void RestorePhysics(PPCContext& ctx) {
     DropFreed(g_ragdolls);
     DropFreed(g_objects);
+    DropFreed(g_wheels);
     for (auto& [entity, r] : g_ragdolls) RestoreBones(entity, r.bones);
+    for (auto& [entity, w] : g_wheels) RestoreWheels(entity, w);
     for (auto& [entity, o] : g_objects) {
         bool untouched = o.drawn && std::memcmp(Host(entity + kMatrix), o.shown, kMatrixBytes) == 0;
         if (untouched) PlaceObject(ctx, entity, o.after);
@@ -73,6 +122,7 @@ void RestorePhysics(PPCContext& ctx) {
 void ShowPhysics(PPCContext& ctx) {
     DropFreed(g_ragdolls);
     DropFreed(g_objects);
+    DropFreed(g_wheels);
     float t = Between();
     for (auto it = g_objects.begin(); it != g_objects.end();) {
         ObjectSteps& o = it->second;
@@ -98,6 +148,15 @@ void ShowPhysics(PPCContext& ctx) {
             continue;
         }
         ShowBones(it->first, it->second.bones, t);
+        ++it;
+    }
+    for (auto it = g_wheels.begin(); it != g_wheels.end();) {
+        // at rest or gone
+        if (it->second.step != g_step) {
+            it = g_wheels.erase(it);
+            continue;
+        }
+        ShowWheels(it->first, it->second, t);
         ++it;
     }
 }
@@ -142,6 +201,19 @@ PPC_FUNC(sub_8240FEC8) {
         o.step = g_step;
         o.handle = HandleOf(entity);
     }
+}
+
+// (physics vehicle) f1 seconds: each physics step, its wheel and suspension bones
+PPC_FUNC(sub_824113F8) {
+    uint32_t physics = uint32_t(ctx.r[3]);
+    uint32_t entity = kernel::R32(physics + kPhysicsEntity);
+    __imp__sub_824113F8(ctx, base);
+    WheelSteps& w = g_wheels[entity];
+    if (w.handle != HandleOf(entity) || w.step + 1 != g_step) w = {};
+    w.handle = HandleOf(entity);
+    w.step = g_step;
+    KeepBones(entity, w.bones);
+    for (uint32_t i = 0; i < kWheels; i++) w.wheels[i] = int32_t(kernel::R32(physics + kWheelBones + i * 4));
 }
 
 // f1 seconds: physics objects, constraints and ragdolls, once a game frame

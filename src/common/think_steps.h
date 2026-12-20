@@ -296,7 +296,9 @@ private:
 
 // vehicle_steps.cpp: back where they really are before the game frame, drawn between steps after it
 void RestoreVehicles(PPCContext& ctx);
+void KeepVehicleBones();  // before physics_steps.cpp draws its wheels
 void ShowVehicles(PPCContext& ctx);
+void ShowRiders(PPCContext& ctx);  // once physics_steps.cpp drew physics vehicles too
 
 // physics_steps.cpp: ragdoll bones and physics objects the same way
 void RestorePhysics(PPCContext& ctx);
