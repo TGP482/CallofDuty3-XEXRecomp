@@ -48,7 +48,10 @@ constexpr uint32_t kVehicleVelocity = 0x100;
 // the aim kAimBones draws: turret, barrel, gunner turret, gunner barrel, steering
 constexpr uint32_t kAimAngles[] = {0x410, 0x414, 0x420, 0x424, 0x430};
 
+constexpr uint32_t kTreadScroll = 0x53C;  // left then right, how far the think rolled each track's texture
+
 using Aim = std::array<float, std::size(kAimAngles)>;
+using Treads = std::array<float, 2>;
 
 // the entity as the game frame left it
 struct RealState {
@@ -63,6 +66,9 @@ struct VehicleSteps : Steps {
     BoneSteps bones;       // after each physics step
     Aim aim_before{};
     Aim aim_after{};
+    Treads treads_before{};
+    Treads treads_after{};
+    Treads treads_shown{};
     Pose drawn{};  // shown last frame
     RealState real{};
 };
@@ -90,6 +96,12 @@ Aim ReadAim(uint32_t vehicle) {
 
 void WriteAim(uint32_t vehicle, const Aim& aim) {
     for (size_t i = 0; i < aim.size(); i++) StoreFloat(vehicle + kAimAngles[i], aim[i]);
+}
+
+Treads ReadTreads(uint32_t vehicle) { return {GF(vehicle + kTreadScroll), GF(vehicle + kTreadScroll + 4)}; }
+
+void WriteTreads(uint32_t vehicle, const Treads& treads) {
+    for (uint32_t i = 0; i < 2; i++) StoreFloat(vehicle + kTreadScroll + i * 4, treads[i]);
 }
 
 void SaveReal(uint32_t entity, RealState& real) {
@@ -124,6 +136,12 @@ void Show(uint32_t entity, VehicleSteps& s, PPCContext& ctx) {
     CallGuest(ctx, kAimBones, {entity});
     W32(kRandSeed, seed);
     WriteAim(s.vehicle, s.aim_after);
+    // read when drawn, so it stays drawn until the next frame
+    for (uint32_t i = 0; i < 2; i++) {
+        float from = s.treads_before[i];
+        s.treads_shown[i] = from + (s.treads_after[i] - from) * t;
+    }
+    WriteTreads(s.vehicle, s.treads_shown);
     ShowBones(entity, s.bones, t);
 }
 
@@ -145,6 +163,7 @@ void RestoreVehicles(PPCContext& ctx) {
     for (auto& [entity, s] : g_vehicles) {
         // only where it was drawn and untouched since
         if (s.thought + 1 != frame || !Current(entity, s)) continue;
+        if (ReadTreads(s.vehicle) == s.treads_shown) WriteTreads(s.vehicle, s.treads_after);
         if (!SamePose(EntityPose(entity), s.drawn) || !SamePose(VehiclePose(s.vehicle), s.after)) continue;
         Restore(entity, s, ctx);
     }
@@ -178,6 +197,7 @@ PPC_FUNC(sub_8256B460) {
         // or a script, a respawn or its driver put it somewhere else
         s.before = s.after = s.shown = s.drawn = now;
         s.aim_before = s.aim_after = ReadAim(vehicle);
+        s.treads_before = s.treads_after = s.treads_shown = ReadTreads(vehicle);
         s.vehicle = vehicle;
         s.handle = HandleOf(entity);
         s.bones = {};
@@ -196,6 +216,8 @@ PPC_FUNC(sub_8256B460) {
         }
         s.aim_before = s.aim_after;
         s.aim_after = ReadAim(vehicle);
+        s.treads_before = s.treads_after;
+        s.treads_after = ReadTreads(vehicle);
     }
     // its pose after the frame's steps is taken once the physics moved it too
     if (!s.stepped) W32(entity + kNextThink, R32(kLevelTime) + 1);
