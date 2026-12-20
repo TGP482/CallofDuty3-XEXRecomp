@@ -2,7 +2,7 @@
 setlocal
 set "GAME_TITLE=Call of Duty 3"
 set "GAME_XEX=default.xex"
-set "GAME_EXE=CallofDuty3"
+set "GAME_EXE=CoD3"
 title %GAME_TITLE% - Build
 cd /d "%~dp0"
 echo.

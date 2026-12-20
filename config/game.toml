@@ -8,7 +8,7 @@ xdk = 3424
 out = "generated/game"
 partitions = 32
 code_sections = [".text", ".embsec_"]  # every executable section, .embsec_ is seven of them
-library = "CallofDuty3.dll"  # <exe>.dll, which the executable delay loads
+library = "CoD3.dll"  # <exe>.dll, which the executable delay loads
 # each level's code, one loaded at a time (824BB360)
 modules = [
     "sp/blkbrn/blkbrn.dll",

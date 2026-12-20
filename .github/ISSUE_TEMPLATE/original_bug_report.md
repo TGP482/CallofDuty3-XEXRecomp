@@ -12,8 +12,8 @@ labels: ["original bug"]
 
 ## Log Files:
 
-<!-- Please include your log file, cod3.log, located in the logs folder next to CallofDuty3.exe. It is replaced each time the game is started, so attach it before launching again.-->
-<!-- If the game crashed, also include the newest .dmp file from the CrashDumps folder next to CallofDuty3.exe.-->
+<!-- Please include your log file, cod3.log, located in the logs folder next to CoD3.exe. It is replaced each time the game is started, so attach it before launching again.-->
+<!-- If the game crashed, also include the newest .dmp file from the CrashDumps folder next to CoD3.exe.-->
 <!-- Just drag the files themselves directly onto this box to upload them, no need to copy/paste the contents manually.-->
 <!-- Your issue report may be closed if you do not include your log files.-->
 

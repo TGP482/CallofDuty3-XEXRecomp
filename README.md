@@ -10,7 +10,7 @@ This port was created using the [Xbox 360 XEX Recomp](https://github.com/TGP482/
 ## Installation
 
 - Put your game files in the `assets` folder. This can be an ISO, or the extracted data files.
-- Run `CallofDuty3.exe`. The first start compiles the game's code for your PC, this only happens once.
+- Run `CoD3.exe`. The first start compiles the game's code for your PC, this only happens once.
 - Recomp settings can be adjusted in the options menu, from the main menu or the pause menu, or through the Settings overlay, which is opened with F10 by default.
 
 ## Features

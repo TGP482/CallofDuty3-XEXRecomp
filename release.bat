@@ -1,5 +1,5 @@
 @echo off
-set "GAME_EXE=CallofDuty3"
+set "GAME_EXE=CoD3"
 cd /d "%~dp0"
 set "OUT=out\build\release"
 rem the Visual C++ runtime beside the executable, so a fresh Windows install needs nothing more

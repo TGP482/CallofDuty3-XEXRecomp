@@ -37,7 +37,7 @@ if(NOT GAME_PARTITIONS)
     set(GAME_PARTITIONS 8)
 endif()
 
-add_xex_image(CallofDuty3 default.xex game.toml ${GAME_PARTITIONS} game)
+add_xex_image(CoD3 default.xex game.toml ${GAME_PARTITIONS} game)
 
 # build_info.h for the version resource, rewritten only when the commit changes
 find_package(Git QUIET)
@@ -50,5 +50,5 @@ add_custom_target(build_info
 set_source_files_properties(src/common/version.rc PROPERTIES
     INCLUDE_DIRECTORIES ${CMAKE_CURRENT_BINARY_DIR}
     OBJECT_DEPENDS ${BUILD_INFO})
-target_sources(CallofDuty3 PRIVATE src/common/version.rc)
-add_dependencies(CallofDuty3 build_info)
+target_sources(CoD3 PRIVATE src/common/version.rc)
+add_dependencies(CoD3 build_info)

@@ -78,7 +78,7 @@ DWORD64 LeaveFrame(CONTEXT& frame) {
 // goes on after the level's call to its wait function, the first frame outside the engine, which never returns
 [[noreturn]] void ReturnToLevel() {
     static const DWORD64 kExe = reinterpret_cast<DWORD64>(GetModuleHandleW(nullptr));
-    static const DWORD64 kEngine = reinterpret_cast<DWORD64>(GetModuleHandleW(L"CallofDuty3.dll"));
+    static const DWORD64 kEngine = reinterpret_cast<DWORD64>(GetModuleHandleW(L"CoD3.dll"));
     CONTEXT frame;
     RtlCaptureContext(&frame);
     DWORD64 left = kExe;
