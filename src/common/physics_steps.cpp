@@ -19,7 +19,6 @@ PPC_EXTERN_FUNC(GUEST_ORIG(Game_WheelStep));
 namespace {
 
 // (entity): origin, angles and links from its matrix
-constexpr uint32_t kPlaceObject = ByImage(0x82487F40, 0x824A2428);
 
 // physics objects
 constexpr uint32_t kObjects = ByImage(0x826645A0, 0x82644F70);
@@ -69,7 +68,7 @@ std::unordered_map<uint32_t, WheelSteps> g_wheels;      // by entity
 
 void PlaceObject(PPCContext& ctx, uint32_t entity, const uint8_t* matrix) {
     std::memcpy(Host(entity + kMatrix), matrix, kMatrixBytes);
-    kernel::CallGuest(ctx, kPlaceObject, {entity});
+    kernel::CallGuest(ctx, SYM(Game_PlaceObject), {entity});
 }
 
 // its matrix as the step left it

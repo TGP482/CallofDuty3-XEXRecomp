@@ -54,7 +54,6 @@ constexpr uint32_t kUp = ByImage(0x64, 0x80);
 constexpr uint32_t kDown = ByImage(0x68, 0x84);
 constexpr uint32_t kSelect = ByImage(0xA4, 0xC0);
 constexpr uint32_t kStepUp = ByImage(0xCC, 0xE8);
-constexpr uint32_t kListStepUp = ByImage(0x824C5E50, 0x824DDFA8);  // FEMenu's own, for a list of rows
 constexpr uint32_t kNothing = ByImage(0x82144CA8, 0x8215CA98);
 
 // FEMenuSystem
@@ -66,7 +65,6 @@ constexpr uint32_t kDialogs = ByImage(0x82A8DFF4, 0x82C6B2BC);  // one per clien
 constexpr uint32_t kDialogBox = ByImage(0x34, 0x2C);
 constexpr uint32_t kDialogPlayer = 0x3C;
 constexpr uint32_t kAnswerCount = ByImage(0x38, 0x4C);  // in the menu
-constexpr uint32_t kDrawPanel = ByImage(0x824BFA70, 0x824D7AF8);  // (panel)
 constexpr uint32_t kDrawText = 0x4C;  // a text's vtable slot, (selected)
 
 // single player's box
@@ -91,9 +89,7 @@ constexpr uint32_t kAnswer = 0x38;  // the one picked, -1 for none
 constexpr uint32_t kLarge = 0x3C;
 constexpr uint32_t kClosing = 0x40;  // a byte, the box closes instead of drawing
 constexpr uint32_t kBoxDialogs = 0x44;
-constexpr uint32_t kCloseBox = 0x824E8390;  // (dialogs)
 constexpr uint32_t kBehindLarge = 0x82BCCB24;  // a panel or null
-constexpr uint32_t kShowAnswer = 0x824D50C8;  // (box, answer): lights it
 
 // a menu system's vtable slots
 constexpr uint32_t kPress = ByImage(0x44, 0x70);  // (button, port)
@@ -132,7 +128,7 @@ int RowCount(uint32_t menu) { return int16_t(R16(menu + kRowCount)); }
 int Selected(uint32_t menu) { return int16_t(R16(menu + kSelected)); }
 
 // up and down go through its rows
-bool IsList(uint32_t menu) { return Slot(menu, kStepUp) == kListStepUp && Slot(menu, kUp) != kNothing; }
+bool IsList(uint32_t menu) { return Slot(menu, kStepUp) == SYM(Game_ListStepUp) && Slot(menu, kUp) != kNothing; }
 
 bool Contains(const Box& box, ScreenPoint at, float margin) {
     if (GetTickCount64() - box.ms > kFreshMs) return false;
@@ -187,7 +183,7 @@ void SelectDialogAnswer(PPCContext& ctx, uint32_t menu, uint32_t box, int answer
     CallGuest(ctx, Slot(menu, kSelect), {menu, uint32_t(answer), 1});
     if (kMultiplayer) {
         kernel::W32(box + kAnswer, uint32_t(answer));
-        CallGuest(ctx, kShowAnswer, {box, uint32_t(answer)});
+        CallGuest(ctx, SYM(Game_ShowAnswer), {box, uint32_t(answer)});
     } else {
         CallGuest(ctx, kSelectAnswer, {box, uint32_t(answer)});
     }
@@ -324,7 +320,7 @@ void DrawAnswers(PPCContext& ctx, uint32_t box, uint32_t texts, uint32_t count, 
 }
 
 void DrawSinglePlayerBox(PPCContext& ctx, uint32_t box) {
-    CallGuest(ctx, kDrawPanel, {R32(box + kBoxPanel)});
+    CallGuest(ctx, SYM(Game_DrawPanel), {R32(box + kBoxPanel)});
     DrawText(ctx, R32(box + kBoxMessage), false);
     DrawText(ctx, R32(box + kBoxTitle), true);
     DrawAnswers(ctx, box, box + kBoxTexts, kBoxTextCount, R32(box + kBoxSelected));
@@ -332,17 +328,17 @@ void DrawSinglePlayerBox(PPCContext& ctx, uint32_t box) {
 
 void DrawMultiplayerBox(PPCContext& ctx, uint32_t box) {
     if (R8(box + kClosing)) {
-        CallGuest(ctx, kCloseBox, {R32(kDialogs + R32(box + kBoxDialogs) * 4)});
+        CallGuest(ctx, SYM(Game_CloseBox), {R32(kDialogs + R32(box + kBoxDialogs) * 4)});
         kernel::W8(box + kClosing, 0);
         return;
     }
     if (!R32(box + kLarge)) {
-        CallGuest(ctx, kDrawPanel, {R32(box + kSmallPanel)});
+        CallGuest(ctx, SYM(Game_DrawPanel), {R32(box + kSmallPanel)});
         DrawText(ctx, R32(box + kSmallMessage), false);
     } else {
         if (!R32(box + kLargePanel)) return;
-        if (uint32_t behind = R32(kBehindLarge)) CallGuest(ctx, kDrawPanel, {behind});
-        CallGuest(ctx, kDrawPanel, {R32(box + kLargePanel)});
+        if (uint32_t behind = R32(kBehindLarge)) CallGuest(ctx, SYM(Game_DrawPanel), {behind});
+        CallGuest(ctx, SYM(Game_DrawPanel), {R32(box + kLargePanel)});
         DrawText(ctx, R32(box + kLargeMessage), false);
         uint32_t extra = R32(box + kLargeExtra);
         CallGuest(ctx, Slot(extra, 4), {extra});

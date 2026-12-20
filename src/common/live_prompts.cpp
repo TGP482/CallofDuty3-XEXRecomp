@@ -31,12 +31,6 @@ using namespace cod3;
 constexpr uint32_t kVtable = ByImage(0x82070C84, 0x8207041C);
 constexpr uint32_t kLines = 144;
 
-// the ways it takes a text: characters, or a string with the width to wrap at
-constexpr uint32_t kSetPrompt = ByImage(0x824E8180, 0x824F76A0);
-constexpr uint32_t kSetText = ByImage(0x824DD790, 0x824F7410);
-constexpr uint32_t kWrapPrompt = ByImage(0x824E8098, 0x824F75A8);
-constexpr uint32_t kWrapText = ByImage(0x824DD630, 0x824F72B0);
-
 // string: a pointer to its characters, after a header
 constexpr uint32_t kStringHeader = 12;
 constexpr uint32_t kAssignString = ByImage(0x824A8E00, 0x821DF378);  // (string, characters)
@@ -75,7 +69,7 @@ void SetAgain(uint32_t at, const Prompt& p, PPCContext& ctx) {
     static const uint32_t characters = mem::AllocSystem(kMaxText + 4);
     static const uint32_t string = characters + kMaxText;
     std::memcpy(kernel::HostPtr(characters), p.text.c_str(), p.text.size() + 1);
-    if (p.setter == kSetPrompt || p.setter == kSetText) {
+    if (p.setter == SYM(Game_SetPrompt) || p.setter == SYM(Game_SetText)) {
         CallGuest(ctx, p.setter, {at, characters});
         return;
     }
@@ -101,15 +95,15 @@ bool cod3::SetTextAgain(PPCContext& ctx, uint32_t at) {
 }
 
 // (text, characters)
-PPC_FUNC(GUEST(Game_SetPrompt)) { Set(kSetPrompt, GUEST_ORIG(Game_SetPrompt), uint32_t(ctx.r[4]), ctx, base); }
-PPC_FUNC(GUEST(Game_SetText)) { Set(kSetText, GUEST_ORIG(Game_SetText), uint32_t(ctx.r[4]), ctx, base); }
+PPC_FUNC(GUEST(Game_SetPrompt)) { Set(SYM(Game_SetPrompt), GUEST_ORIG(Game_SetPrompt), uint32_t(ctx.r[4]), ctx, base); }
+PPC_FUNC(GUEST(Game_SetText)) { Set(SYM(Game_SetText), GUEST_ORIG(Game_SetText), uint32_t(ctx.r[4]), ctx, base); }
 
 // (text, string, width)
 PPC_FUNC(GUEST(Game_WrapPrompt)) {
-    Set(kWrapPrompt, GUEST_ORIG(Game_WrapPrompt), StringCharacters(uint32_t(ctx.r[4])), ctx, base);
+    Set(SYM(Game_WrapPrompt), GUEST_ORIG(Game_WrapPrompt), StringCharacters(uint32_t(ctx.r[4])), ctx, base);
 }
 PPC_FUNC(GUEST(Game_WrapText)) {
-    Set(kWrapText, GUEST_ORIG(Game_WrapText), StringCharacters(uint32_t(ctx.r[4])), ctx, base);
+    Set(SYM(Game_WrapText), GUEST_ORIG(Game_WrapText), StringCharacters(uint32_t(ctx.r[4])), ctx, base);
 }
 
 // (text, first line, last line): draws it

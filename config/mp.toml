@@ -8,6 +8,7 @@ xdk = 3424
 out = "generated/mp"
 partitions = 32
 library = "CoD3mp.dll"  # <exe>.dll, which the executable delay loads
+releases = ["mp_eu.toml"]  # the European build, run by the same executable from its own config
 
 # extra entry points: XDK library functions the host does not replace, by library
 [functions]
@@ -197,6 +198,22 @@ Game_RagdollStep                     = 0x82425D98  # (ragdoll, entity) f1 second
 Game_RunFrame                        = 0x82593D50  # (msec) G_RunFrame
 Game_VehicleThink                    = 0x82591B40  # (entity, msec), think 24
 Game_WheelStep                       = 0x8242B938  # (physics vehicle) f1 seconds
+# called by the host, in src/common: blood.cpp, game_console.cpp, game_text.cpp, hud.cpp, menu_mouse.cpp,
+# physics_steps.cpp and vehicle_steps.cpp
+Game_AddCommandText                  = 0x8247FA38  # (text) to the command text run each frame
+Game_AimBones                        = 0x82570558  # (entity) turret, barrel and wheel bones
+Game_CloseBox                        = 0x824E8390  # (dialogs)
+Game_DrawPanel                       = 0x824D7AF8  # (panel)
+Game_FindEffect                      = 0x824402C8  # (name)
+Game_Font                            = 0x824EAE20  # the game's font
+Game_LinkEntity                      = 0x82530720  # (entity)
+Game_ListStepUp                      = 0x824DDFA8  # FEMenu's own step up, in a list of rows
+Game_NarrowQuad                      = 0x824E0EF0  # (quad, narrower or wider, around x)
+Game_PlaceDriver                     = 0x825787E8  # (player)
+Game_PlaceObject                     = 0x824A2428  # (entity) from its physics matrix
+Game_PlaceRider                      = 0x825792F0  # (entity) on its parent's tag
+Game_PlaceVehicle                    = 0x82561B20  # (entity, origin, angles, velocity)
+Game_ShowAnswer                      = 0x824D50C8  # (box, answer) lights it
 
 [data]
 

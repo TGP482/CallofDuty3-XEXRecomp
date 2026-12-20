@@ -12,7 +12,6 @@ namespace {
 
 using cod3::ByImage;
 
-constexpr uint32_t kFindEffect = ByImage(0x824293E8, 0x824402C8);  // (name)
 constexpr uint32_t kEffectName = 116;
 
 constexpr char kFlesh[] = "flesh";  // in the name of every effect with blood
@@ -29,7 +28,7 @@ uint32_t DustOnly(PPCContext& ctx) {
         std::memcpy(kernel::HostPtr(at), kDustOnly, sizeof(kDustOnly));
         return at;
     }();
-    return uint32_t(kernel::CallGuest(ctx, kFindEffect, {name}));
+    return uint32_t(kernel::CallGuest(ctx, SYM(Game_FindEffect), {name}));
 }
 
 }  // namespace

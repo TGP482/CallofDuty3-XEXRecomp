@@ -216,6 +216,22 @@ Game_RagdollStep                     = 0x8240DA08  # (ragdoll, entity) f1 second
 Game_RunFrame                        = 0x8256D3E0  # (msec) G_RunFrame
 Game_VehicleThink                    = 0x8256B460  # (entity, msec), think 24
 Game_WheelStep                       = 0x824113F8  # (physics vehicle) f1 seconds
+# called by the host, in src/common: blood.cpp, game_console.cpp, game_text.cpp, hud.cpp, menu_mouse.cpp,
+# physics_steps.cpp and vehicle_steps.cpp; 0 where single player has none
+Game_AddCommandText                  = 0x824644D0  # (text) to the command text run each frame
+Game_AimBones                        = 0x8254F4E8  # (entity) turret, barrel and wheel bones
+Game_CloseBox                        = 0  # (dialogs)
+Game_DrawPanel                       = 0x824BFA70  # (panel)
+Game_FindEffect                      = 0x824293E8  # (name)
+Game_Font                            = 0x824CEB20  # the game's font
+Game_LinkEntity                      = 0x82513198  # (entity)
+Game_ListStepUp                      = 0x824C5E50  # FEMenu's own step up, in a list of rows
+Game_NarrowQuad                      = 0x824C7AE0  # (quad, narrower or wider, around x)
+Game_PlaceDriver                     = 0x8254E1D0  # (player)
+Game_PlaceObject                     = 0x82487F40  # (entity) from its physics matrix
+Game_PlaceRider                      = 0x8254ED68  # (entity) on its parent's tag
+Game_PlaceVehicle                    = 0x82541DE8  # (entity, origin, angles, velocity)
+Game_ShowAnswer                      = 0  # (box, answer) lights it
 
 [data]
 

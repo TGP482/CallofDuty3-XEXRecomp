@@ -16,7 +16,6 @@ namespace {
 using cod3::ByImage;
 
 // (text): appended to the command text the game runs each frame
-constexpr uint32_t kAddText = ByImage(0x824644D0, 0x8247FA38);
 constexpr uint32_t kLineBytes = 260;  // a typed line, its newline and terminator
 
 // commands: a list of {next, name}
@@ -46,7 +45,7 @@ void AddText(PPCContext& ctx, std::string line) {
     line.resize(std::min<size_t>(line.size(), kLineBytes - 2));
     line += '\n';
     std::memcpy(kernel::HostPtr(text), line.c_str(), line.size() + 1);
-    kernel::CallGuest(ctx, kAddText, {text});
+    kernel::CallGuest(ctx, SYM(Game_AddCommandText), {text});
 }
 
 }  // namespace

@@ -10,7 +10,6 @@ namespace {
 
 using cod3::ByImage;
 
-constexpr uint32_t kGameFont = ByImage(0x824CEB20, 0x824EAE20);
 // (font, text, x, y, z, colour, x scale, y scale)
 constexpr uint32_t kAddString = ByImage(0x82134F70, 0x8214CE30);
 // (font, characters, width out, height out, x scale, y scale)
@@ -22,7 +21,7 @@ constexpr double kFront = -9999;
 
 // the game's font, 0 while it has none
 uint32_t Font(PPCContext& ctx) {
-    uint32_t font = uint32_t(CallGuest(ctx, kGameFont, {}));
+    uint32_t font = uint32_t(CallGuest(ctx, SYM(Game_Font), {}));
     return font && kernel::R32(font + kFontHeight) ? font : 0;
 }
 

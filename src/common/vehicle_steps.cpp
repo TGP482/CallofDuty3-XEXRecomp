@@ -25,16 +25,11 @@ PPC_EXTERN_FUNC(GUEST_ORIG(Game_VehicleThink));
 
 namespace {
 
-constexpr uint32_t kLinkEntity = ByImage(0x82513198, 0x82530720);  // (entity)
 // (entity, origin, angles, velocity): moves it and what rides on it
-constexpr uint32_t kPlaceVehicle = ByImage(0x82541DE8, 0x82561B20);
 // (entity): turret, barrel and wheel bones from the aim below
-constexpr uint32_t kAimBones = ByImage(0x8254F4E8, 0x82570558);
-constexpr uint32_t kRandSeed = ByImage(0x825F2E94, 0x825FC694);  // kAimBones shakes a firing barrel with it
+constexpr uint32_t kRandSeed = ByImage(0x825F2E94, 0x825FC694);  // the aim bones shake a firing barrel with it
 // (entity): on its parent's tag, as the link pass does
-constexpr uint32_t kPlaceRider = ByImage(0x8254ED68, 0x825792F0);
 // (player): the same for the driver's seat; multiplayer's for any seat
-constexpr uint32_t kPlaceDriver = ByImage(0x8254E1D0, 0x825787E8);
 constexpr uint32_t kPlacePassenger = 0x8254D3C8;  // (player): the same, turning the view with the parent
 // set while the client frame runs the player's vehicle think
 constexpr uint32_t kInClientFrame = ByImage(0x82A2A0DC, 0x82BCBDB0);
@@ -74,7 +69,7 @@ constexpr uint32_t kVehicleOrigin = 0xC0;
 constexpr uint32_t kVehicleAngles = 0xE0;
 constexpr uint32_t kVehicleVelocity = 0x100;
 constexpr uint32_t kDefIndex = 0x178;  // short
-// the aim kAimBones draws: turret, barrel, gunner turret, gunner barrel, steering; multiplayer's two more after
+// the aim Game_AimBones draws: turret, barrel, gunner turret, gunner barrel, steering; multiplayer's two more after
 constexpr uint32_t kSinglePlayerAim[] = {0x410, 0x414, 0x420, 0x424, 0x430};
 constexpr uint32_t kMultiplayerAim[] = {0x3F0, 0x3F4, 0x400, 0x404, 0x410, 0x414, 0x418};
 constexpr std::span<const uint32_t> kAimAngles = kMultiplayer ? std::span<const uint32_t>(kMultiplayerAim)
@@ -137,7 +132,7 @@ Pose EntityPose(uint32_t entity) { return ReadPose(entity + kOrigin, entity + kA
 
 void Place(PPCContext& ctx, uint32_t entity, uint32_t vehicle) {
     uint32_t origin = vehicle + kVehicleOrigin;
-    CallGuest(ctx, kPlaceVehicle, {entity, origin, vehicle + kVehicleAngles, vehicle + kVehicleVelocity});
+    CallGuest(ctx, SYM(Game_PlaceVehicle), {entity, origin, vehicle + kVehicleAngles, vehicle + kVehicleVelocity});
 }
 
 Aim ReadAim(uint32_t vehicle) {
@@ -223,7 +218,7 @@ void Show(uint32_t entity, VehicleSteps& s, PPCContext& ctx) {
     for (size_t i = 0; i < kAimAngles.size(); i++) drawn[i] = LerpAngle(s.aim_before[i], s.aim_after[i], t);
     WriteAim(s.vehicle, drawn);
     uint32_t seed = R32(kRandSeed);
-    CallGuest(ctx, kAimBones, {entity});
+    CallGuest(ctx, SYM(Game_AimBones), {entity});
     W32(kRandSeed, seed);
     WriteAim(s.vehicle, s.aim_after);
     // read when drawn, so it stays drawn until the next frame
@@ -242,7 +237,7 @@ void Restore(uint32_t entity, VehicleSteps& s, PPCContext& ctx) {
     if (Physical(s.vehicle)) return;
     Place(ctx, entity, s.vehicle);
     LoadReal(entity, s.real);
-    CallGuest(ctx, kLinkEntity, {entity});
+    CallGuest(ctx, SYM(Game_LinkEntity), {entity});
 }
 
 // a drawn vehicle where it really is, unless something moved it since
@@ -264,12 +259,12 @@ bool PlacePlayer(PPCContext& ctx, uint32_t player) {
     uint32_t client = R32(player + kClient);
     if (R32(client + kNoclip) || R32(client + kUfo)) return false;
     if (kMultiplayer) {
-        CallGuest(ctx, kPlaceDriver, {player});
+        CallGuest(ctx, SYM(Game_PlaceDriver), {player});
         return true;
     }
     bool driving = (R32(client + kClientFlags) & kInVehicle) && !R32(client + kSeat);
     if (driving) {
-        CallGuest(ctx, kPlaceDriver, {player});
+        CallGuest(ctx, SYM(Game_PlaceDriver), {player});
         return true;
     }
     CallGuest(ctx, kPlacePassenger, {player});
@@ -284,7 +279,7 @@ void RestoreRiders(PPCContext& ctx) {
         if (!SamePose(EntityPose(entity), r.shown)) continue;
         LoadReal(entity, r.real);
         if (entity == Player() && !kMultiplayer) SetViewOrigin(entity, r.real.pose.origin);
-        CallGuest(ctx, kLinkEntity, {entity});
+        CallGuest(ctx, SYM(Game_LinkEntity), {entity});
     }
     g_riders.clear();
 }
@@ -336,7 +331,7 @@ void ShowRiders(PPCContext& ctx) {
         r.handle = HandleOf(entity);
         SaveReal(entity, r.real);
         if (entity != Player()) {
-            CallGuest(ctx, kPlaceRider, {entity});
+            CallGuest(ctx, SYM(Game_PlaceRider), {entity});
         } else if (!PlacePlayer(ctx, entity)) {
             continue;
         }

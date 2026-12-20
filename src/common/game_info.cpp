@@ -19,7 +19,9 @@ const app::GameInfo app::kGame = {
     .images = {{"default.xex", "CoD3"}, {"codmp_xenonf.xex", "CoD3mp"}},
     // French first, the language the game falls back to without the console's (82458798)
     .releases = {{"default.xex", "6f9247bb74c4006632a8556dcd1d41332139ff83", nullptr, L"Call of Duty 3 (Europe)",
-                  nullptr, {app::kFrench, app::kItalian, app::kSpanish}}},
+                  nullptr, {app::kFrench, app::kItalian, app::kSpanish}},
+                 {"codmp_xenonf.xex", "758c31d57488502bdef19b5c016a97adfd81c28a", "mp_eu.toml",
+                  L"Call of Duty 3 (Europe)", nullptr, {app::kFrench, app::kItalian, app::kSpanish}}},
     .options = {},
     .load = cod3::LoadSettings,
     .save = cod3::SaveSettings,

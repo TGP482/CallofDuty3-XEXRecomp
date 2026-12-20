@@ -1,0 +1,243 @@
+# Recompiler input for the European release's codmp_xenonf.xex, a release of the multiplayer image config/mp.toml
+# names: its names at the European build's addresses
+
+[xex]
+path = "assets/codmp_xenonf.xex"
+title = 0x415607E1
+entry = 0x823140C8
+xdk = 3424
+out = "generated/mp_eu"
+partitions = 32
+library = "CoD3mp.dll"  # the same executable's DLL
+release_of = "mp.toml"
+
+# extra entry points: XDK library functions the host does not replace, by library
+[functions]
+"0x822B5770" = "D3D::SetFVF"
+"0x822B7FD8" = "D3D::SetStreamSource"
+"0x822C65D0" = "D3D::Clear"         # ClearF per rect, colour as a float4
+"0x822C10A0" = "D3D::BlockOnFence"  # waits a turn at a time through D3D_WaitForGpu
+"0x822C9EA0" = "D3D::LoadLiterals"  # a shader's float literals loaded by the GPU at the draw
+"0x822CCF48" = "D3D::InitializeEngines"
+"0x822C0B88" = "D3D::SubmitIndirect"
+"0x822C7778" = "D3D::EndCommandBuffer"
+"0x822C22C0" = "D3D::EndVertices"
+
+# functions the host replaces or calls by name, 0 where the image has none
+[symbols]
+# the C runtime's setjmp and longjmp
+Crt_SetJmp                           = 0x82322010
+Crt_LongJmp                          = 0x8231E400
+# Direct3D 9, drawn by the host
+D3D_InterruptHandler                 = 0x822C0638
+D3D_MakeSpace                        = 0x822C16D8
+D3D_WaitForGpu                       = 0x822BAEB0  # a turn of BlockOnFence 822C10A0's wait, 1 to go on
+D3DDevice_BeginCommandBuffer         = 0x822C6B38  # called by 82167D68
+D3DDevice_BeginIndexedVertices       = 0  # not linked
+D3DDevice_BeginTiling                = 0x822C7BD0
+D3DDevice_BeginVertices              = 0x822C1E10
+D3DDevice_ClearF                     = 0x822C6220
+D3DDevice_CreatePixelShader          = 0x822B55A8
+D3DDevice_CreateVertexShader         = 0x822B56A0
+D3DDevice_DrawIndexedTessellatedVertices = 0x822C3058  # materials with a tessellation mode (82158EB4)
+D3DDevice_DrawIndexedVertices        = 0x822C2748
+D3DDevice_DrawIndexedVerticesUP      = 0  # not linked
+D3DDevice_DrawTessellatedVertices    = 0x822C2BC0
+D3DDevice_DrawVertices               = 0x822C2340
+D3DDevice_DrawVerticesUP             = 0x822C22E0
+D3DDevice_EndTiling                  = 0x822C80C8
+D3DDevice_GpuBeginShaderConstantF4   = 0x822C7928  # the same constants outside one
+D3DDevice_GpuLoadShaderConstantF4    = 0x822C79C8  # the view's constants in a command buffer (82166520)
+D3DDevice_InsertCallback             = 0x822C19B8
+D3DDevice_QueryBufferSpace           = 0  # not linked
+D3DDevice_Resolve                    = 0x822BED10
+D3DDevice_RunCommandBuffer           = 0x822C7180  # (device, command buffer, predication bits)
+D3DDevice_SetCommandBufferPredication = 0x822C6FC8  # one load for each of the three frames' buffers (82166504)
+D3DDevice_SetGammaRamp               = 0x822B8218  # 822B82B8 is the PWL one
+D3DDevice_SetPredication             = 0x822C7A48
+D3DDevice_SetViewport                = 0x822B7D98  # (device, viewport)
+D3DDevice_Swap                       = 0x822C3948
+D3DQuery_GetData                     = 0x822BC2B0
+D3DQuery_Issue                       = 0x822BC0B0
+D3DTexture_LockRect                  = 0x822BA680  # puts face 0 before the level, then 822B9F18
+D3DTexture_UnlockRect                = 0x822B8CA0
+D3DXLoadSurfaceFromSurface           = 0x822D3E38  # the title (8215E110) and D3DX call it
+# XAudio, mixed by the host: FMOD's output uses it
+XAudioCreateSourceVoice              = 0x8228EBF0
+XAudioCreateSubmixVoice              = 0x8228EC50
+XAudioGetMasteringVoice              = 0x8228EB68
+XAudioInitialize                     = 0x8228EA10
+XAudioRegisterEffects                = 0  # not linked, as the other names at 0 here
+XAudioRegisterRenderCallback         = 0
+XAudioShutDown                       = 0x8228EAE8
+XAudioStartDeferredVoices            = 0
+XAudioSourceVoice_Discontinuity      = 0x8228E758
+XAudioSourceVoice_FlushPackets       = 0
+XAudioSourceVoice_GetPacketPosition  = 0x8228E7C0
+XAudioSourceVoice_GetStreamPosition  = 0x8228E8C8
+XAudioSourceVoice_SetFormat          = 0
+XAudioSourceVoice_SetPacketLoopCount = 0x8228E870
+XAudioSourceVoice_SetPacketPosition  = 0x8228E818
+XAudioSourceVoice_SetPitch           = 0x8228E998
+XAudioSourceVoice_Start              = 0x8228E6B8
+XAudioSourceVoice_StartInner         = 0x82294CE0  # Start calls it
+XAudioSourceVoice_SubmitPacket       = 0x8228E658
+XAudioUnregisterEffects              = 0
+XAudioUnregisterRenderCallback       = 0
+XAudioVoice_AddRef                   = 0x8228E410
+XAudioVoice_GetVoiceState            = 0x8228E600  # slot 0x30
+XAudioVoice_GetVolume                = 0
+XAudioVoice_Release                  = 0x8228E478
+XAudioVoice_SetEffectParam           = 0x8228E4E0
+XAudioVoice_SetEffectState           = 0
+XAudioVoice_SetVoiceOutput           = 0x8228E550  # slot 0x24
+XAudioVoice_SetVoiceOutputVolume     = 0x8228E5A8  # slot 0x28
+XAudioVoice_SetVolume                = 0x8228E920
+XAudioVoice_Stop                     = 0x8228E700  # slot 0x3C
+# title relaunch: single player and the dashboard
+XLaunchNewImage                      = 0x82312BC0
+# keyboard and mouse, in src/common: commands.cpp, mouse_look.cpp and stick_look.cpp
+Game_AimAssist                       = 0x824ABD78
+Game_BuildCommand                    = 0x8252C860  # (command out) from the buttons
+Game_ProfileDefaults                 = 0x82506F30  # (options)
+Game_StickLook                       = 0x8252B630  # (command)
+Game_UseHeld                         = 0x8256B530  # (player)
+# prompts and texts, in src/common: key_prompts.cpp, live_prompts.cpp and pc_wording.cpp
+Game_DrawLine                        = 0x824EC848  # (line, text, font, ...) a line of text, pictures between
+Game_DrawText                        = 0x824F79E8  # (text, first line, last line)
+Game_FindText                        = 0x8254B308  # (texts, name)
+Game_SetPrompt                       = 0x824F7758  # (text, characters)
+Game_SetText                         = 0x824F74C8  # (text, characters)
+Game_TextRecord                      = 0x82548C20  # (texts, name's hash)
+Game_TranslatePrompt                 = 0x824D6D00  # (text object, text), FEMultiLineText slot 0x174
+Game_WrapPrompt                      = 0x824F7660  # (text, string, width)
+Game_WrapText                        = 0x824F7368  # (text, string, width)
+# screen, HUD and menus, in src/common: widescreen.cpp, hud.cpp, aspect.cpp, fov.cpp, screen_quads.cpp, resolution.cpp,
+# fps_counter.cpp and menu_mouse.cpp; 0 where multiplayer has none
+Game_AddQuad                         = 0x82142988  # (quad) nglListAddQuad
+Game_AddString                       = 0x8214CE30  # (font, text, x, y, z, colour, x scale, y scale) nglListAddString
+Game_AimMark                         = 0  # a mark in the middle while aiming
+Game_Crosshair                       = 0x8245DAA8
+Game_CrosshairMarks                  = 0x8244A310  # four marks at 45 degrees
+Game_CrosshairSides                  = 0x8245C4D0
+Game_DrawDialogBox                   = 0x824E8660  # (dialog box)
+Game_DrawMenuRow                     = 0x820BC438  # (row) FEMenuEntry draw
+Game_DrawMode                        = 0x82142DE8  # (modes, count)
+Game_FrameView                       = 0x8245CE70  # the frame's fov, look speed and model detail
+Game_HitIndicator                    = 0x82459708
+Game_HudAmmo                         = 0x824D93F0  # (widget)
+Game_HudCompass                      = 0x824F06E8  # (widget)
+Game_HudGrenades                     = 0x824F27F0  # (widget)
+Game_HudHint                         = 0x824D8DF0  # (widget)
+Game_HudJeepMap                      = 0x824D8E90  # (widget)
+Game_HudMessages                     = 0  # (widget)
+Game_HudStance                       = 0x824FB5D8  # (widget)
+Game_HudTankHealth                   = 0x824F9EC8  # (widget)
+Game_HudTanks                        = 0x824F9940  # (widget)
+Game_HudWeaponName                   = 0x824D92F8  # (widget)
+Game_LayOutLines                     = 0x824F7050  # (text, characters, width, _)
+Game_LinePiece                       = 0x824D7358  # (text, _, font, scale)
+Game_MenuFrame                       = 0x824DCF00  # (menu system)
+Game_ModelBone                       = 0x824470B8  # (model, bone, out origin and axes)
+Game_Present                         = 0x82146F38  # nglPresent
+Game_QuadCorner                      = 0x821425F8  # (quad, corner, x, y)
+Game_SceneView                       = 0x82443478  # (scene view)
+Game_Scope                           = 0x82459A50
+Game_ScreenQuad                      = 0x8216BD40  # (command)
+Game_StringSize                      = 0x8214CA50  # (font, text, out width, out height, x scale, y scale)
+Game_Subtitles                       = 0x824ED268  # (widget)
+Game_TextInLanguage                  = 0  # (texts, name)
+Game_TextWidth                       = 0x824ECAA8  # (FEText)
+Game_ViewAspect                      = 0x82143F10  # (aspect)
+Game_ViewFov                         = 0x824538C0  # the view's fov in f1
+Game_WeaponSway                      = 0x82457610  # (out x, out y)
+# graphics, general and vehicle controls, in src/common: draw_distance.cpp, shadows.cpp, dynamic_lights.cpp,
+# smoke_edges.cpp, grass.cpp, depth_of_field.cpp, flares.cpp, materials.cpp, particles.cpp, particle_steps.cpp,
+# blood.cpp, objective_glow.cpp, game_console.cpp and vehicles.cpp
+Game_AddLight                        = 0x82167E28  # (type, light, lists)
+Game_AgeLights                       = 0x82432BE0  # (lights, seconds)
+Game_DrawFlares                      = 0x82477080
+Game_DrawLevel                       = 0x82448470
+Game_DrawScene                       = 0x82448AC8  # (view)
+Game_EmitterInterval                 = 0x82110F18  # (table, distance)
+Game_EmitterIntervalFar              = 0x82110F78  # (distance, index out)
+Game_EntityFrustum                   = 0x824395A0
+Game_GlowMaterial1                   = 0x8216E598
+Game_GlowMaterial2                   = 0x8216E708
+Game_GlowMaterial3                   = 0x8216E8C8
+Game_MaterialConstants               = 0x8216DDB8
+Game_MaterialLights                  = 0x8215A118
+Game_MaterialState                   = 0x8216CCB8
+Game_MaterialTextures                = 0x8216E2A0
+Game_MeshDetail                      = 0x821645B0  # (mesh, flags, _, centre)
+Game_ParticleSetUp1                  = 0x82118F30  # (draw, matrix), one per kind of particle
+Game_ParticleSetUp2                  = 0x8211A780
+Game_ParticleSetUp3                  = 0x8211BE88
+Game_ParticleSetUp4                  = 0x8211D670
+Game_ParticleSetUp5                  = 0x8211EE30
+Game_ParticleSetUp6                  = 0x82120618
+Game_ParticleSetUp7                  = 0x82121DD8
+Game_ParticleSetUp8                  = 0x82123598
+Game_ParticleTargets                 = 0x8243BDE8
+Game_Print                           = 0x82544958  # (format, ...) Com_Printf, its body compiled out
+Game_QueueGrass                      = 0x8240C8F0  # (grass)
+Game_ReadSticks                      = 0x825433F8
+Game_RestoreDepth                    = 0x82169F08  # (depth texture)
+Game_RunCommands                     = 0x824A2898
+Game_SceneDepthAt                    = 0x82438EA0  # (x, y)
+Game_ScreenTarget                    = 0x8214D938
+Game_SetDepthOfField                 = 0x82573F10
+Game_StartEffect                     = 0x8243B928  # (owner, effect, place, ...)
+Game_TreeDetail                      = 0  # (tree)
+Game_VehicleCamera                   = 0x82458968  # (camera, player)
+Game_VehicleControl                  = 0x82482A70  # (layout, port, control)
+Game_VehicleSteer                    = 0x824829E0  # (layout, port, steering, x out, y out)
+# vehicle and physics frame steps, in src/common: vehicle_steps.cpp and physics_steps.cpp; mp/run_frame.cpp
+Game_PhysicsFrame                    = 0x8242C9B0  # f1 seconds: physics objects, constraints and ragdolls
+Game_PhysicsObjects                  = 0x82426BB8  # f1 seconds: each physics step
+Game_RagdollStep                     = 0x82425E48  # (ragdoll, entity) f1 seconds
+Game_RunFrame                        = 0x82593E08  # (msec) G_RunFrame
+Game_VehicleThink                    = 0x82591BF8  # (entity, msec), think 24
+Game_WheelStep                       = 0x8242B9E8  # (physics vehicle) f1 seconds
+# called by the host, in src/common: blood.cpp, game_console.cpp, game_text.cpp, hud.cpp, menu_mouse.cpp,
+# physics_steps.cpp and vehicle_steps.cpp
+Game_AddCommandText                  = 0x8247FAE8  # (text) to the command text run each frame
+Game_AimBones                        = 0x82570610  # (entity) turret, barrel and wheel bones
+Game_CloseBox                        = 0x824E8448  # (dialogs)
+Game_DrawPanel                       = 0x824D7BB0  # (panel)
+Game_FindEffect                      = 0x82440378  # (name)
+Game_Font                            = 0x824EAED8  # the game's font
+Game_LinkEntity                      = 0x825307D8  # (entity)
+Game_ListStepUp                      = 0x824DE060  # FEMenu's own step up, in a list of rows
+Game_NarrowQuad                      = 0x824E0FA8  # (quad, narrower or wider, around x)
+Game_PlaceDriver                     = 0x825788A0  # (player)
+Game_PlaceObject                     = 0x824A24D8  # (entity) from its physics matrix
+Game_PlaceRider                      = 0x825793A8  # (entity) on its parent's tag
+Game_PlaceVehicle                    = 0x82561BD8  # (entity, origin, angles, velocity)
+Game_ShowAnswer                      = 0x824D5180  # (box, answer) lights it
+
+[data]
+
+# the right stick's vertical turn at full speed, in src/common/stick_look.cpp
+[[hook]]
+at = 0x8252B84C
+call = "FullVerticalTurn"
+after = true
+regs = ["f30"]
+
+# switches on a 0xC88 byte record's +0xAC (3 to 8) the analysis does not bound: the index is loaded in the window
+[[switch]]
+at = 0x8244E360
+targets = [0x8244E37C, 0x8244E388, 0x8244E398, 0x8244E3B0, 0x8244E3CC, 0x8244E3E4]
+
+[[switch]]
+at = 0x8244E72C
+targets = [0x8244E748, 0x8244E754, 0x8244E770, 0x8244E784, 0x8244E7A4, 0x8244E7C0]
+
+[[switch]]
+at = 0x82459854
+targets = [0x82459870, 0x82459884, 0x82459894, 0x824598C8, 0x824598FC, 0x82459908]
+
+[[switch]]
+at = 0x824E37C4
+targets = [0x824E37E0, 0x824E37E0, 0x824E37E8, 0x824E37E8, 0x824E37E8, 0x824E37E8]

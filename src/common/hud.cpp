@@ -63,7 +63,6 @@ struct TextScale {
 std::unordered_map<uint32_t, TextScale> g_hud_texts;  // the game's own scales of the texts the PC HUD shrinks
 
 // PanelQuad
-constexpr uint32_t kNarrowQuad = ByImage(0x824C7AE0, 0x824E0EF0);  // (quad, narrower or wider, around x)
 constexpr uint32_t kQuadParts = 32;
 constexpr uint32_t kQuadPartCount = 40;
 constexpr uint32_t kPartCorners = 16;
@@ -154,7 +153,7 @@ void NarrowHintIcon(PPCContext& ctx, uint32_t widget) {
     uint32_t quad = R32(widget + kHintIcons + shown * 4);
     if (!IsStretchedIcon(quad)) return;
     ctx.f[1] = 320;
-    CallGuest(ctx, kNarrowQuad, {quad, 1});
+    CallGuest(ctx, SYM(Game_NarrowQuad), {quad, 1});
 }
 
 TextScale ReadScale(uint32_t text) { return {GF(text + kTextScaleX), GF(text + kTextScaleY)}; }
