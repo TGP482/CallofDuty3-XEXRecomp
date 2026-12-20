@@ -119,7 +119,7 @@ void Flip(bool& on, int step) {
     if (step) on = StepIndex(on, step, 2) != 0;
 }
 
-enum class Kind : uint8_t { Heading, Value, Bind, Level };
+enum class Kind : uint8_t { Heading, Value, Bind, Level, Text };
 
 struct Row {
     Kind kind;
@@ -173,6 +173,7 @@ enum RowId {
     kSensitivity,
     kInvincibility,
     kInfiniteAmmo,
+    kJoinIp,
 };
 
 constexpr Row kSettingsRows[] = {
@@ -243,6 +244,8 @@ constexpr Row kMultiplayerRows[] = {
     {Kind::Value, kPauseOnFocusLoss, "PAUSE ON FOCUS LOSS"},
     {Kind::Value, kLanguage, "LANGUAGE"},
     {Kind::Value, kAudioOutput, "AUDIO OUTPUT"},
+    {Kind::Heading, -1, "SYSTEM LINK"},
+    {Kind::Text, kJoinIp, "JOIN IP"},
     {Kind::Heading, -1, "INPUT DEVICES"},
     {Kind::Value, kPlayer1, "PLAYER 1"},
     {Kind::Value, kVibration, "VIBRATION STRENGTH"},
@@ -796,6 +799,36 @@ int OptionRow(const char* label, const char* value) {
     return step;
 }
 
+// label left, the host's address typed where the arrows and value sit, saved as each key changes it
+void JoinRow(const char* label) {
+    static char typed[64] = {};
+    static std::string shown;
+    if (shown != app::Get().join_ip) {
+        shown = app::Get().join_ip;
+        std::snprintf(typed, sizeof(typed), "%s", shown.c_str());
+    }
+    const ImGuiStyle& style = ImGui::GetStyle();
+    float row_w = ImGui::GetContentRegionAvail().x;
+    float row_h = ImGui::GetFrameHeight();
+    float box_w = row_h * 2 + ImGui::GetFontSize() * kValueEms + style.ItemSpacing.x * 2;
+    float row_x = ImGui::GetCursorPosX();
+    float row_y = ImGui::GetCursorPosY();
+    ImGui::SetCursorPos(ImVec2(row_x + style.ItemInnerSpacing.x, row_y));
+    ImGui::AlignTextToFramePadding();
+    ImGui::PushStyleColor(ImGuiCol_Text, kText);
+    ImGui::TextUnformatted(label);
+    ImGui::PopStyleColor();
+    ImGui::SetCursorPos(ImVec2(row_x + row_w - box_w, row_y));
+    ImGui::SetNextItemWidth(box_w);
+    ImGui::PushID(label);
+    if (ImGui::InputText("##text", typed, sizeof(typed))) {
+        app::Get().join_ip = typed;
+        shown = typed;
+        Changed(false);
+    }
+    ImGui::PopID();
+}
+
 // a row that is picked, with Enter or a click
 bool LevelRow(const char* label) {
     ImVec2 size(ImGui::GetContentRegionAvail().x, ImGui::GetFrameHeight());
@@ -967,6 +1000,10 @@ void DrawRows(int page) {
         }
         if (r.kind == Kind::Bind) {
             DrawBind(r);
+            continue;
+        }
+        if (r.kind == Kind::Text) {
+            JoinRow(r.label);
             continue;
         }
         if (r.kind == Kind::Level) {

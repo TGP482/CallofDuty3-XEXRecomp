@@ -61,6 +61,7 @@ This port was created using the [Xbox 360 XEX Recomp](https://github.com/TGP482/
 - **Pause On Focus Loss** - Pauses the game and its sound while the window is in the background or minimized.
 - **Language** - Choose between Automatic, which follows the Windows display language, English, French, German, Italian and Spanish.
 - **Audio Output** - Choose between Automatic, which follows the speakers set up in Windows, Mono, 2.0 Stereo and 5.1 Surround.
+- **System Link Support** - System Link can be played online by directly connecting to a friend's IP address, or over LAN.
 
 ### Textures
 - **Texture Replacement** - Replaces the game's textures with the `.dds` or `.png` images in the `textures\replacement` folder beside the exe.
@@ -70,6 +71,23 @@ This port was created using the [Xbox 360 XEX Recomp](https://github.com/TGP482/
 ### Miscellaneous
 - **Custom Menu Cursor** - Place a `cursor.png` (or `cursor.dds`) beside the exe to replace the Windows arrow in the game's menus.
 - **Boot Splash** - Place a `splash.png` (or `.bmp`) beside the exe to display a splash screen at launch.
+
+## Playing Online
+System Link can be played online by connecting directly to the host's IP address. No third-party programs are needed.
+- Press F10 by default to open the Settings overlay.
+- Enter the host's IP address in **Join IP**.
+- From the System Link menu, join the host's session from the list.
+
+### Hosting a Game Session
+As the host, you must port forward the following ports on your router so other players can connect to you:
+
+| Protocol | Port  |
+|----------|-------|
+| UDP      | 3074  |
+| UDP      | 50000 |
+
+> [!TIP]
+> If you're unable to port forward, such as when your connection is behind CGNAT, or would like to keep your IP address private, you can use a virtual LAN service to play together instead.
 
 ## System Requirements
 
