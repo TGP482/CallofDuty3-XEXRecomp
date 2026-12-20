@@ -42,6 +42,7 @@ constexpr uint32_t kOldAngles = 0x48;
 constexpr uint32_t kNewAngles = 0x54;  // the think's copy of kAngles
 constexpr uint32_t kOrigin = 0x150;
 constexpr uint32_t kAngles = 0x160;
+constexpr uint32_t kRagdollRecord = 0x208;
 constexpr uint32_t kActor = 0x214;
 constexpr uint32_t kLinkedTo = 0x394;  // its link to a parent, which places it after the frame's thinks
 constexpr uint32_t kFlags = 0x278;
@@ -51,6 +52,9 @@ constexpr uint8_t kCorpseType = 13;  // entity type byte at +0
 
 // actor
 constexpr uint32_t kActorMsec = 0x320;
+
+// ragdoll record
+constexpr uint32_t kLiveRagdoll = 0x568;  // 0 without one
 
 // an animation pass the frame ran for a soldier, run in its steps instead
 struct HeldAnim {
@@ -78,6 +82,13 @@ Pose ActorPose(uint32_t entity) { return ReadPose(entity + kOrigin, entity + kAn
 void SetActorPose(uint32_t entity, const Pose& p) {
     WritePose(entity + kOrigin, entity + kAngles, p);
     for (uint32_t i = 0; i < 3; i++) StoreFloat(entity + kNewAngles + i * 4, p.angles[i]);
+}
+
+// a live ragdoll places the entity at its pelvis each physics step, with bones from there, while the soldier thinks on
+// for half a second; its steps leave it where the ragdoll put it
+bool Ragdolled(uint32_t entity) {
+    uint32_t record = R32(entity + kRagdollRecord);
+    return record && R32(record + kLiveRagdoll);
 }
 
 // built from the step's animation and kept, as they are drawn only after the frame
@@ -196,7 +207,7 @@ PPC_FUNC(sub_8256D3E0) {
     AdvanceClock(msec);
     uint32_t frame = R32(kFrameCount);
     for (auto& [entity, s] : g_actors) {
-        if (s.thought + 1 != frame) continue;
+        if (s.thought + 1 != frame || Ragdolled(entity)) continue;
         RestoreBones(entity, s.bones);
         // only where it was drawn and untouched since
         if (!SamePose(ActorPose(entity), s.shown)) continue;
@@ -220,7 +231,8 @@ PPC_FUNC(sub_8256D3E0) {
         it = g_actors.erase(it);
     }
     for (auto& [entity, s] : g_actors) {
-        if (s.thought == frame && R32(entity + kThink) == kActorThink) Show(entity, s, ctx, base);
+        bool placed_by_steps = R32(entity + kThink) == kActorThink && !Ragdolled(entity);
+        if (s.thought == frame && placed_by_steps) Show(entity, s, ctx, base);
     }
     // step bones kept before physics draws its wheels, which RestorePhysics puts back after the vehicles' own
     KeepVehicleBones();
