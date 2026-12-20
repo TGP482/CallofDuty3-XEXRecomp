@@ -2,6 +2,7 @@
 #pragma once
 #include <algorithm>
 #include <bit>
+#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
@@ -40,6 +41,8 @@ struct Clock {
     int waiting_ms = 0;  // since the last step
     int phase = 0;
     std::vector<int> due;  // this frame's steps in ms
+    double uncounted_ms = 0.0;  // real time the game's whole ms frames have not counted yet
+    std::chrono::steady_clock::time_point last{};
 };
 
 inline Clock g_clock;  // game thread only
@@ -49,6 +52,11 @@ inline int NextStep() { return (g_clock.phase + 1) % 3 ? 17 : 16; }
 
 // once a game frame, before anything steps
 inline void AdvanceClock(int msec) {
+    auto now = std::chrono::steady_clock::now();
+    double real_ms = std::chrono::duration<double, std::milli>(now - g_clock.last).count();
+    g_clock.last = now;
+    // held within a ms, so a hitch, a pause or a timescale only saturates it
+    g_clock.uncounted_ms = std::clamp(g_clock.uncounted_ms + real_ms - msec, 0.0, 1.0);
     g_clock.due.clear();
     g_clock.waiting_ms += std::min(msec, kLongestFrameMs);
     while (g_clock.waiting_ms >= NextStep()) {
@@ -59,8 +67,10 @@ inline void AdvanceClock(int msec) {
     }
 }
 
-// how far the frame is drawn from the last step to the next
-inline float Between() { return float(g_clock.waiting_ms) / float(NextStep()); }
+// how far the frame is drawn from the last step to the next, by real time as frames are whole ms
+inline float Between() {
+    return std::min(1.0f, float((g_clock.waiting_ms + g_clock.uncounted_ms) / NextStep()));
+}
 
 inline uint32_t HandleOf(uint32_t entity) { return kernel::R32(entity + kHandle); }
 
