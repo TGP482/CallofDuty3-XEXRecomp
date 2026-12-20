@@ -2,20 +2,23 @@
 // in steps of the console's pixels that show as a comb at a higher resolution.
 #include <bit>
 
+#include "common/image.h"
 #include "kernel/memory.h"
 #include "xdk/hle.h"
 
 using kernel::R32;
 using kernel::W32;
 
-PPC_EXTERN_FUNC(__imp__sub_8213E3A0);
-PPC_EXTERN_FUNC(__imp__sub_824243C8);
+PPC_EXTERN_FUNC(GUEST_ORIG(Game_ScreenTarget));
+PPC_EXTERN_FUNC(GUEST_ORIG(Game_ParticleTargets));
 
 namespace {
 
+using cod3::ByImage;
+
 // how far the picture's copy shifts its quad, in half pixels of the screen
-constexpr uint32_t kPictureShiftX = 0x82001904;
-constexpr uint32_t kPictureShiftY = 0x82001900;
+constexpr uint32_t kPictureShiftX = ByImage(0x82001904, 0x820019A4);
+constexpr uint32_t kPictureShiftY = ByImage(0x82001900, 0x820019A0);
 
 // the console's 1.9374 halved, as the source is now the size of the screen
 constexpr float kPictureShift = 0.9687f;
@@ -27,17 +30,17 @@ void StoreFloat(uint32_t at, float v) { W32(at, std::bit_cast<uint32_t>(v)); }
 }  // namespace
 
 // makes the particles' targets, half the size of the screen
-PPC_FUNC(sub_824243C8) {
+PPC_FUNC(GUEST(Game_ParticleTargets)) {
     StoreFloat(kPictureShiftX, -kPictureShift);
     StoreFloat(kPictureShiftY, kPictureShift);
     g_making_targets = true;
-    __imp__sub_824243C8(ctx, base);
+    GUEST_ORIG(Game_ParticleTargets)(ctx, base);
     g_making_targets = false;
 }
 
 // the screen's target, its width and height first
-PPC_FUNC(sub_8213E3A0) {
-    __imp__sub_8213E3A0(ctx, base);
+PPC_FUNC(GUEST(Game_ScreenTarget)) {
+    GUEST_ORIG(Game_ScreenTarget)(ctx, base);
     if (!g_making_targets) return;
     static const uint32_t doubled = mem::AllocSystem(8);
     uint32_t screen = uint32_t(ctx.r[3]);

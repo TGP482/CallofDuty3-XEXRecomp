@@ -293,7 +293,9 @@ PPC_FUNC(GUEST(Game_DrawMenuRow)) {
 
 namespace {
 
-void DrawText(PPCContext& ctx, uint32_t text, bool selected) { CallGuest(ctx, Slot(text, kDrawText), {text, selected}); }
+void DrawText(PPCContext& ctx, uint32_t text, bool selected) {
+    CallGuest(ctx, Slot(text, kDrawText), {text, selected});
+}
 
 // the answers are noted where they are drawn while the box is up
 void DrawAnswers(PPCContext& ctx, uint32_t box, uint32_t texts, uint32_t count, uint32_t selected) {

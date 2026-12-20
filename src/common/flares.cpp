@@ -7,6 +7,7 @@
 #include <cfloat>
 #include <mutex>
 
+#include "common/image.h"
 #include "kernel/memory.h"
 #include "xdk/hle.h"
 
@@ -14,37 +15,39 @@ using kernel::CallGuest;
 using kernel::R32;
 using kernel::W32;
 
-PPC_EXTERN_FUNC(__imp__sub_82152000);
-PPC_EXTERN_FUNC(__imp__sub_82420F48);
-PPC_EXTERN_FUNC(__imp__sub_8245C208);
+PPC_EXTERN_FUNC(GUEST_ORIG(Game_RestoreDepth));
+PPC_EXTERN_FUNC(GUEST_ORIG(Game_SceneDepthAt));
+PPC_EXTERN_FUNC(GUEST_ORIG(Game_DrawFlares));
 
 namespace {
 
-constexpr uint32_t kCreateQuery = 0x822ED158;  // (device, type, count)
-constexpr uint32_t kIssueQuery = 0x822ED390;   // (query, 2 begins, 1 ends)
-constexpr uint32_t kQueryData = 0x822ED590;    // (query, out, bytes, flags), 0 once done
+using cod3::ByImage;
+
+constexpr uint32_t kCreateQuery = ByImage(0x822ED158, 0x822BBE78);  // (device, type, count)
+constexpr uint32_t kIssueQuery = ByImage(0x822ED390, 0x822BC0B0);   // (query, 2 begins, 1 ends)
+constexpr uint32_t kQueryData = ByImage(0x822ED590, 0x822BC2B0);    // (query, out, bytes, flags), 0 once done
 constexpr uint32_t kOcclusion = 9;
 
-constexpr uint32_t kSetPixelShader = 0x822E61A8;
-constexpr uint32_t kSetDepthWrite = 0x822E7398;
-constexpr uint32_t kSetDepthTest = 0x822E73C8;
-constexpr uint32_t kSetColourWrite = 0x822E7928;
-constexpr uint32_t kDrawVertices = 0x820D0C48;  // (primitive, count, vertices, format)
+constexpr uint32_t kSetPixelShader = ByImage(0x822E61A8, 0x822B4F70);
+constexpr uint32_t kSetDepthWrite = ByImage(0x822E7398, 0x822B6160);
+constexpr uint32_t kSetDepthTest = ByImage(0x822E73C8, 0x822B6190);
+constexpr uint32_t kSetColourWrite = ByImage(0x822E7928, 0x822B66F0);
+constexpr uint32_t kDrawVertices = ByImage(0x820D0C48, 0x820E2F50);  // (primitive, count, vertices, format)
 constexpr uint32_t kTriangleStrip = 6;
 constexpr uint32_t kGreaterEqual = 6;
 
-constexpr uint32_t kDevice = 0x8290F24C;
-constexpr uint32_t kBoundPixelShader = 0x825A2230;
-constexpr uint32_t kVertexFormat = 0x8290F910;  // position, colour, texture coordinate
+constexpr uint32_t kDevice = ByImage(0x8290F24C, 0x82A8C0FC);
+constexpr uint32_t kBoundPixelShader = ByImage(0x825A2230, 0x825B25D0);
+constexpr uint32_t kVertexFormat = ByImage(0x8290F910, 0x82A8CC54);  // position, colour, texture coordinate
 constexpr uint32_t kDeviceDepth = 10420;        // bit 2 writes, bits 4 to 6 the test
 constexpr uint32_t kDeviceColourWrite = 11588;
 
-constexpr uint32_t kLockRect = 0x822EB938;    // (texture, level, out locked rect, rect, flags)
-constexpr uint32_t kUnlockRect = 0x822E9F58;  // (texture, level)
-constexpr uint32_t kDepthCopy = 0x82A2ABDC;   // the scene's depth texture, width and height first
+constexpr uint32_t kLockRect = ByImage(0x822EB938, 0x822BA680);    // (texture, level, out locked rect, rect, flags)
+constexpr uint32_t kUnlockRect = ByImage(0x822E9F58, 0x822B8CA0);  // (texture, level)
+constexpr uint32_t kDepthCopy = ByImage(0x82A2ABDC, 0x82BCC8AC);   // the scene's depth texture, width and height first
 constexpr uint32_t kDepthCopyTexture = 20;
 
-constexpr uint32_t kView = 0x8290E9A4;
+constexpr uint32_t kView = ByImage(0x8290E9A4, 0x82A8C12C);
 constexpr uint32_t kViewNear = 1044;
 constexpr uint32_t kViewFar = 1048;
 
@@ -147,20 +150,20 @@ void MarkDepthRead(PPCContext& ctx) {
 }  // namespace
 
 // draws every flare
-PPC_FUNC(sub_8245C208) {
+PPC_FUNC(GUEST(Game_DrawFlares)) {
     g_drawing_flares = true;
-    __imp__sub_8245C208(ctx, base);
+    GUEST_ORIG(Game_DrawFlares)(ctx, base);
     g_drawing_flares = false;
 }
 
 // (x, y): how far the scene is there; a flare, r30, hides when that is less than its distance, f30
-PPC_FUNC(sub_82420F48) {
+PPC_FUNC(GUEST(Game_SceneDepthAt)) {
     float x = float(ctx.f[1]);
     float y = float(ctx.f[2]);
     bool on_screen = x >= 0 && x < kWidth && y >= 0 && y < kHeight;
     if (!g_drawing_flares || !on_screen) {
         MarkDepthRead(ctx);
-        __imp__sub_82420F48(ctx, base);
+        GUEST_ORIG(Game_SceneDepthAt)(ctx, base);
         return;
     }
     std::lock_guard lock(g_lock);
@@ -174,9 +177,9 @@ PPC_FUNC(sub_82420F48) {
 }
 
 // (depth texture): puts the scene's depth back, before anything see through
-PPC_FUNC(sub_82152000) {
+PPC_FUNC(GUEST(Game_RestoreDepth)) {
     uint32_t texture = uint32_t(ctx.r[3]);
-    __imp__sub_82152000(ctx, base);
+    GUEST_ORIG(Game_RestoreDepth)(ctx, base);
     std::lock_guard lock(g_lock);
     g_frame++;
     bool any = std::any_of(g_flares.begin(), g_flares.end(), [](const Flare& f) { return f.wanted; });

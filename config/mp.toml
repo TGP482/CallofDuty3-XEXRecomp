@@ -149,6 +149,47 @@ Game_TextWidth                       = 0x824EC9F0  # (FEText)
 Game_ViewAspect                      = 0x82143F10  # (aspect)
 Game_ViewFov                         = 0x82453810  # the view's fov in f1
 Game_WeaponSway                      = 0x82457560  # (out x, out y)
+# graphics, general and vehicle controls, in src/common: draw_distance.cpp, shadows.cpp, dynamic_lights.cpp,
+# smoke_edges.cpp, grass.cpp, depth_of_field.cpp, flares.cpp, materials.cpp, particles.cpp, particle_steps.cpp,
+# blood.cpp, objective_glow.cpp, game_console.cpp and vehicles.cpp
+Game_AddLight                        = 0x82167E28  # (type, light, lists)
+Game_AgeLights                       = 0x82432B30  # (lights, seconds)
+Game_DrawFlares                      = 0x82476FD0
+Game_DrawLevel                       = 0x824483C0
+Game_DrawScene                       = 0x82448A18  # (view)
+Game_EmitterInterval                 = 0x82110F18  # (table, distance)
+Game_EmitterIntervalFar              = 0x82110F78  # (distance, index out)
+Game_EntityFrustum                   = 0x824394F0
+Game_GlowMaterial1                   = 0x8216E598
+Game_GlowMaterial2                   = 0x8216E708
+Game_GlowMaterial3                   = 0x8216E8C8
+Game_MaterialConstants               = 0x8216DDB8
+Game_MaterialLights                  = 0x8215A118
+Game_MaterialState                   = 0x8216CCB8
+Game_MaterialTextures                = 0x8216E2A0
+Game_MeshDetail                      = 0x821645B0  # (mesh, flags, _, centre)
+Game_ParticleSetUp1                  = 0x82118F30  # (draw, matrix), one per kind of particle
+Game_ParticleSetUp2                  = 0x8211A780
+Game_ParticleSetUp3                  = 0x8211BE88
+Game_ParticleSetUp4                  = 0x8211D670
+Game_ParticleSetUp5                  = 0x8211EE30
+Game_ParticleSetUp6                  = 0x82120618
+Game_ParticleSetUp7                  = 0x82121DD8
+Game_ParticleSetUp8                  = 0x82123598
+Game_ParticleTargets                 = 0x8243BD38
+Game_Print                           = 0x825448A0  # (format, ...) Com_Printf, its body compiled out
+Game_QueueGrass                      = 0x8240C840  # (grass)
+Game_ReadSticks                      = 0x82543340
+Game_RestoreDepth                    = 0x82169F08  # (depth texture)
+Game_RunCommands                     = 0x824A27E8
+Game_SceneDepthAt                    = 0x82438DF0  # (x, y)
+Game_ScreenTarget                    = 0x8214D938
+Game_SetDepthOfField                 = 0x82573E58
+Game_StartEffect                     = 0x8243B878  # (owner, effect, place, ...)
+Game_TreeDetail                      = 0  # (tree)
+Game_VehicleCamera                   = 0x824588B8  # (camera, player)
+Game_VehicleControl                  = 0x824829C0  # (layout, port, control)
+Game_VehicleSteer                    = 0x82482930  # (layout, port, steering, x out, y out)
 
 [data]
 

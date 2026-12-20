@@ -2,20 +2,23 @@
 #include <algorithm>
 #include <bit>
 
+#include "common/image.h"
 #include "common/settings.h"
 #include "xdk/hle.h"
 
 using kernel::R32;
 using kernel::W32;
 
-PPC_EXTERN_FUNC(__imp__sub_823F2DB0);
+PPC_EXTERN_FUNC(GUEST_ORIG(Game_QueueGrass));
 
 namespace {
 
+using cod3::ByImage;
+
 // what a level's script sets
-constexpr uint32_t kPatches = 0x825CC590;   // most drawn, the nearest kept
-constexpr uint32_t kThinFrom = 0x825CC594;  // blades thin out past this
-constexpr uint32_t kFadeTo = 0x825CC59C;    // and are gone past this
+constexpr uint32_t kPatches = ByImage(0x825CC590, 0x825D5414);   // most drawn, the nearest kept
+constexpr uint32_t kThinFrom = ByImage(0x825CC594, 0x825D5418);  // blades thin out past this
+constexpr uint32_t kFadeTo = ByImage(0x825CC59C, 0x825D5440);    // and are gone past this
 constexpr uint32_t kMaxPatches = 2048;      // the pool's
 
 // the blades' shader fades them by grass_fadeout, set from kFadeTo only as the level loads
@@ -56,12 +59,12 @@ struct FartherGrass {
 }  // namespace
 
 // (grass): queues the frame's grass draws
-PPC_FUNC(sub_823F2DB0) {
+PPC_FUNC(GUEST(Game_QueueGrass)) {
     if (!cod3::Get().grass) return;
     float scale = float(cod3::Get().draw_distance);
     uint32_t grass = uint32_t(ctx.r[3]);
     if (scale != 1 || g_fade_scaled) UpdateFadeOut(grass, GF(kFadeTo) * scale);
     g_fade_scaled = scale != 1;
     FartherGrass farther(scale);
-    __imp__sub_823F2DB0(ctx, base);
+    GUEST_ORIG(Game_QueueGrass)(ctx, base);
 }

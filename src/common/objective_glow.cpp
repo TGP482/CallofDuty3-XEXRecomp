@@ -5,9 +5,9 @@
 
 using kernel::R32;
 
-PPC_EXTERN_FUNC(__imp__sub_821566A0);
-PPC_EXTERN_FUNC(__imp__sub_82156810);
-PPC_EXTERN_FUNC(__imp__sub_821569D0);
+PPC_EXTERN_FUNC(GUEST_ORIG(Game_GlowMaterial1));
+PPC_EXTERN_FUNC(GUEST_ORIG(Game_GlowMaterial2));
+PPC_EXTERN_FUNC(GUEST_ORIG(Game_GlowMaterial3));
 
 namespace {
 
@@ -82,17 +82,17 @@ uint32_t HiddenTint(uint32_t stage) {
 }  // namespace cod3
 
 // (effect, material): the next objects and the other passes; 821563A8, the first object, is in materials.cpp
-PPC_FUNC(sub_821566A0) {
+PPC_FUNC(GUEST(Game_GlowMaterial1)) {
     NoteMaterial(uint32_t(ctx.r[3]), uint32_t(ctx.r[4]));
-    __imp__sub_821566A0(ctx, base);
+    GUEST_ORIG(Game_GlowMaterial1)(ctx, base);
 }
 
-PPC_FUNC(sub_82156810) {
+PPC_FUNC(GUEST(Game_GlowMaterial2)) {
     NoteMaterial(uint32_t(ctx.r[3]), uint32_t(ctx.r[4]));
-    __imp__sub_82156810(ctx, base);
+    GUEST_ORIG(Game_GlowMaterial2)(ctx, base);
 }
 
-PPC_FUNC(sub_821569D0) {
+PPC_FUNC(GUEST(Game_GlowMaterial3)) {
     NoteMaterial(uint32_t(ctx.r[3]), uint32_t(ctx.r[4]));
-    __imp__sub_821569D0(ctx, base);
+    GUEST_ORIG(Game_GlowMaterial3)(ctx, base);
 }

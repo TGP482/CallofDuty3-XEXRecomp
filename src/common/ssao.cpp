@@ -12,21 +12,20 @@ namespace {
 constexpr float kHalfDegToRad = 0.0087266462f;
 
 // the first client's view, in degrees, wider for ultrawide
-constexpr uint32_t kCgame = 0x82A98D90;
-constexpr uint32_t kFovX = 4464;
-constexpr uint32_t kFovY = 4468;
+constexpr uint32_t kCgame = ByImage(0x82A98D90, 0x82C7D490);
+constexpr uint32_t kFovX = ByImage(4464, 4944);
+constexpr uint32_t kFovY = kFovX + 4;
 
 // r_znear and the far plane the scene's projection takes (824208D8)
-constexpr uint32_t kZNearDvar = 0x82A11C84;
+constexpr uint32_t kZNearDvar = ByImage(0x82A11C84, 0x82BA3464);
 constexpr uint32_t kDvarValue = 0x1C;
-constexpr uint32_t kZFar = 0x825CDA6C;
+constexpr uint32_t kZFar = ByImage(0x825CDA6C, 0x825D68B8);
 
 bool Sane(float fov) { return fov > 1.0f && fov < 179.0f; }
 
 }  // namespace
 
 bool SsaoView(float view[4]) {
-    if (kMultiplayer) return false;
     float fov_x = GF(kCgame + kFovX);
     float fov_y = GF(kCgame + kFovY);
     uint32_t dvar = kernel::R32(kZNearDvar);

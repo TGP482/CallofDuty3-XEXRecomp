@@ -3,7 +3,7 @@
 #include "xdk/hle.h"
 
 // (table, distance): the interval an emitter on screen waits between steps
-PPC_FUNC(sub_820FEF90) { ctx.f[1] = 0.0; }
+PPC_FUNC(GUEST(Game_EmitterInterval)) { ctx.f[1] = 0.0; }
 
 // (distance, index out): the interval for an emitter off screen or after a long frame
-PPC_FUNC(sub_820FF058) { ctx.f[1] = 0.0; }
+PPC_FUNC(GUEST(Game_EmitterIntervalFar)) { ctx.f[1] = 0.0; }

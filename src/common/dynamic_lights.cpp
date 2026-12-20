@@ -2,21 +2,24 @@
 #include <algorithm>
 #include <vector>
 
+#include "common/image.h"
 #include "common/settings.h"
 #include "xdk/hle.h"
 
 using kernel::R32;
 
-PPC_EXTERN_FUNC(__imp__sub_8214FF10);
-PPC_EXTERN_FUNC(__imp__sub_82423BA8);
+PPC_EXTERN_FUNC(GUEST_ORIG(Game_AddLight));
+PPC_EXTERN_FUNC(GUEST_ORIG(Game_AgeLights));
 
 namespace {
 
-constexpr uint32_t kAddLight = 0x8214FF10;  // (type, light, lists)
+using cod3::ByImage;
+
+constexpr uint32_t kAddLight = ByImage(0x8214FF10, 0x82167E28);  // (type, light, lists)
 constexpr uint32_t kPointLight = 0;
 constexpr uint32_t kRange = 36;  // light, its place first
 
-constexpr uint32_t kView = 0x8290E9A4;
+constexpr uint32_t kView = ByImage(0x8290E9A4, 0x82A8C12C);
 constexpr uint32_t kToView = 368;  // matrix, rows of four floats
 
 struct Light {
@@ -40,17 +43,17 @@ float DistanceInRanges(uint32_t light) {
 
 }  // namespace
 
-PPC_FUNC(sub_8214FF10) {
-    if (!g_seen) return __imp__sub_8214FF10(ctx, base);
+PPC_FUNC(GUEST(Game_AddLight)) {
+    if (!g_seen) return GUEST_ORIG(Game_AddLight)(ctx, base);
     uint32_t light = uint32_t(ctx.r[4]);
     g_seen->push_back({light, uint32_t(ctx.r[5]), DistanceInRanges(light)});
 }
 
 // (lights, seconds): ages them all and adds the ones on screen to the scene
-PPC_FUNC(sub_82423BA8) {
+PPC_FUNC(GUEST(Game_AgeLights)) {
     std::vector<Light> seen;
     g_seen = &seen;
-    __imp__sub_82423BA8(ctx, base);
+    GUEST_ORIG(Game_AgeLights)(ctx, base);
     g_seen = nullptr;
     size_t count = std::min<size_t>(seen.size(), cod3::Get().dynamic_lights);
     std::partial_sort(seen.begin(), seen.begin() + count, seen.end(),

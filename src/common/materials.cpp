@@ -3,6 +3,7 @@
 #include <cstring>
 #include <iterator>
 
+#include "common/image.h"
 #include "common/objective_glow.h"
 #include "xdk/d3d9.h"
 #include "xdk/hle.h"
@@ -10,12 +11,14 @@
 using kernel::HostPtr;
 using kernel::R32;
 
-PPC_EXTERN_FUNC(__imp__sub_821563A8);
+PPC_EXTERN_FUNC(GUEST_ORIG(Game_MaterialTextures));
 
 namespace {
 
-constexpr uint32_t kDevice = 0x8290F24C;  // the device drawing
-constexpr uint32_t kView = 0x8290E9AC;    // the view it draws
+using cod3::ByImage;
+
+constexpr uint32_t kDevice = ByImage(0x8290F24C, 0x82A8C0FC);  // the device drawing
+constexpr uint32_t kView = ByImage(0x8290E9AC, 0x82A8C134);    // the view it draws
 
 // a material's prepared render state, and the bits of it the view lets through
 constexpr uint32_t kMaterialState = 0xDC;
@@ -77,15 +80,15 @@ void SendRenderState(uint32_t state) {
 }  // namespace
 
 // (pass, material): the first draw's state, constants and textures
-PPC_FUNC(sub_821563A8) {
+PPC_FUNC(GUEST(Game_MaterialTextures)) {
     uint32_t material = uint32_t(ctx.r[4]);
     cod3::NoteMaterial(uint32_t(ctx.r[3]), material);
-    __imp__sub_821563A8(ctx, base);
+    GUEST_ORIG(Game_MaterialTextures)(ctx, base);
     SendRenderState(R32(material + kMaterialState));
 }
 
 // (ring position, stage table, sources): a stage's float constants
-PPC_FUNC(sub_82155EC0) {
+PPC_FUNC(GUEST(Game_MaterialConstants)) {
     (void)base;
     constexpr uint32_t kGroup = 4;
     constexpr uint32_t kBytes = 16;
@@ -113,7 +116,7 @@ PPC_FUNC(sub_82155EC0) {
 }
 
 // (ring position, samplers, stage table, sources): a stage's textures
-PPC_FUNC(sub_82154DC0) {
+PPC_FUNC(GUEST(Game_MaterialState)) {
     (void)base;
     constexpr uint32_t kFetchWords = 6;
     constexpr uint32_t kFirstFetchRegister = 0x4800;
