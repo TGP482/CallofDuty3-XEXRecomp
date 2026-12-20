@@ -17,6 +17,9 @@ const app::GameInfo app::kGame = {
     .splash = L"splash",
     .missing = L"Put the game in the assets folder: its disc image (.iso), or default.xex, codmp_xenonf.xex and their folders.",
     .images = {{"default.xex", "CoD3"}, {"codmp_xenonf.xex", "CoD3mp"}},
+    // French first, the language the game falls back to without the console's (82458798)
+    .releases = {{"default.xex", "6f9247bb74c4006632a8556dcd1d41332139ff83", nullptr, L"Call of Duty 3 (Europe)",
+                  nullptr, {app::kFrench, app::kItalian, app::kSpanish}}},
     .options = {},
     .load = cod3::LoadSettings,
     .save = cod3::SaveSettings,
@@ -40,7 +43,7 @@ const app::GameInfo app::kGame = {
                          .bar_empty = 0xFF483A15,
                          .bar_full = 0xFFAE8E5D,
                          .lit_text = 0xFF0C0A08},
-    .languages = {app::kEnglish, app::kFrench, app::kGerman, app::kItalian, app::kSpanish},
+    .languages = {app::kEnglish},
     .frame_aspect = cod3::FrameAspect,
     .frame_colour = cod3::ColourBlindMatrix,
 };

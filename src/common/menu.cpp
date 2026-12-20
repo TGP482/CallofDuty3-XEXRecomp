@@ -459,17 +459,17 @@ bool SetPlayer(app::Settings& s, int player, const app::Port& choice) {
     return true;
 }
 
-// automatic, then the languages the game ships; the game reads it at boot
+// automatic, then the languages the release ships; the game reads it at boot
 void StepLanguage(app::Settings& s, int step, char (&text)[64]) {
     std::vector<uint32_t> list = {0};
-    list.insert(list.end(), app::kGame.languages.begin(), app::kGame.languages.end());
-    int i = 0;
-    for (int k = 0; k < int(list.size()); k++) {
-        if (list[size_t(k)] == s.language) i = k;
-    }
-    if (step) s.language = list[size_t(StepIndex(i, step, int(list.size())))];
-    bool restart = app::ResolveLanguage(s.language) != app::BootLanguage();
-    std::snprintf(text, sizeof(text), restart ? "%s (RESTART)" : "%s", LanguageName(s.language));
+    list.insert(list.end(), app::Languages().begin(), app::Languages().end());
+    // a language only another release ships shows as the one it falls back to
+    uint32_t shown = s.language;
+    if (std::find(list.begin(), list.end(), shown) == list.end()) shown = app::ResolveLanguage(shown);
+    int i = int(std::find(list.begin(), list.end(), shown) - list.begin());
+    if (step) shown = s.language = list[size_t(StepIndex(i, step, int(list.size())))];
+    bool restart = app::ResolveLanguage(shown) != app::BootLanguage();
+    std::snprintf(text, sizeof(text), restart ? "%s (RESTART)" : "%s", LanguageName(shown));
 }
 
 // an unplugged controller is left out unless the player has it now; a refused choice is stepped past
@@ -965,9 +965,19 @@ bool LevelRow(const char* label) {
     return picked;
 }
 
+// without LANGUAGE on a release that ships one
+std::span<const Row> SettingsRows() {
+    static const std::vector<Row> rows = [] {
+        std::span<const Row> all = kMultiplayer ? std::span<const Row>(kMultiplayerRows) : kSettingsRows;
+        std::vector<Row> out(all.begin(), all.end());
+        if (app::Languages().size() < 2) std::erase_if(out, [](const Row& r) { return r.id == kLanguage; });
+        return out;
+    }();
+    return rows;
+}
+
 std::span<const Row> PageRows(int page) {
-    if (page == kSettingsPage && kMultiplayer) return kMultiplayerRows;
-    if (page == kSettingsPage) return kSettingsRows;
+    if (page == kSettingsPage) return SettingsRows();
     if (page == kControlsPage) return ControlRows();
     if (page == kExtendedPage) return kExtendedRows;
     if (page == kDebugPage) return DebugRows();

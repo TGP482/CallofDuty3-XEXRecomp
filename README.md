@@ -9,7 +9,7 @@ This port was created using the [Xbox 360 XEX Recomp](https://github.com/TGP482/
 
 ## Installation
 
-- Put your game files in the `assets` folder. This can be an ISO, or the extracted data files.
+- Place your game files in the `assets` folder. This can be an ISO, or the extracted data files. The USA and Europe releases are supported.
 - Run `CoD3.exe`. The first start compiles the game's code for your PC, this only happens once.
 - Recomp settings can be adjusted in the options menu, from the main menu or the pause menu, or through the Settings overlay, which is opened with F10 by default.
 
@@ -61,7 +61,7 @@ This port was created using the [Xbox 360 XEX Recomp](https://github.com/TGP482/
 - **Skip Intros** - Skips the legal screen, the logos and the intro movie.
 - **Sprint** - Restores the sprint cut from single player, bound to Alt by default.
 - **Pause On Focus Loss** - Pauses the game and its sound while the window is in the background or minimized.
-- **Language** - Choose between Automatic, which follows the Windows display language, English, French, German, Italian and Spanish.
+- **Language** - On the European release, choose between Automatic, which follows the Windows display language, French, Spanish and Italian.
 - **Audio Output** - Choose between Automatic, which follows the speakers set up in Windows, Mono, 2.0 Stereo and 5.1 Surround.
 - **System Link Support** - System Link can be played online by directly connecting to a friend's IP address, or over LAN.
 
