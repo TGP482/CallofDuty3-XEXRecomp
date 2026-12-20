@@ -7,9 +7,11 @@
 #include <array>
 #include <cstring>
 #include <iterator>
+#include <span>
 #include <unordered_map>
 #include <vector>
 
+#include "common/image.h"
 #include "common/play.h"
 #include "common/think_steps.h"
 #include "xdk/hle.h"
@@ -19,21 +21,28 @@ using kernel::CallGuest;
 using kernel::R32;
 using kernel::W32;
 
-PPC_EXTERN_FUNC(__imp__sub_8256B460);
+PPC_EXTERN_FUNC(GUEST_ORIG(Game_VehicleThink));
 
 namespace {
 
-constexpr uint32_t kLinkEntity = 0x82513198;    // (entity)
-constexpr uint32_t kPlaceVehicle = 0x82541DE8;  // (entity, origin, angles, velocity): moves it and what rides on it
-constexpr uint32_t kAimBones = 0x8254F4E8;      // (entity): turret, barrel and wheel bones from the aim below
-constexpr uint32_t kRandSeed = 0x825F2E94;      // kAimBones shakes a firing barrel with it
-constexpr uint32_t kPlaceRider = 0x8254ED68;    // (entity): on its parent's tag, as the link pass does
-constexpr uint32_t kPlaceDriver = 0x8254E1D0;   // (player): the same for the driver's seat
+constexpr uint32_t kLinkEntity = ByImage(0x82513198, 0x82530720);  // (entity)
+// (entity, origin, angles, velocity): moves it and what rides on it
+constexpr uint32_t kPlaceVehicle = ByImage(0x82541DE8, 0x82561B20);
+// (entity): turret, barrel and wheel bones from the aim below
+constexpr uint32_t kAimBones = ByImage(0x8254F4E8, 0x82570558);
+constexpr uint32_t kRandSeed = ByImage(0x825F2E94, 0x825FC694);  // kAimBones shakes a firing barrel with it
+// (entity): on its parent's tag, as the link pass does
+constexpr uint32_t kPlaceRider = ByImage(0x8254ED68, 0x825792F0);
+// (player): the same for the driver's seat; multiplayer's for any seat
+constexpr uint32_t kPlaceDriver = ByImage(0x8254E1D0, 0x825787E8);
 constexpr uint32_t kPlacePassenger = 0x8254D3C8;  // (player): the same, turning the view with the parent
-constexpr uint32_t kInClientFrame = 0x82A2A0DC;   // set while the client frame runs the player's vehicle think
-constexpr uint32_t kEntities = 0x82A35CD4;        // pointers, 0 where one was deleted
+// set while the client frame runs the player's vehicle think
+constexpr uint32_t kInClientFrame = ByImage(0x82A2A0DC, 0x82BCBDB0);
+constexpr uint32_t kEntities = 0x82A35CD4;  // pointers, 0 where one was deleted
 constexpr uint32_t kEntityCount = 0x82A45CD4;
-constexpr uint32_t kVehicleDefs = 0x829B1950;  // pointers by vehicle def index
+constexpr uint32_t kEntityList = 0x82BCC7FC;  // multiplayer's: a pointer to them, after a word
+constexpr uint32_t kLevelEntities = 0x82C28264;
+constexpr uint32_t kVehicleDefs = ByImage(0x829B1950, 0x82B2DC90);  // pointers by vehicle def index
 
 // gentity
 constexpr uint32_t kTrajectories = 0x14;  // position then angle trajectory, which the snapshot and the push read
@@ -42,11 +51,11 @@ constexpr uint32_t kOldOrigin = 0x20;  // drawn from
 constexpr uint32_t kOldAngles = 0x48;
 constexpr uint32_t kOrigin = 0x150;
 constexpr uint32_t kAngles = 0x160;
-constexpr uint32_t kClient = 0x210;
-constexpr uint32_t kVehicle = 0x21C;
-constexpr uint32_t kDriveMode = 0x26B;  // byte
+constexpr uint32_t kClient = ByImage(0x210, 0x200);
+constexpr uint32_t kVehicle = ByImage(0x21C, 0x20C);
+constexpr uint32_t kDriveMode = ByImage(0x26B, 0x25B);  // byte
 constexpr uint8_t kPlayerDrives = 2;
-constexpr uint32_t kLinkedTo = 0x394;  // link record, its parent entity first
+constexpr uint32_t kLinkedTo = ByImage(0x394, 0x384);  // link record, its parent entity first
 constexpr uint32_t kVehicleThink = 24;
 
 // client
@@ -54,23 +63,27 @@ constexpr uint32_t kViewOrigin = 0x0;
 constexpr uint32_t kClientFlags = 0xD0;
 constexpr uint32_t kInVehicle = 0x100000;
 constexpr uint32_t kSeat = 0x4F4;  // 0 drives
-constexpr uint32_t kNoclip = 0x5AC;
-constexpr uint32_t kUfo = 0x5B0;
+constexpr uint32_t kNoclip = ByImage(0x5AC, 0x7F8);
+constexpr uint32_t kUfo = ByImage(0x5B0, 0x7FC);
 
 // vehicle def
-constexpr uint32_t kDefPhysics = 0x20C;  // byte, set when the physics places it, not the think
+constexpr uint32_t kDefPhysics = ByImage(0x20C, 0x21C);  // byte, set when the physics places it, not the think
 
 // vehicle
 constexpr uint32_t kVehicleOrigin = 0xC0;
 constexpr uint32_t kVehicleAngles = 0xE0;
 constexpr uint32_t kVehicleVelocity = 0x100;
 constexpr uint32_t kDefIndex = 0x178;  // short
-// the aim kAimBones draws: turret, barrel, gunner turret, gunner barrel, steering
-constexpr uint32_t kAimAngles[] = {0x410, 0x414, 0x420, 0x424, 0x430};
+// the aim kAimBones draws: turret, barrel, gunner turret, gunner barrel, steering; multiplayer's two more after
+constexpr uint32_t kSinglePlayerAim[] = {0x410, 0x414, 0x420, 0x424, 0x430};
+constexpr uint32_t kMultiplayerAim[] = {0x3F0, 0x3F4, 0x400, 0x404, 0x410, 0x414, 0x418};
+constexpr std::span<const uint32_t> kAimAngles = kMultiplayer ? std::span<const uint32_t>(kMultiplayerAim)
+                                                              : std::span<const uint32_t>(kSinglePlayerAim);
 
-constexpr uint32_t kTreadScroll = 0x53C;  // left then right, how far the think rolled each track's texture
+// left then right, how far the think rolled each track's texture
+constexpr uint32_t kTreadScroll = ByImage(0x53C, 0x51C);
 
-using Aim = std::array<float, std::size(kAimAngles)>;
+using Aim = std::array<float, std::size(kMultiplayerAim)>;
 using Treads = std::array<float, 2>;
 
 // the entity as the game frame left it
@@ -87,6 +100,7 @@ struct FrameBones {
 };
 
 struct VehicleSteps : Steps {
+    Clock clock;  // multiplayer's own steps
     uint32_t vehicle = 0;
     uint32_t thought = 0;  // frame count its think last ran
     bool stepped = false;  // this frame
@@ -100,6 +114,7 @@ struct VehicleSteps : Steps {
     Pose drawn{};  // shown last frame
     RealState real{};
     bool shown_now = false;  // drawn between steps this frame
+    bool drawn_since = false;  // and not put back yet
 };
 
 // something linked to a drawn vehicle, as the game frame left it
@@ -126,14 +141,20 @@ void Place(PPCContext& ctx, uint32_t entity, uint32_t vehicle) {
 }
 
 Aim ReadAim(uint32_t vehicle) {
-    Aim aim;
-    for (size_t i = 0; i < aim.size(); i++) aim[i] = GF(vehicle + kAimAngles[i]);
+    Aim aim{};
+    for (size_t i = 0; i < kAimAngles.size(); i++) aim[i] = GF(vehicle + kAimAngles[i]);
     return aim;
 }
 
 void WriteAim(uint32_t vehicle, const Aim& aim) {
-    for (size_t i = 0; i < aim.size(); i++) StoreFloat(vehicle + kAimAngles[i], aim[i]);
+    for (size_t i = 0; i < kAimAngles.size(); i++) StoreFloat(vehicle + kAimAngles[i], aim[i]);
 }
+
+uint32_t EntityCount() { return R32(kMultiplayer ? kLevelEntities : kEntityCount); }
+
+uint32_t EntityAt(uint32_t i) { return kMultiplayer ? R32(R32(kEntityList) + 4 + i * 4) : R32(kEntities + i * 4); }
+
+const Clock& ClockOf(const VehicleSteps& s) { return kMultiplayer ? s.clock : g_clock; }
 
 Treads ReadTreads(uint32_t vehicle) { return {GF(vehicle + kTreadScroll), GF(vehicle + kTreadScroll + 4)}; }
 
@@ -187,7 +208,7 @@ void LoadBones(uint32_t entity, const FrameBones& f) {
 void Show(uint32_t entity, VehicleSteps& s, PPCContext& ctx) {
     SaveReal(entity, s.real);
     SaveBones(entity, s.frame_bones);
-    float t = Between();
+    float t = Between(ClockOf(s));
     s.shown = Lerp(s.before, s.after, t);
     if (!Physical(s.vehicle)) {
         SetVehiclePose(s.vehicle, s.shown);
@@ -198,8 +219,8 @@ void Show(uint32_t entity, VehicleSteps& s, PPCContext& ctx) {
     s.drawn = s.shown;
     ShowBones(entity, s.bones, t);
 
-    Aim drawn;
-    for (size_t i = 0; i < drawn.size(); i++) drawn[i] = LerpAngle(s.aim_before[i], s.aim_after[i], t);
+    Aim drawn{};
+    for (size_t i = 0; i < kAimAngles.size(); i++) drawn[i] = LerpAngle(s.aim_before[i], s.aim_after[i], t);
     WriteAim(s.vehicle, drawn);
     uint32_t seed = R32(kRandSeed);
     CallGuest(ctx, kAimBones, {entity});
@@ -212,6 +233,7 @@ void Show(uint32_t entity, VehicleSteps& s, PPCContext& ctx) {
     }
     WriteTreads(s.vehicle, s.treads_shown);
     NoteShownBones(entity, s.frame_bones);
+    s.drawn_since = true;
 }
 
 // what rides on it back with it, then the entity exactly as the frame left it
@@ -223,6 +245,15 @@ void Restore(uint32_t entity, VehicleSteps& s, PPCContext& ctx) {
     CallGuest(ctx, kLinkEntity, {entity});
 }
 
+// a drawn vehicle where it really is, unless something moved it since
+void PutBack(uint32_t entity, VehicleSteps& s, PPCContext& ctx) {
+    s.drawn_since = false;
+    if (ReadTreads(s.vehicle) == s.treads_shown) WriteTreads(s.vehicle, s.treads_after);
+    bool moved = !Physical(s.vehicle) && !SamePose(EntityPose(entity), s.drawn);
+    if (moved || !SamePose(VehiclePose(s.vehicle), s.after)) return;
+    Restore(entity, s, ctx);
+}
+
 void SetViewOrigin(uint32_t player, const float origin[3]) {
     uint32_t client = R32(player + kClient);
     for (uint32_t i = 0; i < 3; i++) StoreFloat(client + kViewOrigin + i * 4, origin[i]);
@@ -232,6 +263,10 @@ void SetViewOrigin(uint32_t player, const float origin[3]) {
 bool PlacePlayer(PPCContext& ctx, uint32_t player) {
     uint32_t client = R32(player + kClient);
     if (R32(client + kNoclip) || R32(client + kUfo)) return false;
+    if (kMultiplayer) {
+        CallGuest(ctx, kPlaceDriver, {player});
+        return true;
+    }
     bool driving = (R32(client + kClientFlags) & kInVehicle) && !R32(client + kSeat);
     if (driving) {
         CallGuest(ctx, kPlaceDriver, {player});
@@ -248,7 +283,7 @@ void RestoreRiders(PPCContext& ctx) {
     for (auto& [entity, r] : g_riders) {
         if (!SamePose(EntityPose(entity), r.shown)) continue;
         LoadReal(entity, r.real);
-        if (entity == Player()) SetViewOrigin(entity, r.real.pose.origin);
+        if (entity == Player() && !kMultiplayer) SetViewOrigin(entity, r.real.pose.origin);
         CallGuest(ctx, kLinkEntity, {entity});
     }
     g_riders.clear();
@@ -263,11 +298,8 @@ void RestoreVehicles(PPCContext& ctx) {
     uint32_t frame = R32(kFrameCount);
     for (auto& [entity, s] : g_vehicles) {
         // only where it was drawn and untouched since
-        if (s.thought + 1 != frame || !Current(entity, s)) continue;
-        if (ReadTreads(s.vehicle) == s.treads_shown) WriteTreads(s.vehicle, s.treads_after);
-        bool moved = !Physical(s.vehicle) && !SamePose(EntityPose(entity), s.drawn);
-        if (moved || !SamePose(VehiclePose(s.vehicle), s.after)) continue;
-        Restore(entity, s, ctx);
+        bool drawn = kMultiplayer ? s.drawn_since : s.thought + 1 == frame;
+        if (drawn && Current(entity, s)) PutBack(entity, s, ctx);
     }
     RestoreRiders(ctx);
 }
@@ -294,9 +326,9 @@ void ShowVehicles(PPCContext& ctx) {
 
 // riders were put on the vehicle as it really is, by the link pass or the client frame
 void ShowRiders(PPCContext& ctx) {
-    uint32_t count = R32(kEntityCount);
+    uint32_t count = EntityCount();
     for (uint32_t i = 0; i < count; i++) {
-        uint32_t entity = R32(kEntities + i * 4);
+        uint32_t entity = EntityAt(i);
         uint32_t link = entity ? R32(entity + kLinkedTo) : 0;
         auto parent = link ? g_vehicles.find(R32(link)) : g_vehicles.end();
         if (parent == g_vehicles.end() || !parent->second.shown_now) continue;
@@ -315,19 +347,23 @@ void ShowRiders(PPCContext& ctx) {
 
 }  // namespace cod3
 
-// (entity, ms): a vehicle's think, each frame
-PPC_FUNC(sub_8256B460) {
+// (entity, ms): a vehicle's think, each frame; a multiplayer player's once per command, which may come before the
+// frame puts it back
+PPC_FUNC(GUEST(Game_VehicleThink)) {
     uint32_t entity = uint32_t(ctx.r[3]);
     int msec = int32_t(ctx.r[4]);
     uint32_t vehicle = R32(entity + kVehicle);
     // the player's vehicle thinks in the client frame, its turn in the entity loop does nothing
     bool loop_turn = kernel::R8(entity + kDriveMode) == kPlayerDrives && !R32(kInClientFrame);
-    if (msec <= 0 || !vehicle || loop_turn) return __imp__sub_8256B460(ctx, base);
+    if (msec <= 0 || !vehicle || loop_turn) return GUEST_ORIG(Game_VehicleThink)(ctx, base);
     VehicleSteps& s = g_vehicles[entity];
+    if (kMultiplayer && s.drawn_since && Current(entity, s)) PutBack(entity, s, ctx);
     Pose now = VehiclePose(vehicle);
     uint32_t frame = R32(kFrameCount);
-    bool spawned = s.thought + 1 != frame || s.vehicle != vehicle || s.handle != HandleOf(entity);
-    if (spawned || !SamePose(now, s.after)) {
+    bool again = s.thought == frame;
+    bool late = kMultiplayer ? frame - s.thought > 1 : s.thought + 1 != frame;
+    bool spawned = late || s.vehicle != vehicle || s.handle != HandleOf(entity);
+    if (spawned || (!again && !SamePose(now, s.after))) {
         // or a script, a respawn or its driver put it somewhere else
         s.before = s.after = s.shown = s.drawn = now;
         s.aim_before = s.aim_after = ReadAim(vehicle);
@@ -337,13 +373,15 @@ PPC_FUNC(sub_8256B460) {
         s.handle = HandleOf(entity);
     }
     s.thought = frame;
-    s.stepped = !g_clock.due.empty();
-    for (int step : g_clock.due) {
+    if (kMultiplayer) AdvanceClock(msec, s.clock);
+    const std::vector<int>& due = kMultiplayer ? s.clock.due : g_clock.due;
+    s.stepped = (kMultiplayer && again && s.stepped) || !due.empty();
+    for (int step : due) {
         s.before = VehiclePose(vehicle);
         StepTiming timing(step);
         ctx.r[3] = entity;
         ctx.r[4] = uint32_t(step);
-        __imp__sub_8256B460(ctx, base);
+        GUEST_ORIG(Game_VehicleThink)(ctx, base);
         if (!Current(entity, s)) {
             g_vehicles.erase(entity);
             return;

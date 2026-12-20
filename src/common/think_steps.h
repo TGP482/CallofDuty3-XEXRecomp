@@ -9,19 +9,20 @@
 #include <unordered_map>
 #include <vector>
 
+#include "common/image.h"
 #include "xdk/hle.h"
 
 namespace cod3 {
 
-inline constexpr uint32_t kLevelTime = 0x82A4E82C;
-inline constexpr uint32_t kFrameCount = 0x825F4E08;
+inline constexpr uint32_t kLevelTime = ByImage(0x82A4E82C, 0x82C2826C);
+inline constexpr uint32_t kFrameCount = ByImage(0x825F4E08, 0x825FEBD8);
 inline constexpr int kLongestFrameMs = 100;  // the game's own physics clamp, so a hitch never runs a burst of steps
 
 // gentity
 inline constexpr uint32_t kNextThink = 0x2F8;
 inline constexpr uint32_t kThink = 0x2FC;  // index into the think table
-inline constexpr uint32_t kDObj = 0x1FC;
-inline constexpr uint32_t kHandle = 0x1F4;  // zeroed when freed, new on every spawn
+inline constexpr uint32_t kDObj = ByImage(0x1FC, 0x1EC);
+inline constexpr uint32_t kHandle = ByImage(0x1F4, 0x1E4);  // zeroed when freed, new on every spawn
 
 struct Pose {
     float origin[3];
@@ -48,28 +49,29 @@ struct Clock {
 inline Clock g_clock;  // game thread only
 
 // 17, 17, 16: a 60th of a second on average in whole ms
-inline int NextStep() { return (g_clock.phase + 1) % 3 ? 17 : 16; }
+inline int NextStep(const Clock& clock = g_clock) { return (clock.phase + 1) % 3 ? 17 : 16; }
 
-// once a game frame, before anything steps
-inline void AdvanceClock(int msec) {
+// once a game frame, before anything steps; multiplayer's vehicles keep a clock each, as players' thinks come with
+// their own commands
+inline void AdvanceClock(int msec, Clock& clock = g_clock) {
     auto now = std::chrono::steady_clock::now();
-    double real_ms = std::chrono::duration<double, std::milli>(now - g_clock.last).count();
-    g_clock.last = now;
+    double real_ms = std::chrono::duration<double, std::milli>(now - clock.last).count();
+    clock.last = now;
     // held within a ms, so a hitch, a pause or a timescale only saturates it
-    g_clock.uncounted_ms = std::clamp(g_clock.uncounted_ms + real_ms - msec, 0.0, 1.0);
-    g_clock.due.clear();
-    g_clock.waiting_ms += std::min(msec, kLongestFrameMs);
-    while (g_clock.waiting_ms >= NextStep()) {
-        int step = NextStep();
-        g_clock.phase = (g_clock.phase + 1) % 3;
-        g_clock.waiting_ms -= step;
-        g_clock.due.push_back(step);
+    clock.uncounted_ms = std::clamp(clock.uncounted_ms + real_ms - msec, 0.0, 1.0);
+    clock.due.clear();
+    clock.waiting_ms += std::min(msec, kLongestFrameMs);
+    while (clock.waiting_ms >= NextStep(clock)) {
+        int step = NextStep(clock);
+        clock.phase = (clock.phase + 1) % 3;
+        clock.waiting_ms -= step;
+        clock.due.push_back(step);
     }
 }
 
 // how far the frame is drawn from the last step to the next, by real time as frames are whole ms
-inline float Between() {
-    return std::min(1.0f, float((g_clock.waiting_ms + g_clock.uncounted_ms) / NextStep()));
+inline float Between(const Clock& clock = g_clock) {
+    return std::min(1.0f, float((clock.waiting_ms + clock.uncounted_ms) / NextStep(clock)));
 }
 
 inline uint32_t HandleOf(uint32_t entity) { return kernel::R32(entity + kHandle); }
@@ -277,7 +279,7 @@ public:
     explicit StepTiming(int step) {
         for (uint32_t i = 0; i < kWords; i++) saved_[i] = kernel::R32(kFrameMsec + i * 4);
         kernel::W32(kFrameMsec, uint32_t(step));
-        kernel::W32(kFrameRealMsec, uint32_t(step));
+        if (!kMultiplayer) kernel::W32(kFrameRealMsec, uint32_t(step));
         StoreFloat(kFrameSeconds, float(step) * 0.001f);
         StoreFloat(kFrameRate, 1000.0f / float(step));
     }
@@ -286,12 +288,13 @@ public:
     }
 
 private:
-    static constexpr uint32_t kFrameMsec = 0x825F4E0C;  // at least 1
-    static constexpr uint32_t kFrameRealMsec = 0x825F4E10;
-    static constexpr uint32_t kFrameSeconds = 0x825F4E14;
-    static constexpr uint32_t kFrameRate = 0x825F4E18;
-    static constexpr uint32_t kWords = 4;
-    uint32_t saved_[kWords];
+    // multiplayer keeps no real ms
+    static constexpr uint32_t kFrameMsec = kFrameCount + 4;  // at least 1
+    static constexpr uint32_t kFrameRealMsec = kFrameMsec + 4;
+    static constexpr uint32_t kFrameSeconds = kFrameMsec + ByImage(8, 4);
+    static constexpr uint32_t kFrameRate = kFrameSeconds + 4;
+    static constexpr uint32_t kWords = ByImage(4, 3);
+    uint32_t saved_[4];
 };
 
 // vehicle_steps.cpp: back where they really are before the game frame, drawn between steps after it

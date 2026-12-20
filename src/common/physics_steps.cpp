@@ -11,22 +11,23 @@
 
 using namespace cod3;
 
-PPC_EXTERN_FUNC(__imp__sub_824139B8);
-PPC_EXTERN_FUNC(__imp__sub_8240DA08);
-PPC_EXTERN_FUNC(__imp__sub_8240FEC8);
-PPC_EXTERN_FUNC(__imp__sub_824113F8);
+PPC_EXTERN_FUNC(GUEST_ORIG(Game_PhysicsFrame));
+PPC_EXTERN_FUNC(GUEST_ORIG(Game_RagdollStep));
+PPC_EXTERN_FUNC(GUEST_ORIG(Game_PhysicsObjects));
+PPC_EXTERN_FUNC(GUEST_ORIG(Game_WheelStep));
 
 namespace {
 
-constexpr uint32_t kPlaceObject = 0x82487F40;  // (entity): origin, angles and links from its matrix
+// (entity): origin, angles and links from its matrix
+constexpr uint32_t kPlaceObject = ByImage(0x82487F40, 0x824A2428);
 
 // physics objects
-constexpr uint32_t kObjects = 0x826645A0;
-constexpr uint32_t kObjectCount = 0x826648C4;
+constexpr uint32_t kObjects = ByImage(0x826645A0, 0x82644F70);
+constexpr uint32_t kObjectCount = ByImage(0x826648C4, 0x82645294);
 constexpr uint32_t kObjectEntity = 0x44;
 
 // gentity
-constexpr uint32_t kFlags = 0x278;
+constexpr uint32_t kFlags = ByImage(0x278, 0x26C);
 constexpr uint32_t kUnplaced = 0x80000000;  // the physics leaves its matrix alone
 constexpr uint32_t kMatrix = 0x170;  // 4x4, set from its body each step
 
@@ -164,7 +165,7 @@ void ShowPhysics(PPCContext& ctx) {
 }  // namespace cod3
 
 // (ragdoll, entity) f1 seconds: moves the bones to the ragdoll's bodies, blended in from the animation at first
-PPC_FUNC(sub_8240DA08) {
+PPC_FUNC(GUEST(Game_RagdollStep)) {
     uint32_t entity = uint32_t(ctx.r[4]);
     uint32_t frame = kernel::R32(kFrameCount);
     RagdollSteps& r = g_ragdolls[entity];
@@ -180,13 +181,13 @@ PPC_FUNC(sub_8240DA08) {
     }
     r.frame = frame;
     r.step = g_step;
-    __imp__sub_8240DA08(ctx, base);
+    GUEST_ORIG(Game_RagdollStep)(ctx, base);
     KeepBones(entity, r.bones);
 }
 
 // f1 seconds: each physics step, objects take their place from their bodies
-PPC_FUNC(sub_8240FEC8) {
-    __imp__sub_8240FEC8(ctx, base);
+PPC_FUNC(GUEST(Game_PhysicsObjects)) {
+    GUEST_ORIG(Game_PhysicsObjects)(ctx, base);
     uint32_t count = kernel::R32(kObjectCount);
     for (uint32_t i = 0; i < count; i++) {
         uint32_t entity = kernel::R32(kernel::R32(kObjects + i * 4) + kObjectEntity);
@@ -204,10 +205,10 @@ PPC_FUNC(sub_8240FEC8) {
 }
 
 // (physics vehicle) f1 seconds: each physics step, its wheel and suspension bones
-PPC_FUNC(sub_824113F8) {
+PPC_FUNC(GUEST(Game_WheelStep)) {
     uint32_t physics = uint32_t(ctx.r[3]);
     uint32_t entity = kernel::R32(physics + kPhysicsEntity);
-    __imp__sub_824113F8(ctx, base);
+    GUEST_ORIG(Game_WheelStep)(ctx, base);
     WheelSteps& w = g_wheels[entity];
     if (w.handle != HandleOf(entity) || w.step + 1 != g_step) w = {};
     w.handle = HandleOf(entity);
@@ -217,11 +218,11 @@ PPC_FUNC(sub_824113F8) {
 }
 
 // f1 seconds: physics objects, constraints and ragdolls, once a game frame
-PPC_FUNC(sub_824139B8) {
+PPC_FUNC(GUEST(Game_PhysicsFrame)) {
     for (int step : g_clock.due) {
         g_step++;
         StepTiming timing(step);
         ctx.f[1] = float(step) * 0.001f;
-        __imp__sub_824139B8(ctx, base);
+        GUEST_ORIG(Game_PhysicsFrame)(ctx, base);
     }
 }
