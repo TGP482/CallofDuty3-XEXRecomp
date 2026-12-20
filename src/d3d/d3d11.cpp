@@ -36,6 +36,7 @@
 #include "app/app.h"
 #include "common/settings.h"
 #include "common/ssao.h"
+#include "d3d/shader_list.h"
 #include "d3d/smaa.h"
 #include "d3d/ssao.h"
 #include "d3d/smaa_textures.h"
@@ -797,6 +798,7 @@ bool D3D11Backend::Init(uint32_t width, uint32_t height) {
     Unbind();
     LOGR("D3D11: %ux%u title, %ux%u window, render scale %.3f", width, height, swap_w_, swap_h_, scale_);
     started_ = true;
+    ListFor(nullptr);
     return true;
 }
 
@@ -1195,6 +1197,7 @@ void D3D11Backend::ApplySpanClear(Target& t) {
 void D3D11Backend::Adopt(Shader& s, const std::string&) {
     auto& host = s.host[size_t(ShaderTarget::Dxbc)];
     if (!host) host = std::make_unique<DxbcShader>();
+    QueueListed(s);
 }
 
 Variant* D3D11Backend::EnsureVariant(Shader* s, const ShaderOptions& opt, const FetchLayouts& layouts) {
@@ -1218,6 +1221,7 @@ Variant* D3D11Backend::FindVariant(Shader* s, const ShaderOptions& opt, const Fe
     auto& v = Host(s).variants[key];
     if (v) return v.get();
     v = std::make_unique<Variant>();
+    RecordVariant(ShaderTarget::Dxbc, s->hash, opt, layouts);
     std::string hlsl = TranslateShader(s->stage, s->code.data(), s->code.size(), opt, v->info, ShaderTarget::Dxbc,
                                        layouts);
     const wchar_t* profile = s->stage == ShaderStage::Vertex ? L"vs_5_0" : L"ps_5_0";

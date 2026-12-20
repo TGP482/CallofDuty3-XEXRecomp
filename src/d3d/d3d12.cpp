@@ -32,6 +32,7 @@
 #include "app/app.h"
 #include "common/settings.h"
 #include "common/ssao.h"
+#include "d3d/shader_list.h"
 #include "d3d/smaa.h"
 #include "d3d/ssao.h"
 #include "d3d/smaa_textures.h"
@@ -371,6 +372,7 @@ struct PipelineKey {
     uint32_t strip_cut = 0;
     uint32_t unused = 0;  // no padding: the key is hashed and compared as bytes
 };
+static_assert(sizeof(PipelineKey) == kListedKeyBytes, "listed as bytes");
 
 // cache/pipelines.bin: the header, then per pipeline its record, the shaders' DXIL and the driver's blob
 constexpr uint32_t kPipelineCacheMagic = 0x32505358;
@@ -828,6 +830,7 @@ public:
         h = guest_h_;
     }
     uint64_t Presents() const override { return presents_; }
+    void MakeListed(const ListedPipeline& e, const std::vector<uint8_t>& vs, const std::vector<uint8_t>* ps);
 
 private:
     bool CreateDevice();
@@ -872,8 +875,10 @@ private:
     // shaders and pipelines
     Variant* EnsureVariant(Shader* s, const ShaderOptions& opt);
     Variant* FindVariant(Shader* s, const ShaderOptions& opt);
-    ID3D12PipelineState* EnsurePipeline(const PipelineKey& k, const Variant& vs, const Variant* ps);
-    ID3D12PipelineState* FindPipeline(const PipelineKey& k, const Variant& vs, const Variant* ps);
+    ID3D12PipelineState* EnsurePipeline(const PipelineKey& k, const Variant& vs, const Variant* ps,
+                                        uint32_t title_samples);
+    ID3D12PipelineState* FindPipeline(const PipelineKey& k, const Variant& vs, const Variant* ps,
+                                      uint32_t title_samples);
     ComPtr<ID3D12PipelineState> MakePipeline(const BuiltPipeline& b) const;
     void TakeBuilt();
     bool Async() const { return app::Get().async_shaders && !cap_; }
@@ -1228,6 +1233,12 @@ private:
 std::shared_mutex g_d3d12_lock;
 D3D12Backend* g_d3d12 = nullptr;
 
+// a listed pipeline for the live renderer
+void MakeListedPipeline(const ListedPipeline& e, const std::vector<uint8_t>& vs, const std::vector<uint8_t>* ps) {
+    std::shared_lock lock(g_d3d12_lock);
+    if (g_d3d12) g_d3d12->MakeListed(e, vs, ps);
+}
+
 D3D12Backend::~D3D12Backend() {
     FinishLanding();
     {
@@ -1263,8 +1274,12 @@ bool D3D12Backend::Init(uint32_t width, uint32_t height) {
     Begin();
     LOGR("D3D12: %ux%u title, %ux%u window, render scale %.3f", width, height, swap_w_, swap_h_, scale_);
     started_ = true;
-    std::unique_lock lock(g_d3d12_lock);
-    g_d3d12 = this;
+    {
+        std::unique_lock lock(g_d3d12_lock);
+        g_d3d12 = this;
+    }
+    SetBarycentrics(barycentrics_);
+    ListFor(MakeListedPipeline);
     return true;
 }
 
@@ -1899,6 +1914,7 @@ void D3D12Backend::ApplySpanClear(Target& t) {
 void D3D12Backend::Adopt(Shader& s, const std::string&) {
     auto& host = s.host[size_t(ShaderTarget::Dxil)];
     if (!host) host = std::make_unique<DxilShader>();
+    QueueListed(s);
 }
 
 Variant* D3D12Backend::EnsureVariant(Shader* s, const ShaderOptions& opt) {
@@ -2023,7 +2039,8 @@ void D3D12Backend::FillPipelineDesc(const PipelineKey& k, D3D12_GRAPHICS_PIPELIN
     d.SampleDesc.Count = k.samples;
 }
 
-ID3D12PipelineState* D3D12Backend::EnsurePipeline(const PipelineKey& k, const Variant& vs, const Variant* ps) {
+ID3D12PipelineState* D3D12Backend::EnsurePipeline(const PipelineKey& k, const Variant& vs, const Variant* ps,
+                                                  uint32_t title_samples) {
     Lane& lane = L();
     if (lane.last_pso && std::memcmp(&k, &lane.last_key, sizeof(k)) == 0) return lane.last_pso;
     lane.last_key = k;
@@ -2034,13 +2051,34 @@ ID3D12PipelineState* D3D12Backend::EnsurePipeline(const PipelineKey& k, const Va
         return lane.last_pso;
     }
     std::lock_guard lock(shared_lock_);
-    lane.last_pso = FindPipeline(k, vs, ps);
+    lane.last_pso = FindPipeline(k, vs, ps, title_samples);
     // a pipeline still building comes back null, so it is looked for again
     if (lane.last_pso) lane.pipelines.emplace(key, lane.last_pso);
     return lane.last_pso;
 }
 
-ID3D12PipelineState* D3D12Backend::FindPipeline(const PipelineKey& k, const Variant& vs, const Variant* ps) {
+// for loading screens to build, the cache's too; once per key a run
+void RecordListed(const PipelineKey& k, const Variant& vs, const Variant* ps, uint32_t title_samples) {
+    static std::unordered_set<uint64_t> seen;
+    if (!seen.insert(Hash64(&k, sizeof(k))).second) return;
+    ListedPipeline e;
+    e.vs = vs.source->hash;
+    e.vs_opt = vs.opt;
+    if (ps) {
+        e.ps = ps->source->hash;
+        e.ps_opt = ps->opt;
+    }
+    PipelineKey key = k;
+    key.vs = 0;
+    key.ps = 0;
+    key.samples = title_samples;
+    std::memcpy(e.key, &key, sizeof(key));
+    RecordPipeline(e);
+}
+
+ID3D12PipelineState* D3D12Backend::FindPipeline(const PipelineKey& k, const Variant& vs, const Variant* ps,
+                                                uint32_t title_samples) {
+    RecordListed(k, vs, ps, title_samples);
     if (built_ready_.load(std::memory_order_acquire)) TakeBuilt();
     uint64_t key = Hash64(&k, sizeof(k));
     auto it = pipelines_.find(key);
@@ -2080,6 +2118,29 @@ ComPtr<ID3D12PipelineState> D3D12Backend::MakePipeline(const BuiltPipeline& b) c
         LOGE("D3D12: pipeline %016llx failed", static_cast<unsigned long long>(Hash64(&b.key, sizeof(b.key))));
     }
     return pso;
+}
+
+// on a build thread: kept by the render thread as one built for a draw, unless the cache or a draw made it
+void D3D12Backend::MakeListed(const ListedPipeline& e, const std::vector<uint8_t>& vs, const std::vector<uint8_t>* ps) {
+    PipelineKey k;
+    std::memcpy(&k, e.key, sizeof(k));
+    k.vs = Hash64(vs.data(), vs.size());
+    k.ps = ps ? Hash64(ps->data(), ps->size()) : 0;
+    k.samples = HostSamples(k.samples);
+    uint64_t key = Hash64(&k, sizeof(k));
+    {
+        std::lock_guard lock(shared_lock_);
+        if (pipelines_.count(key) || !building_.insert(key).second) return;
+    }
+    BuiltPipeline b{k, {vs.data(), vs.size()}};
+    if (ps) b.ps = {ps->data(), ps->size()};
+    b.pso = MakePipeline(b);
+    if (b.pso) StorePipeline(b.key, b.vs, b.ps, b.pso.Get());
+    b.vs = {};
+    b.ps = {};
+    std::lock_guard built(built_lock_);
+    built_.push_back(std::move(b));
+    built_ready_.store(true, std::memory_order_release);
 }
 
 // what the build threads made and wrote to the cache, kept on the render thread
@@ -3511,7 +3572,7 @@ void D3D12Backend::Draw(const State& s, const DrawArgs& a) {
     bool strip = topo == D3D_PRIMITIVE_TOPOLOGY_LINESTRIP || topo == D3D_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP;
     // PA_SU_SC_MODE_CNTL multi_prim_ib_ena: strips restart at an all ones index
     if (strip && Bits(s.Reg(kPaSuScModeCntl), 21, 1)) k.strip_cut = D3D12_INDEX_BUFFER_STRIP_CUT_VALUE_0xFFFFFFFF;
-    ID3D12PipelineState* pso = EnsurePipeline(k, *vs, ps);
+    ID3D12PipelineState* pso = EnsurePipeline(k, *vs, ps, SurfaceSamples(s));
     if (!pso) return;
     g_perf.draws++;
 

@@ -141,6 +141,7 @@ enum RowId {
     kHudScale,
     kHitIndicator,
     kRenderer,
+    kShaderCompilation,
     kMsaa,
     kSmaa,
     kAniso,
@@ -201,6 +202,7 @@ constexpr Row kSettingsRows[] = {
     {Kind::Value, kHitIndicator, "HIT INDICATOR"},
     {Kind::Heading, -1, "GRAPHICS"},
     {Kind::Value, kRenderer, "RENDERER"},
+    {Kind::Value, kShaderCompilation, "SHADER COMPILATION"},
     {Kind::Value, kMsaa, "MSAA"},
     {Kind::Value, kSmaa, "SMAA"},
     {Kind::Value, kAniso, "ANISOTROPIC FILTERING"},
@@ -612,6 +614,10 @@ void StepRow(int id, int step, app::Settings& s, char (&text)[64]) {
         case kRenderer:
             StepRenderer(s, step, text);
             break;
+        case kShaderCompilation:
+            Flip(Get().loading_shaders, step);
+            std::snprintf(text, sizeof(text), "%s", Get().loading_shaders ? "LOADING SCREENS" : "ASYNC");
+            break;
         case kMsaa:
             std::snprintf(text, sizeof(text), "%s", kMsaaNames[StepTable(kMsaaValues, s.msaa, step)]);
             break;
@@ -801,6 +807,7 @@ void RestoreDefaults() {
     s.msaa = def.msaa;
     s.aniso = def.aniso;
     Get().smaa = Settings{}.smaa;
+    Get().loading_shaders = Settings{}.loading_shaders;
     Get().ambient_occlusion = Settings{}.ambient_occlusion;
     Get().draw_distance = Settings{}.draw_distance;
     Get().objective_glow = Settings{}.objective_glow;

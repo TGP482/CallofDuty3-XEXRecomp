@@ -53,9 +53,11 @@ add_custom_target(build_info
             -P ${CMAKE_CURRENT_SOURCE_DIR}/tools/build_info.cmake
     BYPRODUCTS ${BUILD_INFO}
     VERBATIM)
+# the recorded shader and pipeline lists ship inside the exe
+set(SHADER_LISTS ${CMAKE_CURRENT_SOURCE_DIR}/src/d3d/pipeline_list.bin ${CMAKE_CURRENT_SOURCE_DIR}/src/d3d/shader_list.bin)
 set_source_files_properties(src/common/version.rc PROPERTIES
     INCLUDE_DIRECTORIES ${CMAKE_CURRENT_BINARY_DIR}
-    OBJECT_DEPENDS ${BUILD_INFO})
+    OBJECT_DEPENDS "${BUILD_INFO};${SHADER_LISTS}")
 foreach(target CoD3 CoD3mp)
     if(TARGET ${target})
         target_sources(${target} PRIVATE src/common/version.rc)

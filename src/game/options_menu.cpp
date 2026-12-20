@@ -202,7 +202,6 @@ uint32_t g_page_values = 0;
 struct Hidden {
     uint32_t picture;
     bool shown;  // before
-    bool logged;
 };
 std::vector<Hidden> g_hidden;
 O::Page g_page = O::Page::Settings;
@@ -421,16 +420,14 @@ void ShowArrows(PPCContext& ctx, uint32_t menu, bool shown) {
 bool Shown(PPCContext& ctx, uint32_t picture) { return uint8_t(CallSlot(ctx, picture, kShown)) != 0; }
 
 void Hide(PPCContext& ctx, uint32_t picture) {
-    g_hidden.push_back({picture, Shown(ctx, picture), false});
+    g_hidden.push_back({picture, Shown(ctx, picture)});
     CallSlot(ctx, picture, kShow, 0);
 }
 
-// diag: the level page's bars were seen again while hidden; this names what shows them and keeps them hidden
+// the level page shows its bars again on its own; hidden again each frame
 void KeepHidden(PPCContext& ctx) {
     for (Hidden& h : g_hidden) {
-        if (!Shown(ctx, h.picture)) continue;
-        if (!std::exchange(h.logged, true)) LOGR("options page: picture %08X shown again while hidden", h.picture);
-        CallSlot(ctx, h.picture, kShow, 0);
+        if (Shown(ctx, h.picture)) CallSlot(ctx, h.picture, kShow, 0);
     }
 }
 
@@ -522,7 +519,6 @@ void Open(PPCContext& ctx, uint32_t menu) {
     g_layout = R32(menu) == kLevel.vtable ? &kLevel : &kFront;
     for (const char* name : g_layout->bars) {
         uint32_t bar = uint32_t(CallGuest(ctx, kFindPicture, {R32(menu + kPanel), GuestText(name)}));
-        LOGR("options page: bar %s %08X vtable %08X shown %d", name, bar, R32(bar), int(Shown(ctx, bar)));
         Hide(ctx, bar);
     }
     for (int pair = 0; pair < g_layout->arrow_pairs; pair++) {

@@ -39,6 +39,7 @@
 #include "app/app.h"
 #include "common/settings.h"
 #include "common/ssao.h"
+#include "d3d/shader_list.h"
 #include "d3d/smaa.h"
 #include "d3d/ssao.h"
 #include "d3d/smaa_textures.h"
@@ -1412,6 +1413,8 @@ bool VulkanBackend::Init(uint32_t width, uint32_t height) {
     Unbind();
     LOGR("Vulkan: %ux%u title, %ux%u window, render scale %.3f", width, height, swap_w_, swap_h_, scale_);
     started_ = true;
+    SetBarycentrics(barycentrics_);
+    ListFor(nullptr);
     return true;
 }
 
@@ -2642,6 +2645,7 @@ void VulkanBackend::ApplySpanClear(Target& t) {
 void VulkanBackend::Adopt(Shader& s, const std::string&) {
     auto& host = s.host[size_t(ShaderTarget::Spirv)];
     if (!host) host = std::make_unique<SpirvShader>();
+    QueueListed(s);
 }
 
 Variant* VulkanBackend::EnsureVariant(Shader* s, const ShaderOptions& opt) {
@@ -2661,6 +2665,7 @@ Variant* VulkanBackend::FindVariant(Shader* s, const ShaderOptions& opt) {
     auto& v = Host(s).variants[key];
     if (v) return v.get();
     v = std::make_unique<Variant>();
+    RecordVariant(ShaderTarget::Spirv, s->hash, opt);
     std::string hlsl = TranslateShader(s->stage, s->code.data(), s->code.size(), opt, v->info, ShaderTarget::Spirv);
     const wchar_t* profile = s->stage == ShaderStage::Vertex ? L"vs_6_0" : (opt.barycentrics ? L"ps_6_1" : L"ps_6_0");
     g_perf.shaders++;
@@ -2848,7 +2853,8 @@ VkPipeline VulkanBackend::EnsurePass(Pass p, VkFormat format, uint32_t samples, 
     std::string defs = std::string("#define MS ") + (p == Pass::ResolveMs ? "1" : "0") + "\n#define FILTER " +
                        (p == Pass::ResolveFilter ? "1" : "0") + "\n";
     std::string body = p == Pass::Hdr10 ? std::string(kHdr10Hlsl) : defs + kPassHlsl;
-    if (p >= Pass::SmaaEdges) body = SmaaSource(SmaaPass(uint32_t(p) - uint32_t(Pass::SmaaEdges)));
+    if (p >= Pass::SmaaEdges && p < Pass::SsaoOcclusion)
+        body = SmaaSource(SmaaPass(uint32_t(p) - uint32_t(Pass::SmaaEdges)));
     // the host holds the title's depth flipped: far at 1
     if (p >= Pass::SsaoOcclusion) body = SsaoSource(ms_depth, false);
     auto module = [&](const std::string& src, const wchar_t* profile) {
