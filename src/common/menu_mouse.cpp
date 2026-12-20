@@ -252,6 +252,11 @@ void WorkMenu(PPCContext& ctx, uint32_t system) {
 
 }  // namespace
 
+uint32_t cod3::DrawingRow(bool& first) {
+    first = g_drawing && !g_boxes[g_drawing].ms;
+    return g_drawing;
+}
+
 bool cod3::MenuRowsShown() { return GetTickCount64() - g_drawn_ms < kFreshMs; }
 
 void cod3::NoteMenuText(PPCContext& ctx, const DrawnText& text) {

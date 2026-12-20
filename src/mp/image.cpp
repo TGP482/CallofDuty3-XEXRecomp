@@ -14,6 +14,8 @@ uint32_t cod3::RecompValues(uint32_t) { return 0; }
 
 bool cod3::ValueOpens(uint32_t, int) { return false; }
 
+void cod3::AddAchievementRowIcon(PPCContext&) {}
+
 // its stance widget has a sprint meter of its own
 void cod3::DrawStance(PPCContext& ctx, uint8_t* base) { GUEST_ORIG(Game_HudStance)(ctx, base); }
 

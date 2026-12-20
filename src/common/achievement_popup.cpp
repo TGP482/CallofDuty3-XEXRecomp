@@ -64,12 +64,7 @@ struct Line {
     double width = 0;
 };
 
-struct Box {
-    double x;
-    double y;
-    double width;
-    double height;
-};
+using Box = cod3::ScreenBox;
 
 std::deque<uint16_t> g_queue;
 xam::Achievement g_shown;
@@ -171,6 +166,11 @@ void DrawShown(PPCContext& ctx, double alpha) {
 }
 
 }  // namespace
+
+void cod3::AddAchievementPicture(PPCContext& ctx, uint32_t image, const ScreenBox& box, uint32_t colour, double z) {
+    uint32_t texture = image ? AchievementTexture(image) : 0;
+    if (texture) AddQuad(ctx, box, colour, z, texture);
+}
 
 void cod3::DrawAchievementPopup(PPCContext& ctx) {
     // off, unlocks are dropped rather than shown once it is on again

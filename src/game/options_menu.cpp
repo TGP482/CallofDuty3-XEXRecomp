@@ -24,12 +24,15 @@
 #include <vector>
 
 #include "app/app.h"
+#include "common/achievement_popup.h"
 #include "common/achievement_sync.h"
 #include "common/dialog.h"
 #include "common/keys.h"
 #include "common/menu.h"
+#include "common/menu_mouse.h"
 #include "common/mouse.h"
 #include "common/panel_rows.h"
+#include "common/widescreen.h"
 #include "core/log.h"
 #include "cpu/dispatch.h"
 #include "kernel/memory.h"
@@ -932,4 +935,43 @@ PPC_FUNC(sub_824EE128) {
     uint32_t menu = uint32_t(ctx.r[3]);
     __imp__sub_824EE128(ctx, base);
     if (menu == g_taken) UpdateFrame(ctx, menu);
+}
+
+namespace {
+
+constexpr uint32_t kFontHeight = 28;  // a font's, in texels
+constexpr double kIconGap = 0.25;  // of the picture's width, between it and the label
+constexpr uint32_t kLockedGrey = 0x707070;
+
+// the page's line a row is on, below 0 for another menu's
+int LineOfRow(uint32_t row) {
+    for (int i = 0; i < RowCount(g_taken); i++) {
+        if (RowAt(g_taken, i) == row) return i;
+    }
+    return -1;
+}
+
+const xam::Achievement* AchievementDrawn(bool& first) {
+    uint32_t row = cod3::DrawingRow(first);
+    int line = row && g_taken ? LineOfRow(row) : -1;
+    int at = g_first + line;
+    if (line < 0 || line >= g_layout->shown || at >= ListSize()) return nullptr;
+    return AchievementOf(g_rows[size_t(at)]);
+}
+
+}  // namespace
+
+// (font, text, f1 x, f2 y, f3 z, r8 colour, f4 x scale, f5 y scale): a picture as tall as the line, dimmed while locked
+void cod3::AddAchievementRowIcon(PPCContext& ctx) {
+    bool first = false;
+    const xam::Achievement* a = AchievementDrawn(first);
+    if (!a || !a->image) return;
+    PPCContext saved = ctx;
+    double height = R32(uint32_t(saved.r[3]) + kFontHeight) * saved.f[5];
+    ScreenBox box{saved.f[1], saved.f[2], height * Narrow(), height};
+    uint32_t alpha = uint32_t(saved.r[8]) & 0xFF000000;
+    uint32_t colour = alpha | (a->unlocked ? 0xFFFFFF : kLockedGrey);
+    if (first) AddAchievementPicture(ctx, a->image, box, colour, saved.f[3]);
+    ctx = saved;
+    ctx.f[1] += box.width * (1 + kIconGap);
 }

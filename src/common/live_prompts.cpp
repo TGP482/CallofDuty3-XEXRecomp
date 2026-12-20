@@ -2,11 +2,13 @@
 // each text is kept as the game gave it and set again when it is drawn for the other device or at another HUD scale.
 #include <cstring>
 #include <string>
+#include <string_view>
 #include <unordered_map>
 
 #include "common/hud_text.h"
 #include "common/image.h"
 #include "common/keys.h"
+#include "common/play.h"
 #include "common/widescreen.h"
 #include "kernel/memory.h"
 #include "xdk/hle.h"
@@ -116,4 +118,18 @@ PPC_FUNC(GUEST(Game_DrawText)) {
     auto it = g_prompts.find(at);
     if (it != g_prompts.end() && it->second.buttons && it->second.keyboard != keys::KbmActive()) SetTextAgain(ctx, at);
     GUEST_ORIG(Game_DrawText)(ctx, base);
+}
+
+// Enter starts the game there (key_pad.cpp); the words are as long, so the text keeps its place
+uint32_t cod3::KeyboardTitleText(uint32_t characters) {
+    constexpr std::string_view kStart = "START";
+    constexpr std::string_view kEnter = "ENTER";
+    static const uint32_t copy = mem::AllocSystem(kMaxText);
+    if (!characters || !copy || !keys::KbmActive() || !AtTitle()) return characters;
+    std::string text = Characters(characters);
+    size_t at = text.find(kStart);
+    if (at == std::string::npos || text.size() >= kMaxText) return characters;
+    text.replace(at, kStart.size(), kEnter);
+    std::memcpy(kernel::HostPtr(copy), text.c_str(), text.size() + 1);
+    return copy;
 }

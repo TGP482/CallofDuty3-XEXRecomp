@@ -15,6 +15,9 @@ struct DrawnText {
 };
 void NoteMenuText(PPCContext& ctx, const DrawnText& text);  // guest thread, every text
 
+// the row or dialog text being drawn, 0 for none; first while none of its text is drawn yet
+uint32_t DrawingRow(bool& first);
+
 bool MenuRowsShown();  // rows the mouse works are on screen; any thread
 
 }  // namespace cod3

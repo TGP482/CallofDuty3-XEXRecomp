@@ -9,6 +9,7 @@
 #include "common/hud_text.h"
 #include "common/image.h"
 #include "common/menu_mouse.h"
+#include "common/options_menu.h"
 #include "common/settings.h"
 #include "common/sprint_meter.h"
 #include "common/widescreen.h"
@@ -220,6 +221,7 @@ PPC_FUNC(GUEST(Game_QuadCorner)) {
 
 // nglListAddString (font, text, x, y, z, colour, x scale, y scale)
 PPC_FUNC(GUEST(Game_AddString)) {
+    ctx.r[4] = cod3::KeyboardTitleText(uint32_t(ctx.r[4]));
     ctx.f[4] = cod3::NarrowText(ctx.f[4], ctx.f[5]);
     if (g_text) {
         Move(*g_text, ctx);
@@ -228,6 +230,7 @@ PPC_FUNC(GUEST(Game_AddString)) {
     }
     if (g_message) PlaceMessage(ctx);
     cod3::FitText(ctx);
+    cod3::AddAchievementRowIcon(ctx);
     cod3::DrawnText text{uint32_t(ctx.r[3]), uint32_t(ctx.r[4]), ctx.f[1], ctx.f[2], ctx.f[4], ctx.f[5]};
     GUEST_ORIG(Game_AddString)(ctx, base);
     cod3::NoteMenuText(ctx, text);
