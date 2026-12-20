@@ -27,6 +27,7 @@
 #include "audio/xaudio2.h"
 #include "common/cheats.h"
 #include "common/console.h"
+#include "common/image.h"
 #include "common/keys.h"
 #include "common/monitor.h"
 #include "common/mouse.h"
@@ -222,6 +223,35 @@ constexpr Row kSettingsRows[] = {
     {Kind::Value, kDumpFormat, "DUMP FORMAT"},
 };
 
+// the multiplayer image's: the settings that need no single player hooks
+constexpr Row kMultiplayerRows[] = {
+    {Kind::Heading, -1, "DISPLAY"},
+    {Kind::Value, kMonitor, "MONITOR"},
+    {Kind::Value, kDisplayMode, "DISPLAY MODE"},
+    {Kind::Value, kResolution, "RESOLUTION"},
+    {Kind::Value, kRenderResolution, "RENDER RESOLUTION"},
+    {Kind::Value, kVsync, "VERTICAL SYNC"},
+    {Kind::Value, kHdrOutput, "HDR OUTPUT"},
+    {Kind::Value, kMaxFps, "MAX FRAME RATE"},
+    {Kind::Value, kColourBlind, "COLOUR BLIND MODE"},
+    {Kind::Heading, -1, "GRAPHICS"},
+    {Kind::Value, kRenderer, "RENDERER"},
+    {Kind::Value, kMsaa, "MSAA"},
+    {Kind::Value, kSmaa, "SMAA"},
+    {Kind::Value, kAniso, "ANISOTROPIC FILTERING"},
+    {Kind::Heading, -1, "GENERAL"},
+    {Kind::Value, kPauseOnFocusLoss, "PAUSE ON FOCUS LOSS"},
+    {Kind::Value, kLanguage, "LANGUAGE"},
+    {Kind::Value, kAudioOutput, "AUDIO OUTPUT"},
+    {Kind::Heading, -1, "INPUT DEVICES"},
+    {Kind::Value, kPlayer1, "PLAYER 1"},
+    {Kind::Value, kVibration, "VIBRATION STRENGTH"},
+    {Kind::Heading, -1, "TEXTURES"},
+    {Kind::Value, kTextureReplacement, "TEXTURE REPLACEMENT"},
+    {Kind::Value, kTextureDumping, "TEXTURE DUMPING"},
+    {Kind::Value, kDumpFormat, "DUMP FORMAT"},
+};
+
 // Call of Duty 2's options menu, its headings, order and wording
 const std::vector<Row>& ControlRows() {
     static const std::vector<Row> rows = [] {
@@ -260,6 +290,9 @@ const char* const kPages[] = {"RECOMP SETTINGS", "CONTROLS", "DEBUG"};
 constexpr int kSettingsPage = 0;
 constexpr int kControlsPage = 1;
 constexpr int kDebugPage = 2;
+
+// the controls and debug pages are single player's
+int PageCount() { return kMultiplayer ? 1 : int(std::size(kPages)); }
 
 bool DisplayRow(int id) { return id == kMonitor || id == kDisplayMode || id == kResolution; }
 
@@ -786,6 +819,7 @@ bool LevelRow(const char* label) {
 }
 
 std::span<const Row> PageRows(int page) {
+    if (page == kSettingsPage && kMultiplayer) return kMultiplayerRows;
     if (page == kSettingsPage) return kSettingsRows;
     if (page == kControlsPage) return ControlRows();
     if (page == kDebugPage) return DebugRows();
@@ -956,7 +990,7 @@ Reset g_reset = Reset::Idle;
 // one tab a page, as wide as they share the line; LB / RB step them
 void DrawTabs() {
     int shown = g_page;
-    int count = int(std::size(kPages));
+    int count = PageCount();
     int step = ImGui::IsKeyPressed(ImGuiKey_GamepadR1, false) - ImGui::IsKeyPressed(ImGuiKey_GamepadL1, false);
     bool set = step != 0 && CaptureSettled();
     if (set) g_page = StepIndex(g_page, step, count);

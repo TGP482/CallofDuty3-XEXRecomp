@@ -3,6 +3,7 @@
 #include <cmath>
 #include <cstdint>
 
+#include "common/image.h"
 #include "xdk/hle.h"
 
 namespace cod3 {
@@ -25,6 +26,7 @@ bool Sane(float fov) { return fov > 1.0f && fov < 179.0f; }
 }  // namespace
 
 bool SsaoView(float view[4]) {
+    if (kMultiplayer) return false;
     float fov_x = GF(kCgame + kFovX);
     float fov_y = GF(kCgame + kFovY);
     uint32_t dvar = kernel::R32(kZNearDvar);

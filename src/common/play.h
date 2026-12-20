@@ -1,4 +1,4 @@
-// what the game is doing, read from its memory; guest threads only
+// what single player is doing, read from its memory; the multiplayer image reports nothing. Guest threads only
 #pragma once
 #include <cstdint>
 

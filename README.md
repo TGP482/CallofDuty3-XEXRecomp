@@ -84,7 +84,7 @@ This port was created using the [Xbox 360 XEX Recomp](https://github.com/TGP482/
 Clone this repository using [Git](https://git-scm.com/).
 
 ### 2. Add the Required Game Files
-Place your extracted game data files in the `assets` folder. `default.xex` must be there, with the game's folders beside it.
+Place your extracted game data files in the `assets` folder. `default.xex` and `codmp_xenonf.xex` must be there, with the game's folders beside them.
 
 ### 3. Install Dependencies
 Install Visual Studio 2022 with **Desktop development with C++**, **C++ Clang tools for Windows** and **C++ CMake tools for Windows** (`build.bat` offers to add the last two).

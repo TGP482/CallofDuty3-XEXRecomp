@@ -24,20 +24,24 @@ include(${SDK}/cmake/XexRecomp.cmake)
 list(FILTER XEX_RUNTIME_SOURCES EXCLUDE REGEX "/(xdk/d3d9|xdk/xaudio|gpu/d3d1[12]|gpu/vulkan)\\.cpp$")
 
 file(GLOB XEX_HOST_SOURCES CONFIGURE_DEPENDS src/*/*.cpp)
-list(FILTER XEX_HOST_SOURCES EXCLUDE REGEX "/src/game/")
+list(FILTER XEX_HOST_SOURCES EXCLUDE REGEX "/src/(game|mp)/")
 
-# partitions as xex_symbols wrote them into config/game.toml
-set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS config/game.toml)
-if(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/config/game.toml)
-    file(STRINGS config/game.toml GAME_PARTITIONS REGEX "^partitions *=")
-    string(REGEX MATCH "[0-9]+" GAME_PARTITIONS "${GAME_PARTITIONS}")
-endif()
-# no config yet: build.bat writes it with xex_symbols, the change reconfigures
-if(NOT GAME_PARTITIONS)
-    set(GAME_PARTITIONS 8)
-endif()
+# partitions as each config sets them; no game.toml yet: build.bat writes it with xex_symbols, the change reconfigures
+foreach(image game mp)
+    set(PARTITIONS_${image} 8)
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS config/${image}.toml)
+    if(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/config/${image}.toml)
+        file(STRINGS config/${image}.toml parts REGEX "^partitions *=")
+        string(REGEX MATCH "[0-9]+" PARTITIONS_${image} "${parts}")
+    endif()
+endforeach()
 
-add_xex_image(CoD3 default.xex game.toml ${GAME_PARTITIONS} game)
+# single player, the one build.bat starts
+add_xex_image(CoD3 default.xex game.toml ${PARTITIONS_game} game)
+# multiplayer, which single player's main menu starts
+if(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/assets/codmp_xenonf.xex)
+    add_xex_image(CoD3mp codmp_xenonf.xex mp.toml ${PARTITIONS_mp} mp)
+endif()
 
 # build_info.h for the version resource, rewritten only when the commit changes
 find_package(Git QUIET)
@@ -50,5 +54,9 @@ add_custom_target(build_info
 set_source_files_properties(src/common/version.rc PROPERTIES
     INCLUDE_DIRECTORIES ${CMAKE_CURRENT_BINARY_DIR}
     OBJECT_DEPENDS ${BUILD_INFO})
-target_sources(CoD3 PRIVATE src/common/version.rc)
-add_dependencies(CoD3 build_info)
+foreach(target CoD3 CoD3mp)
+    if(TARGET ${target})
+        target_sources(${target} PRIVATE src/common/version.rc)
+        add_dependencies(${target} build_info)
+    endif()
+endforeach()

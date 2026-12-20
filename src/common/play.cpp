@@ -4,6 +4,7 @@
 #include <chrono>
 #include <cstring>
 
+#include "common/image.h"
 #include "kernel/kernel.h"
 
 using kernel::R32;
@@ -73,6 +74,7 @@ uint64_t NowMs() {
 
 // what reads the controller over the game, 0 for nothing
 uint32_t ActionState() {
+    if (kMultiplayer) return 0;
     uint32_t actions = R32(kActions + ClientIndex() * 4);
     return actions ? R32(actions + kActionState) : 0;
 }
@@ -96,18 +98,20 @@ uint32_t Client() { return kClients + ClientIndex() * kClientBytes; }
 
 uint32_t Player() { return R32(R32(kPlayers) + (ClientIndex() + 1) * 4); }
 
-bool Playing() { return R32(kState) == kStateLevel && !MenuOnScreen() && !InCinematic(); }
+bool Playing() { return !kMultiplayer && R32(kState) == kStateLevel && !MenuOnScreen() && !InCinematic(); }
 
 bool Paused() { return R8(kPaused + ClientIndex()); }
 
 bool InCinematic() {
+    if (kMultiplayer) return false;
     uint32_t state = R32(kState);
     return state == kStateCinematic || state == kStateCinematic + 1;
 }
 
-bool MoviePlaying() { return R32(kMoviePlayer) != 0; }
+bool MoviePlaying() { return !kMultiplayer && R32(kMoviePlayer) != 0; }
 
 bool AtTitle() {
+    if (kMultiplayer) return false;
     uint32_t menus = R32(kFrontEnd);
     if (!menus || !R32(menus + kMenuList)) return false;
     uint32_t menu = R32(R32(menus + kMenuList) + R32(menus + kMenuIndex) * 4);
