@@ -44,7 +44,7 @@ struct RagdollSteps {
     uint32_t handle = 0;
 };
 
-// a physics object's matrix at its last two steps and as drawn
+// the matrix of a physics object, or of an entity its ragdoll carries, at its last two steps and as drawn
 struct ObjectSteps {
     uint8_t before[kMatrixBytes];
     uint8_t after[kMatrixBytes];
@@ -70,6 +70,19 @@ std::unordered_map<uint32_t, WheelSteps> g_wheels;      // by entity
 void PlaceObject(PPCContext& ctx, uint32_t entity, const uint8_t* matrix) {
     std::memcpy(Host(entity + kMatrix), matrix, kMatrixBytes);
     kernel::CallGuest(ctx, kPlaceObject, {entity});
+}
+
+// its matrix as the step left it
+void KeepObject(uint32_t entity) {
+    ObjectSteps& o = g_objects[entity];
+    if (o.step + 1 == g_step && o.handle == HandleOf(entity)) {
+        std::memcpy(o.before, o.after, kMatrixBytes);
+    } else {
+        std::memcpy(o.before, Host(entity + kMatrix), kMatrixBytes);
+    }
+    std::memcpy(o.after, Host(entity + kMatrix), kMatrixBytes);
+    o.step = g_step;
+    o.handle = HandleOf(entity);
 }
 
 // the wheel's offset in the bones, or past the end when unused
@@ -164,7 +177,8 @@ void ShowPhysics(PPCContext& ctx) {
 
 }  // namespace cod3
 
-// (ragdoll, entity) f1 seconds: moves the bones to the ragdoll's bodies, blended in from the animation at first
+// (ragdoll, entity) f1 seconds: the entity and its bones follow the ragdoll's bodies, blended in from the animation at
+// first
 PPC_FUNC(GUEST(Game_RagdollStep)) {
     uint32_t entity = uint32_t(ctx.r[4]);
     uint32_t frame = kernel::R32(kFrameCount);
@@ -183,6 +197,8 @@ PPC_FUNC(GUEST(Game_RagdollStep)) {
     r.step = g_step;
     GUEST_ORIG(Game_RagdollStep)(ctx, base);
     KeepBones(entity, r.bones);
+    // the step moved the entity to the ragdoll's pelvis, which the bones are measured from
+    KeepObject(entity);
 }
 
 // f1 seconds: each physics step, objects take their place from their bodies
@@ -192,15 +208,7 @@ PPC_FUNC(GUEST(Game_PhysicsObjects)) {
     for (uint32_t i = 0; i < count; i++) {
         uint32_t entity = kernel::R32(kernel::R32(kObjects + i * 4) + kObjectEntity);
         if (kernel::R32(entity + kFlags) & kUnplaced) continue;
-        ObjectSteps& o = g_objects[entity];
-        if (o.step + 1 == g_step && o.handle == HandleOf(entity)) {
-            std::memcpy(o.before, o.after, kMatrixBytes);
-        } else {
-            std::memcpy(o.before, Host(entity + kMatrix), kMatrixBytes);
-        }
-        std::memcpy(o.after, Host(entity + kMatrix), kMatrixBytes);
-        o.step = g_step;
-        o.handle = HandleOf(entity);
+        KeepObject(entity);
     }
 }
 
