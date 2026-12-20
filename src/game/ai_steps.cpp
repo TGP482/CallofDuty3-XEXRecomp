@@ -44,6 +44,8 @@ constexpr uint32_t kOrigin = 0x150;
 constexpr uint32_t kAngles = 0x160;
 constexpr uint32_t kActor = 0x214;
 constexpr uint32_t kLinkedTo = 0x394;  // its link to a parent, which places it after the frame's thinks
+constexpr uint32_t kFlags = 0x278;
+constexpr uint32_t kAnimDriven = 0x1000000;  // moved by its animation's root, 824FE780
 constexpr uint32_t kActorThink = 2;
 constexpr uint8_t kCorpseType = 13;  // entity type byte at +0
 
@@ -81,7 +83,13 @@ void SetActorPose(uint32_t entity, const Pose& p) {
 // built from the step's animation and kept, as they are drawn only after the frame
 void BuildBones(uint32_t entity, BoneSteps& b, PPCContext& ctx) {
     uint32_t dobj = R32(entity + kDObj);
-    if (dobj) CallGuest(ctx, kBuildBones, {dobj, 0xFFFFFFFFu});
+    if (dobj) {
+        // the build ends in 824FE780, which would move an animation driven soldier by its root a second time
+        uint32_t flags = R32(entity + kFlags);
+        W32(entity + kFlags, flags & ~kAnimDriven);
+        CallGuest(ctx, kBuildBones, {dobj, 0xFFFFFFFFu});
+        W32(entity + kFlags, flags);
+    }
     KeepBones(entity, b);
 }
 
