@@ -7,6 +7,7 @@
 #include "common/image.h"
 #include "common/play.h"
 #include "common/settings.h"
+#include "common/ssao.h"
 #include "xdk/hle.h"
 
 using kernel::R32;
@@ -150,6 +151,7 @@ PPC_FUNC(GUEST(Game_FrameView)) {
     uint32_t fov_x = kCgame + ClientIndex() * kCgameBytes + kFovX;
     float wider = FrameAspect() / GameAspect();
     StoreFloat(fov_x, FromHalfTan(HalfTan(GF(fov_x)) * wider));
+    if (ClientIndex() == 0) LatchSsaoView();
 }
 
 // (scene view): draws the view weapon, a scene of its own
