@@ -6,6 +6,8 @@
 using kernel::CallGuest;
 using kernel::R32;
 
+PPC_EXTERN_FUNC(__imp__sub_824C4428);
+
 namespace {
 
 // dialogs, a menu system per client
@@ -24,6 +26,7 @@ constexpr uint32_t kYes = 0x8206FE30;
 constexpr uint32_t kNo = 0x8206FE40;
 constexpr uint32_t kJustClose = 0x824BD750;
 constexpr uint32_t kNoAnswer = 1;
+constexpr uint32_t kOtherDevice = 0x8207ADA4;  // FEMENU_XENON_GAMEDESTROY_SELECT, Select a different Storage Device
 
 }  // namespace
 
@@ -37,4 +40,10 @@ void cod3::AskYesNo(PPCContext& ctx, uint32_t message, uint32_t yes) {
     kernel::W16(menu + kSelected, uint16_t(kNoAnswer));
     CallGuest(ctx, kSelectAnswer, {R32(dialogs + kDialogBox), kNoAnswer});
     CallGuest(ctx, kShowDialog, {menu});
+}
+
+// (menu, text, callback): a PC has one place for saves, so the overwrite warning offers no other
+PPC_FUNC(sub_824C4428) {
+    if (uint32_t(ctx.r[4]) == kOtherDevice) return;
+    __imp__sub_824C4428(ctx, base);
 }
