@@ -128,17 +128,20 @@ struct Layout {
     uint32_t title_name;
     uint32_t label_names;
     std::span<const char* const> bars;  // hidden while it shows the recomp's
+    float frame_bottom;  // the panel's lines from here down frame it, those above split its rows
+    int reset_line;  // the game's own Reset, centred below the list; below 0 for none
 };
 constexpr const char* kFrontBars[] = {"slot_03_gauge_back", "slot_03_gauge_fill", "slot_03_gauge_edge",
                                       "slot_04_gauge_back", "slot_04_gauge_fill", "slot_04_gauge_edge"};
 constexpr const char* kLevelBars[] = {"HSensProgbar1", "HSensProgbar2", "VSensProgBar1",
-                                      "VSensProgbar2", "MusicVolProgbar", "MusicVolumeProgbar2"};
+                                      "VSensProgbar2", "MusicVolProgbar", "MusicVolumeProgbar2",
+                                      "bkg_detail_07"};  // the three bars' tracks
 // the controls page of the options menu; the panel has no arrows for lines 0 to 3
 constexpr Layout kFront{0x82072094, 0xE, 4, 8, 0x50, 0x54, 0x74, 8, 4, 0xD0, 0, 0x3C, 0x48, 0x4C,
-                        "text_title_main", 0x8207009C, 0x82064810, kFrontBars};
+                        "text_title_main", 0x8207009C, 0x82064810, kFrontBars, 300, -1};
 // the pause menu's options, its last two lines are Reset and Back further down
 constexpr Layout kLevel{0x82071B24, 0, 5, 9, 0x3C, 0x40, 0x58, 6, 0, 0xB0, 0xAC, 0x94, 0, 0,
-                        "AdvancedOptions", 0x8206FEA4, 0x8206462C, kLevelBars};
+                        "AdvancedOptions", 0x8206FEA4, 0x8206462C, kLevelBars, 365, 9};
 constexpr uint32_t kPanel = 0x38;
 constexpr int kLayoutRows = 2;  // stick and button layout, the game's rows that open a page
 constexpr uint32_t kSelectHelp = 0x8206FC3C;  // FEMENU_OP_HELPBAR
@@ -204,6 +207,12 @@ struct Hidden {
     bool shown;  // before
 };
 std::vector<Hidden> g_hidden;
+// a vertex colour faded out, so no line or band shows below the rows
+struct Faded {
+    uint32_t at;
+    uint32_t colour;  // before
+};
+std::vector<Faded> g_faded;
 O::Page g_page = O::Page::Settings;
 int g_category = -1;  // in the page's list, below 0 while that list is shown
 std::vector<O::Row> g_rows;  // shown now
@@ -388,7 +397,24 @@ std::vector<O::Row> CategoryRows(int category) {
     return out;
 }
 
-const O::Row& Current(uint32_t menu) { return g_rows[size_t(g_first + Selected(menu))]; }
+// a list's closing reset goes on the game's own Reset line
+bool ResetDocked() {
+    if (g_layout->reset_line < 0 || g_rows.empty()) return false;
+    int id = g_rows.back().id;
+    return id == kReset.id || id == kResetAchievements.id;
+}
+
+int ListSize() { return int(g_rows.size()) - int(ResetDocked()); }
+
+int LineOf(int row) { return ResetDocked() && row == ListSize() ? g_layout->reset_line : row - g_first; }
+
+// a line past the list stands for its last row
+int RowOf(int line) {
+    if (ResetDocked() && line == g_layout->reset_line) return ListSize();
+    return std::max(std::min(g_first + line, ListSize() - 1), 0);
+}
+
+const O::Row& Current(uint32_t menu) { return g_rows[size_t(RowOf(Selected(menu)))]; }
 
 // the controls' wording is Call of Duty 2's, the game's rows are capitals
 std::string Capitals(std::string text) {
@@ -474,16 +500,69 @@ std::string RowText(const O::Row& row, bool selected) {
     return Capitals(O::Text(row));
 }
 
+// a panel picture's quads: four vertices of x, y, u, v and colour from +0x10
+constexpr uint32_t kQuads = 0x20;
+constexpr uint32_t kQuadCount = 0x28;
+constexpr uint32_t kVertices = 0x10;
+constexpr uint32_t kVertexBytes = 20;
+constexpr uint32_t kVertexColour = 16;
+constexpr float kLineHeight = 3;  // at most, a row line's
+constexpr float kBandHeight = 21;  // at most, a row's dark band, which spans the screen
+constexpr float kBandWidth = 600;
+
+float VertexFloat(uint32_t quad, uint32_t vertex, uint32_t offset) {
+    return std::bit_cast<float>(R32(quad + kVertices + vertex * kVertexBytes + offset));
+}
+
+void RestoreFaded() {
+    for (const Faded& f : g_faded) W32(f.at, f.colour);
+    g_faded.clear();
+}
+
+// the lines and dark bands below the last row shown, down to the panel's frame
+void FadeBelow(PPCContext& ctx, uint32_t menu, float last_row) {
+    RestoreFaded();
+    uint32_t panel = R32(menu + kPanel);
+    for (uint32_t i = 0; i < R32(panel + 8); i++) {
+        uint32_t picture = R32(R32(panel) + i * 4);
+        if (!Shown(ctx, picture)) continue;
+        for (uint32_t q = 0; q < R32(picture + kQuadCount); q++) {
+            uint32_t quad = R32(R32(picture + kQuads) + q * 4);
+            float top = VertexFloat(quad, 0, 4);
+            float bottom = top;
+            float left = VertexFloat(quad, 0, 0);
+            float right = left;
+            for (uint32_t v = 1; v < 4; v++) {
+                top = std::min(top, VertexFloat(quad, v, 4));
+                bottom = std::max(bottom, VertexFloat(quad, v, 4));
+                left = std::min(left, VertexFloat(quad, v, 0));
+                right = std::max(right, VertexFloat(quad, v, 0));
+            }
+            bool line = bottom - top <= kLineHeight;
+            bool band = bottom - top <= kBandHeight && right - left >= kBandWidth;
+            if (!(line || band) || top <= last_row || bottom >= g_layout->frame_bottom) continue;
+            for (uint32_t v = 0; v < 4; v++) {
+                uint32_t at = quad + kVertices + v * kVertexBytes + kVertexColour;
+                g_faded.push_back({at, R32(at)});
+                W32(at, R32(at) & 0x00FFFFFF);
+            }
+        }
+    }
+}
+
 void Show(PPCContext& ctx, uint32_t menu) {
     const Layout& l = *g_layout;
     for (int i = 0; i < RowCount(menu); i++) {
-        size_t at = size_t(g_first + i);
-        const O::Row* r = i < l.shown && at < g_rows.size() ? &g_rows[at] : nullptr;
+        int at = g_first + i;
+        const O::Row* r = i < l.shown && at < ListSize() ? &g_rows[size_t(at)] : nullptr;
+        if (ResetDocked() && i == l.reset_line) r = &g_rows.back();
         uint32_t row = RowAt(menu, i);
         CallSlot(ctx, row, kSetRowText, GuestText(r ? Capitals(r->label) : ""));
         CallSlot(ctx, row, kSetDisabled, !r);
         if (i < l.shown) SetText(ctx, R32(RowAt(g_values, i) + kRowText), r ? RowText(*r, i == Selected(menu)) : "");
     }
+    int last = std::min(l.shown, ListSize() - g_first) - 1;
+    if (last >= 0) FadeBelow(ctx, menu, float(TextY(ctx, R32(RowAt(menu, last) + kRowText))));
     const O::Row& current = Current(menu);
     bool steps = current.kind == O::Row::Value;
     ShowArrows(ctx, menu, steps);
@@ -503,8 +582,8 @@ void Select(PPCContext& ctx, uint32_t menu, int line) {
 
 void ShowRows(PPCContext& ctx, uint32_t menu, std::vector<O::Row> rows, int selected) {
     g_rows = std::move(rows);
-    g_first = std::max(selected - (g_layout->shown - 1), 0);
-    Select(ctx, menu, selected - g_first);
+    g_first = std::clamp(selected - (g_layout->shown - 1), 0, std::max(ListSize() - 1, 0));
+    Select(ctx, menu, LineOf(selected));
     Show(ctx, menu);
 }
 
@@ -537,6 +616,7 @@ void Close(PPCContext& ctx, uint32_t menu) {
     g_capture = Capture::Idle;
     for (const Hidden& h : g_hidden) CallSlot(ctx, h.picture, kShow, h.shown);
     g_hidden.clear();
+    RestoreFaded();
     MoveArrows(ctx, menu, l.arrow_line);
     W32(menu + l.values, g_page_values);
     CallGuest(ctx, kDeleteRows, {g_values});
@@ -563,9 +643,9 @@ void Leave(PPCContext& ctx, uint32_t menu) {
 void Move(PPCContext& ctx, uint32_t menu, int step) {
     if (g_capture != Capture::Idle) return;
     int count = int(g_rows.size());
-    int at = (g_first + Selected(menu) + step + count) % count;
-    g_first = std::clamp(g_first, std::max(at - (g_layout->shown - 1), 0), at);
-    Select(ctx, menu, at - g_first);
+    int at = (RowOf(Selected(menu)) + step + count) % count;
+    if (at < ListSize()) g_first = std::clamp(g_first, std::max(at - (g_layout->shown - 1), 0), at);
+    Select(ctx, menu, LineOf(at));
     CallSlot(ctx, menu, kPlaySound);
     Show(ctx, menu);
 }
@@ -666,11 +746,11 @@ void Activate(PPCContext& ctx, uint32_t menu) {
     if (row.id == kResetAchievements.id) return AskToResetAchievements(ctx, menu);
     if (row.kind == O::Row::Bind) return StartCapture(ctx, menu);
     if (row.id == kAchievements.id) {
-        g_category = g_first + Selected(menu);
+        g_category = RowOf(Selected(menu));
         return ShowRows(ctx, menu, AchievementRows(), 0);
     }
     if (g_category < 0) {
-        g_category = g_first + Selected(menu);
+        g_category = RowOf(Selected(menu));
         return ShowRows(ctx, menu, CategoryRows(g_category), 0);
     }
     if (!O::Held()) return Step(ctx, menu, 1);
@@ -706,8 +786,7 @@ uint32_t cod3::RecompValues(uint32_t page) { return page && page == g_taken ? g_
 
 bool cod3::ValueOpens(uint32_t page, int line) {
     if (page != g_taken) return R32(page) == kFront.vtable && line < kLayoutRows;
-    size_t at = size_t(g_first + line);
-    return at < g_rows.size() && g_rows[at].kind == O::Row::Bind;
+    return !g_rows.empty() && g_rows[size_t(RowOf(line))].kind == O::Row::Bind;
 }
 
 // (options menu, menu system): its constructor, given room for the recomp's rows

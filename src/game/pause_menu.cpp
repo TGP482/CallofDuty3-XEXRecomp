@@ -28,6 +28,10 @@ constexpr int kRowCount = int(kQuitRow) + 1;
 constexpr uint32_t kRows = 0x04;
 constexpr uint32_t kPanel = 0x38;
 
+// its vtable slots
+constexpr uint32_t kPlaySound = 0x1C;
+constexpr uint32_t kSelect = 0xA4;  // (row, sound)
+
 // a row
 constexpr uint32_t kDisabled = 0x16;     // a byte
 constexpr uint32_t kSetDisabled = 0x20;  // vtable slots
@@ -84,6 +88,17 @@ PPC_FUNC(sub_824CD768) {
     uint32_t row = RowAt(uint32_t(ctx.r[3]), kStorageRow);
     __imp__sub_824CD768(ctx, base);
     if (R8(row + kDisabled)) CallSlot(ctx, row, kSetDisabled, 0);
+}
+
+// (pause menu, up, row before): up from the top or down from the bottom wraps, the game's bottom was its row 6
+PPC_FUNC(sub_824BD668) {
+    uint32_t menu = uint32_t(ctx.r[3]);
+    bool up = uint8_t(ctx.r[4]) != 0;
+    uint32_t before = uint32_t(ctx.r[5]);
+    uint32_t to = up ? kQuitRow : 0;
+    if (before != (up ? 0 : kQuitRow)) return;
+    CallGuest(ctx, R32(R32(menu) + kSelect), {menu, to, 1});
+    CallGuest(ctx, R32(R32(menu) + kPlaySound), {menu});
 }
 
 // (pause menu, row): the row picked
