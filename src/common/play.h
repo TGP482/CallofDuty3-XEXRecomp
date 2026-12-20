@@ -6,6 +6,9 @@ namespace cod3 {
 
 uint32_t Client();  // player 1's client struct
 uint32_t ClientIndex();
+int ClientPort();  // the controller port the client reads
+// in split screen the keyboard and mouse drive only the client on their port; single player has one client
+bool KeyboardClient();
 uint32_t Player();  // player 1's entity, only in a level
 
 // a level runs with no menu or cutscene over it

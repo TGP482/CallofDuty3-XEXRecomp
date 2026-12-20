@@ -137,7 +137,7 @@ void RunBinds(PPCContext& ctx) {
 
 // (command out): builds the frame's command from the buttons
 PPC_FUNC(GUEST(Game_BuildCommand)) {
-    RunBinds(ctx);
+    if (KeyboardClient()) RunBinds(ctx);
     GUEST_ORIG(Game_BuildCommand)(ctx, base);
 }
 

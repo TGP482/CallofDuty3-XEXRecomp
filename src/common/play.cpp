@@ -5,6 +5,7 @@
 #include <cstring>
 
 #include "common/image.h"
+#include "core/input.h"
 #include "kernel/kernel.h"
 
 using kernel::R32;
@@ -18,6 +19,12 @@ constexpr uint32_t kClientIndex = ByImage(0x82A2A1C8, 0x82BCBE9C);
 constexpr uint32_t kClients = ByImage(0x82A57900, 0x82C2ECF0);
 constexpr uint32_t kClientBytes = ByImage(0x1C70, 0x18D0);
 constexpr uint32_t kPlayers = ByImage(0x82A2AB40, 0x82BCC7FC);
+// the controller port each client reads, unless one controller drives every client
+constexpr uint32_t kClientPorts = ByImage(0x82A98D84, 0x82C7A324);
+constexpr uint32_t kClientPortBytes = ByImage(0xBC, 0xC88);
+constexpr uint32_t kPadSystem = ByImage(0x8290A910, 0x82A875A0);  // a pointer
+constexpr uint32_t kOnePad = 0x1C;  // a byte
+constexpr uint32_t kOnePadPort = 0x18;
 
 constexpr uint32_t kState = ByImage(0x829C3F08, 0x82C2DAC8);
 constexpr uint32_t kStateLevel = 2;
@@ -95,6 +102,14 @@ bool MenuOnScreen() {
 uint32_t ClientIndex() { return R32(kClientIndex); }
 
 uint32_t Client() { return kClients + ClientIndex() * kClientBytes; }
+
+int ClientPort() {
+    uint32_t pads = R32(kPadSystem);
+    if (pads && R8(pads + kOnePad)) return int(R32(pads + kOnePadPort));
+    return int(R32(kClientPorts + ClientIndex() * kClientPortBytes));
+}
+
+bool KeyboardClient() { return !kMultiplayer || ClientPort() == input::KeyboardPort(); }
 
 uint32_t Player() { return R32(R32(kPlayers) + (ClientIndex() + 1) * 4); }
 

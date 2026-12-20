@@ -39,5 +39,6 @@ Turn Take(const Settings& s);
 void StartCalibration();
 bool Calibrating();
 bool Found();  // a controller's gyro has reported
+uint32_t Pad();  // the SDL joystick id of the controller aiming, 0 for none
 
 }  // namespace gyro

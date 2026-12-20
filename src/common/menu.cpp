@@ -163,7 +163,10 @@ enum RowId {
     kPauseOnFocusLoss,
     kLanguage,
     kAudioOutput,
-    kPlayer1,
+    kPlayer1,  // the four in order, id - kPlayer1 is the player
+    kPlayer2,
+    kPlayer3,
+    kPlayer4,
     kVibration,
     kGyroAiming,
     kGyroSensitivity,
@@ -224,6 +227,9 @@ constexpr Row kSettingsRows[] = {
     {Kind::Value, kAudioOutput, "AUDIO OUTPUT"},
     {Kind::Heading, -1, "INPUT DEVICES"},
     {Kind::Value, kPlayer1, "PLAYER 1"},
+    {Kind::Value, kPlayer2, "PLAYER 2"},
+    {Kind::Value, kPlayer3, "PLAYER 3"},
+    {Kind::Value, kPlayer4, "PLAYER 4"},
     {Kind::Heading, -1, "TEXTURES"},
     {Kind::Value, kTextureReplacement, "TEXTURE REPLACEMENT"},
     {Kind::Value, kTextureDumping, "TEXTURE DUMPING"},
@@ -271,6 +277,9 @@ constexpr Row kMultiplayerRows[] = {
     {Kind::Text, kJoinIp, "JOIN IP"},
     {Kind::Heading, -1, "INPUT DEVICES"},
     {Kind::Value, kPlayer1, "PLAYER 1"},
+    {Kind::Value, kPlayer2, "PLAYER 2"},
+    {Kind::Value, kPlayer3, "PLAYER 3"},
+    {Kind::Value, kPlayer4, "PLAYER 4"},
     {Kind::Heading, -1, "TEXTURES"},
     {Kind::Value, kTextureReplacement, "TEXTURE REPLACEMENT"},
     {Kind::Value, kTextureDumping, "TEXTURE DUMPING"},
@@ -412,10 +421,12 @@ void StepRenderer(app::Settings& s, int step, char (&text)[64]) {
     std::snprintf(text, sizeof(text), "%s%s", kRendererNames[i], note);
 }
 
-// Players: single player only, so only player 1 picks its devices
+// Players: split screen takes up to four, single player whoever presses start; players 2 to 4 may be empty
 
-constexpr app::Port kPlayerChoices[] = {{true, 0},  {true, 1},  {true, 2},  {true, 3}, {true, -1},
-                                        {false, 0}, {false, 1}, {false, 2}, {false, 3}};
+constexpr app::Port kPlayer1Choices[] = {{true, 0},  {true, 1},  {true, 2},  {true, 3}, {true, -1},
+                                         {false, 0}, {false, 1}, {false, 2}, {false, 3}};
+constexpr app::Port kOtherChoices[] = {{false, -1}, {true, 0},  {true, 1},  {true, 2},  {true, 3},
+                                       {true, -1},  {false, 0}, {false, 1}, {false, 2}, {false, 3}};
 
 std::string PortText(const app::Port& p) {
     if (p.keyboard && p.pad >= 0) return "KEYBOARD + CONTROLLER " + std::to_string(p.pad + 1);
@@ -433,10 +444,17 @@ app::Port Without(app::Port p, const app::Port& choice) {
     return p;
 }
 
-// player 1's choice takes its devices from the other ports
-void SetPlayer1(app::Settings& s, const app::Port& choice) {
-    s.players[0] = choice;
-    for (int i = 1; i < app::kPorts; i++) s.players[i] = Without(s.players[i], choice);
+bool Empty(const app::Port& p) { return !p.keyboard && p.pad < 0; }
+
+// a choice takes its devices from the other players; one that leaves player 1 none hands it the chooser's old ones,
+// and is refused when that leaves none, as single player's menus answer to player 1
+bool SetPlayer(app::Settings& s, int player, const app::Port& choice) {
+    app::Port next[app::kPorts];
+    for (int i = 0; i < app::kPorts; i++) next[i] = i == player ? choice : Without(s.players[i], choice);
+    if (Empty(next[0])) next[0] = Without(s.players[player], choice);
+    if (Empty(next[0])) return false;
+    std::copy(std::begin(next), std::end(next), s.players);
+    return true;
 }
 
 // automatic, then the languages the game ships; the game reads it at boot
@@ -452,17 +470,21 @@ void StepLanguage(app::Settings& s, int step, char (&text)[64]) {
     std::snprintf(text, sizeof(text), restart ? "%s (RESTART)" : "%s", LanguageName(s.language));
 }
 
-// an unplugged controller is left out unless player 1 has it now
-void StepPlayer1(app::Settings& s, int step, char (&text)[64]) {
+// an unplugged controller is left out unless the player has it now; a refused choice is stepped past
+void StepPlayer(app::Settings& s, int player, int step, char (&text)[64]) {
+    std::span<const app::Port> choices = player ? std::span<const app::Port>(kOtherChoices) : kPlayer1Choices;
     std::vector<app::Port> list;
     int i = 0;
-    for (const app::Port& c : kPlayerChoices) {
-        bool current = SamePort(c, s.players[0]);
+    for (const app::Port& c : choices) {
+        bool current = SamePort(c, s.players[player]);
         if (current) i = int(list.size());
         if (current || c.pad < 0 || input::PadConnected(c.pad)) list.push_back(c);
     }
-    if (step) SetPlayer1(s, list[size_t(StepIndex(i, step, int(list.size())))]);
-    const app::Port& now = s.players[0];
+    for (int tries = 1; step && tries < int(list.size()); tries++) {
+        i = StepIndex(i, step, int(list.size()));
+        if (SetPlayer(s, player, list[size_t(i)])) break;
+    }
+    const app::Port& now = s.players[player];
     bool unplugged = now.pad >= 0 && !input::PadConnected(now.pad);
     std::snprintf(text, sizeof(text), unplugged ? "%s (UNPLUGGED)" : "%s", PortText(now).c_str());
 }
@@ -681,7 +703,10 @@ void StepRow(int id, int step, app::Settings& s, char (&text)[64]) {
             break;
         }
         case kPlayer1:
-            StepPlayer1(s, step, text);
+        case kPlayer2:
+        case kPlayer3:
+        case kPlayer4:
+            StepPlayer(s, id - kPlayer1, step, text);
             break;
         case kVibration: {
             uint32_t& v = Get().vibration_strength;

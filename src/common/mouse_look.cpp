@@ -4,12 +4,14 @@
 #include <cfloat>
 #include <cmath>
 
+#include "app/app.h"
 #include "common/image.h"
 #include "common/keys.h"
 #include "common/menu.h"
 #include "common/mouse.h"
 #include "common/play.h"
 #include "common/settings.h"
+#include "core/input.h"
 #include "xdk/hle.h"
 
 using kernel::R32;
@@ -90,6 +92,7 @@ Motion Smoothed(Motion now) {
 }
 
 void Look(PPCContext& ctx, uint32_t command) {
+    if (!KeyboardClient()) return;
     if (InBattleAction() && !ReturningGrenade()) return;  // its sticks take the motion (key_pad.cpp)
     Motion m = TakeMotion();
     if (!CanLook(ctx)) m = {};
@@ -121,8 +124,18 @@ bool InvertedLook() {
     return R8(kInvertLook + profile * kProfileBytes);
 }
 
-// Black's gyro aiming on the same angles, scaled by the zoom as the stick and mouse are
+// the port whose controller has the gyro, -1 for none
+int GyroPort() {
+    int slot = input::ControllerSlot(gyro::Pad());
+    for (int port = 0; slot >= 0 && port < app::kPorts; port++)
+        if (app::Get().players[port].pad == slot) return port;
+    return -1;
+}
+
+// Black's gyro aiming on the same angles, scaled by the zoom as the stick and mouse are; in split screen only for
+// the client holding that controller
 void GyroLook(PPCContext& ctx) {
+    if (kMultiplayer && Get().gyro.enabled && ClientPort() != GyroPort()) return;
     gyro::Turn turn = gyro::Take(Get().gyro);
     if (turn.yaw == 0 && turn.pitch == 0) return;
     if (MenuOpen() || (InBattleAction() && !ReturningGrenade()) || !CanLook(ctx)) return;
@@ -146,12 +159,13 @@ PPC_FUNC(GUEST(Game_StickLook)) {
     GyroLook(ctx);
 }
 
-// the aim assist, off on the mouse as its option would
+// the aim assist, off on the mouse as its option would; multiplayer's profiles go by port
 PPC_FUNC(GUEST(Game_AimAssist)) {
     uint8_t options[kProfiles];
     for (uint32_t i = 0; i < kProfiles; i++) {
         options[i] = R8(kAimAssist + i * kProfileBytes);
-        if (keys::KbmActive()) W8(kAimAssist + i * kProfileBytes, 0);
+        bool mouse = keys::KbmActive() && (!kMultiplayer || int(i) == input::KeyboardPort());
+        if (mouse) W8(kAimAssist + i * kProfileBytes, 0);
     }
     GUEST_ORIG(Game_AimAssist)(ctx, base);
     for (uint32_t i = 0; i < kProfiles; i++) W8(kAimAssist + i * kProfileBytes, options[i]);

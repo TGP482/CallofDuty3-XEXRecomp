@@ -307,4 +307,9 @@ bool Found() {
     return g_motion.pad != 0;
 }
 
+uint32_t Pad() {
+    std::lock_guard lock(g_lock);
+    return g_motion.pad;
+}
+
 }  // namespace gyro
