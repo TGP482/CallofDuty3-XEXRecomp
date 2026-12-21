@@ -29,8 +29,9 @@ constexpr uint32_t NameHash(std::string_view name) {
     return hash;
 }
 
-// multiplayer's music with no category
-constexpr uint32_t kUncategorised[] = {
+// music in another category or none: one track in Mayenne, the rest multiplayer's
+constexpr uint32_t kMiscategorised[] = {
+    NameHash("MX_Mayenne_HuxleyWounded"),
     NameHash("MX_Credits"),
     NameHash("Music_Mainmenu"),
     NameHash("MX_CTF_MyTeamScore"),
@@ -51,13 +52,14 @@ bool NamedMusic(PPCContext& ctx, uint32_t id) {
     PPCContext before = ctx;  // the hook is inside a function, whose registers the call would change
     uint32_t hash = uint32_t(kernel::CallGuest(ctx, SYM(Game_SoundNameHash), {id}));
     ctx = before;
-    return std::find(std::begin(kUncategorised), std::end(kUncategorised), hash) != std::end(kUncategorised);
+    return std::find(std::begin(kMiscategorised), std::end(kMiscategorised), hash) != std::end(kMiscategorised);
 }
 
 bool IsMusic(PPCContext& ctx, uint32_t playing, uint32_t header) {
     uint32_t category = R32(header + kCategory);
-    if (!category) return NamedMusic(ctx, R32(playing + kSoundId));
-    return std::strcmp(static_cast<const char*>(kernel::HostPtr(category + kCategoryName)), "MUSIC") == 0;
+    auto* name = static_cast<const char*>(kernel::HostPtr(category + kCategoryName));
+    if (category && !std::strcmp(name, "MUSIC")) return true;
+    return NamedMusic(ctx, R32(playing + kSoundId));
 }
 
 }  // namespace
