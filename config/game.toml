@@ -261,3 +261,15 @@ regs = ["f29"]
 at = 0x82116BA8
 call = "ScaleMusic"
 regs = ["r1", "r22", "r27", "f0"]
+
+# the level's motion vectors for TAA, in src/game/motion_vectors.cpp: a scene (8214F770) with its targets set and
+# cleared, then before its last pass
+[[hook]]
+at = 0x8214F91C
+call = "BeginSceneMotion"
+regs = ["r25"]
+
+[[hook]]
+at = 0x8214FB6C
+call = "EndSceneMotion"
+regs = ["r25"]

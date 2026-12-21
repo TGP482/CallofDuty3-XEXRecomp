@@ -26,6 +26,7 @@
 #include <vector>
 
 #include "app/app.h"
+#include "d3d/motion.h"
 #include "gpu/backend.h"
 #include "gpu/compiler.h"
 #include "gpu/xenos_format.h"
@@ -1539,6 +1540,26 @@ void PassFence(uint32_t writeback, uint32_t fence) {
     g_signals.fetch_add(1, std::memory_order_release);
 }
 
+// under g_lock: a clear into the command buffer the device records, else to the renderer
+void SendClear(uint32_t dev, uint32_t flags, const float rgba[4], float z, uint32_t stencil, const gpu::Rect* rect) {
+    gpu::State s;
+    ReadRegisters(dev, s);
+    if (uint32_t buffer = RecordingTo(dev)) {
+        Recorded& r = g_buffers[buffer].Now().Add();
+        r.op = RecordedOp::Clear;
+        r.predicate = PredicateOf(dev);
+        r.state = s;
+        r.flags = flags;
+        std::memcpy(r.color, rgba, sizeof(r.color));
+        r.z = z;
+        r.stencil = stencil;
+        r.has_rect = rect != nullptr;
+        if (rect) r.rect = *rect;
+        return;
+    }
+    Backend()->Clear(s, flags, rgba, z, stencil, rect);
+}
+
 // D3DCLEAR flags on the bound targets, within rect or the scissor; colour is a guest float4, 0 for black
 [[maybe_unused]] void ClearBound(uint32_t dev, uint32_t flags, uint32_t color, float z, uint32_t stencil,
                                  const gpu::Rect* rect) {
@@ -1550,26 +1571,11 @@ void PassFence(uint32_t writeback, uint32_t fence) {
     if (!flags) return;
     std::lock_guard lock(g_lock);
     FlushVertices(dev);
-    gpu::State s;
-    ReadRegisters(dev, s);
     float rgba[4] = {};
     if (color) {
         for (uint32_t i = 0; i < 4; i++) rgba[i] = GF(color + i * 4);
     }
-    if (uint32_t buffer = RecordingTo(dev)) {
-        Recorded& r = g_buffers[buffer].Now().Add();
-        r.op = RecordedOp::Clear;
-        r.predicate = PredicateOf(dev);
-        r.state = s;
-        r.flags = flags;
-        std::memcpy(r.color, rgba, sizeof(rgba));
-        r.z = z;
-        r.stencil = stencil;
-        r.has_rect = rect != nullptr;
-        if (rect) r.rect = *rect;
-        return;
-    }
-    Backend()->Clear(s, flags, rgba, z, stencil, rect);
+    SendClear(dev, flags, rgba, z, stencil, rect);
 }
 
 // a resolve as the library takes it: the source rect (null for the destination's size), where it lands, then the clear
@@ -1703,6 +1709,23 @@ void SendState(uint32_t dev, const StatePart& part, const void* data) {
     state->sent[part.at / 4] = true;
     W64(dev + part.dirty_at, R64(dev + part.dirty_at) & ~part.dirty);
 }
+
+namespace {
+
+// a clear no D3DCLEAR value uses over the bound targets, in order with the draws around it
+void Mark(uint32_t dev, uint32_t flag) {
+    if (!R32(dev + kDevTargets) || !R32(dev + kDevDepth)) return;
+    const float none[4] = {};
+    std::lock_guard lock(g_lock);
+    FlushVertices(dev);
+    SendClear(dev, flag, none, 0, 0, nullptr);
+}
+
+}  // namespace
+
+void MotionBegin(uint32_t dev) { Mark(dev, gpu::kClearMotionBegin); }
+void MotionCamera(uint32_t dev) { Mark(dev, gpu::kClearMotionCamera); }
+void MotionEnd(uint32_t dev) { Mark(dev, gpu::kClearMotionEnd); }
 
 // Shaders: the library makes its object, the host translates the container's microcode as created
 HLE_AFTER(D3DDevice_CreateVertexShader) { CreateShader(a[0], uint32_t(ctx.r[3]), true); }

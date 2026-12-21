@@ -51,7 +51,7 @@ const char* const kRendererNames[] = {"DIRECTX 12", "DIRECTX 11", "VULKAN"};
 constexpr uint32_t kAnisoValues[] = {0, 2, 4, 8, 16};
 const char* const kAnisoNames[] = {"OFF", "2x", "4x", "8x", "16x"};
 constexpr uint32_t kMsaaValues[] = {0, 2, 4, 8};
-const char* const kMsaaNames[] = {"OFF", "2x", "4x", "8x"};
+const char* const kMsaaNames[] = {"OFF", "2x MSAA", "4x MSAA", "8x MSAA"};
 const char* const kColourBlindNames[] = {"OFF", "PROTANOPIA", "DEUTERANOPIA", "TRITANOPIA"};
 const char* const kAoNames[] = {"OFF", "SSAO", "GTAO"};
 constexpr uint32_t kDrawDistances[] = {1, 2, 4, 6, kMaxDrawDistance};
@@ -143,7 +143,7 @@ enum RowId {
     kHitIndicator,
     kRenderer,
     kShaderCompilation,
-    kMsaa,
+    kAntiAliasing,
     kSmaa,
     kAniso,
     kAmbientOcclusion,
@@ -205,7 +205,7 @@ constexpr Row kSettingsRows[] = {
     {Kind::Heading, -1, "GRAPHICS"},
     {Kind::Value, kRenderer, "RENDERER"},
     {Kind::Value, kShaderCompilation, "SHADER COMPILATION"},
-    {Kind::Value, kMsaa, "MSAA"},
+    {Kind::Value, kAntiAliasing, "ANTI ALIASING"},
     {Kind::Value, kSmaa, "SMAA"},
     {Kind::Value, kAniso, "ANISOTROPIC FILTERING"},
     {Kind::Value, kAmbientOcclusion, "AMBIENT OCCLUSION"},
@@ -257,7 +257,7 @@ constexpr Row kMultiplayerRows[] = {
     {Kind::Value, kHitIndicator, "HIT INDICATOR"},
     {Kind::Heading, -1, "GRAPHICS"},
     {Kind::Value, kRenderer, "RENDERER"},
-    {Kind::Value, kMsaa, "MSAA"},
+    {Kind::Value, kAntiAliasing, "ANTI ALIASING"},
     {Kind::Value, kSmaa, "SMAA"},
     {Kind::Value, kAniso, "ANISOTROPIC FILTERING"},
     {Kind::Value, kAmbientOcclusion, "AMBIENT OCCLUSION"},
@@ -425,6 +425,20 @@ void StepRenderer(app::Settings& s, int step, char (&text)[64]) {
     }
     const char* note = gpu::Supported(kRenderers[i]) ? "" : " (NOT SUPPORTED)";
     std::snprintf(text, sizeof(text), "%s%s", kRendererNames[i], note);
+}
+
+// MSAA's sample counts, then TAA where the renderer draws it
+void StepAntiAliasing(app::Settings& s, int step, char (&text)[64]) {
+    constexpr int kTaa = int(std::size(kMsaaValues));
+    bool offered = !kMultiplayer && s.renderer == app::Renderer::D3D12;
+    int i = NearestIndex(kMsaaValues, kTaa, s.msaa);
+    if (offered && Get().taa) i = kTaa;
+    if (step) {
+        i = StepIndex(i, step, offered ? kTaa + 1 : kTaa);
+        Get().taa = i == kTaa;
+        s.msaa = i < kTaa ? kMsaaValues[i] : 0;
+    }
+    std::snprintf(text, sizeof(text), "%s", i < kTaa ? kMsaaNames[i] : "TAA");
 }
 
 // Players: split screen takes up to four, single player whoever presses start; players 2 to 4 may be empty
@@ -622,8 +636,8 @@ void StepRow(int id, int step, app::Settings& s, char (&text)[64]) {
             Flip(Get().loading_shaders, step);
             std::snprintf(text, sizeof(text), "%s", Get().loading_shaders ? "LOADING SCREENS" : "ASYNC");
             break;
-        case kMsaa:
-            std::snprintf(text, sizeof(text), "%s", kMsaaNames[StepTable(kMsaaValues, s.msaa, step)]);
+        case kAntiAliasing:
+            StepAntiAliasing(s, step, text);
             break;
         case kSmaa:
             Flip(Get().smaa, step);
@@ -816,6 +830,7 @@ void RestoreDefaults() {
     s.renderer = def.renderer;
     s.msaa = def.msaa;
     s.aniso = def.aniso;
+    Get().taa = Settings{}.taa;
     Get().smaa = Settings{}.smaa;
     Get().loading_shaders = Settings{}.loading_shaders;
     Get().ambient_occlusion = Settings{}.ambient_occlusion;
