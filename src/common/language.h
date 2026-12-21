@@ -21,6 +21,9 @@ const T& ForLanguage(const T (&by)[size_t(Language::Count)]) {
 
 std::string Latin1(std::string_view utf8);
 
+// one of the texts' letters as a capital, à to þ too
+char Capital(char c);
+
 // a wording and what replaces it
 struct Phrase {
     const char* from;

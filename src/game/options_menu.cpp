@@ -21,6 +21,7 @@
 #include "common/dialog.h"
 #include "common/guest_float.h"
 #include "common/keys.h"
+#include "common/language.h"
 #include "common/menu.h"
 #include "common/menu_mouse.h"
 #include "common/menu_parts.h"
@@ -312,7 +313,7 @@ const xam::Achievement* AchievementOf(const O::Row& row) {
 
 // the count, the earned ones first, then the reset
 std::vector<O::Row> AchievementRows() {
-    g_achievements = xam::Achievements();
+    g_achievements = cod3::GameAchievements();
     std::erase_if(g_achievements, [](const xam::Achievement& a) {
         return std::find(std::begin(kMultiplayerIds), std::end(kMultiplayerIds), a.id) != std::end(kMultiplayerIds);
     });
@@ -321,7 +322,7 @@ std::vector<O::Row> AchievementRows() {
     g_achievement_names.clear();
     for (const xam::Achievement& a : g_achievements) {
         std::string name = a.name;
-        for (char& c : name) c = char(std::toupper(uint8_t(c)));
+        for (char& c : name) c = cod3::Capital(c);
         g_achievement_names.push_back(std::move(name));
     }
     std::vector<O::Row> out{kAchievementCount};

@@ -1,5 +1,8 @@
 #include "common/language.h"
 
+#include <cctype>
+#include <cstdint>
+
 #include "app/app.h"
 
 cod3::Language cod3::GameLanguage() {
@@ -23,6 +26,12 @@ std::string cod3::Latin1(std::string_view utf8) {
         out += char(c);
     }
     return out;
+}
+
+char cod3::Capital(char c) {
+    auto letter = static_cast<uint8_t>(c);
+    bool accented = letter >= 0xE0 && letter != 0xF7 && letter != 0xFF;  // not the division sign or ÿ
+    return accented ? char(letter - 0x20) : char(std::toupper(letter));
 }
 
 std::vector<cod3::Latin1Phrase> cod3::Latin1Phrases(std::span<const Phrase> phrases) {

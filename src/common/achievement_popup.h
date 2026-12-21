@@ -2,6 +2,9 @@
 #pragma once
 
 #include <cstdint>
+#include <vector>
+
+#include "xam/xam.h"
 
 struct PPCContext;
 
@@ -14,6 +17,9 @@ struct ScreenBox {
     double width;
     double height;
 };
+
+// the title's, worded in the game's language and its texts' Latin-1
+std::vector<xam::Achievement> GameAchievements();
 
 void DrawAchievementPopup(PPCContext& ctx);  // nglPresent's, before it sorts the frame
 

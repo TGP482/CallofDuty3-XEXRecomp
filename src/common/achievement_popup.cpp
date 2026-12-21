@@ -2,13 +2,16 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cstring>
 #include <deque>
 #include <string>
 
+#include "app/app.h"
 #include "common/achievement_icons.h"
 #include "common/game_text.h"
 #include "common/guest_float.h"
 #include "common/image.h"
+#include "common/language.h"
 #include "common/settings.h"
 #include "common/translations.h"
 #include "common/widescreen.h"
@@ -80,7 +83,7 @@ double FrameSeconds() {
 }
 
 xam::Achievement Find(uint16_t id) {
-    for (const xam::Achievement& a : xam::Achievements()) {
+    for (const xam::Achievement& a : cod3::GameAchievements()) {
         if (a.id == id) return a;
     }
     return {};
@@ -98,12 +101,9 @@ bool UpdateShown() {
     return true;
 }
 
-// the game's font has no other characters
 uint32_t PutText(uint32_t at, const std::string& text) {
     uint32_t n = 0;
-    for (; n < text.size() && n + 1 < kLineChars; n++) {
-        kernel::W8(at + n, uint8_t(text[n]) < 0x80 ? text[n] : '?');
-    }
+    for (; n < text.size() && n + 1 < kLineChars; n++) kernel::W8(at + n, uint8_t(text[n]));
     kernel::W8(at + n, 0);
     return at;
 }
@@ -167,6 +167,19 @@ void DrawShown(PPCContext& ctx, double alpha) {
 }
 
 }  // namespace
+
+std::vector<xam::Achievement> cod3::GameAchievements() {
+    std::vector<xam::Achievement> list = xam::Achievements(app::BootLanguage());
+    for (xam::Achievement& a : list) {
+        for (std::string* text : {&a.name, &a.description, &a.locked_description}) {
+            text->erase(text->find_last_not_of("\r\n ") + 1);
+            // no curly apostrophe in Latin-1
+            for (size_t at; (at = text->find("’")) != std::string::npos;) text->replace(at, std::strlen("’"), "'");
+            *text = Latin1(*text);
+        }
+    }
+    return list;
+}
 
 void cod3::AddAchievementPicture(PPCContext& ctx, uint32_t image, const ScreenBox& box, uint32_t colour, double z) {
     uint32_t texture = image ? AchievementTexture(image) : 0;
