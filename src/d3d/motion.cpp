@@ -1,6 +1,7 @@
 #include "d3d/motion.h"
 
 #include <bit>
+#include <cfloat>
 #include <cmath>
 #include <cstring>
 #include <utility>
@@ -85,6 +86,23 @@ bool Reprojection(const float now[16], const float last[16], float out[16]) {
         }
     }
     return true;
+}
+
+float Dot3(const float* a, const float* b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
+
+// from the world to clip rows x, y, z, w: z = a * w + c, 1 at the near plane and 0 at the far one
+Lens LensOf(const float rows[16]) {
+    const float* y = rows + 4;
+    const float* z = rows + 8;
+    const float* w = rows + 12;
+    float ww = Dot3(w, w);
+    float a = Dot3(z, w) / ww;
+    float c = z[3] - a * w[3];
+    Lens l;
+    l.near_plane = c / (1 - a);
+    l.far_plane = a < 0 ? -c / a : FLT_MAX;
+    l.fov_y = 2 * std::atan(std::sqrt(ww / Dot3(y, y)));
+    return l;
 }
 
 }  // namespace
@@ -294,13 +312,21 @@ const uint8_t* MotionHistory::LastBlock(const Draw& last, uint32_t block) const 
     return frames_[now_ ^ 1].blocks.data() + (size_t(last.at) + before) * kBlock;
 }
 
-bool WritesMotion(const State& s) {
+bool WritesMotion(bool colour, uint32_t depth_control, uint32_t blend) {
     constexpr uint32_t kOpaque = 0x00010001;
     constexpr uint32_t kAlphaBlend = 0x07060706;  // src alpha, one minus src alpha
-    bool colour = s.ps && (s.ps->info.exports & 1) && (s.Reg(kRbColorMask) & 0xF);
-    bool tested = s.Reg(kRbDepthControl) >> 1 & 1;
-    uint32_t blend = s.Reg(kRbBlendControl0) & 0x1FFF1FFF;
+    bool tested = depth_control >> 1 & 1;
+    blend &= 0x1FFF1FFF;
     return colour && tested && (blend == kOpaque || blend == kAlphaBlend);
+}
+
+bool WritesMotion(const State& s) {
+    bool colour = s.ps && (s.ps->info.exports & 1) && (s.Reg(kRbColorMask) & 0xF);
+    return WritesMotion(colour, s.Reg(kRbDepthControl), s.Reg(kRbBlendControl0));
+}
+
+bool MayMove(ShaderStage stage, const ShaderInfo& info) {
+    return stage == ShaderStage::Pixel ? info.exports & 1 : info.constants[0] >> (kCameraRow / 2) & 1;
 }
 
 void MotionView::Begin(const State& s) {
@@ -388,6 +414,7 @@ bool MotionView::End(float reproject[16]) {
         for (uint32_t col = 0; col < 4; col++) clip[r * 4 + col] = rows[col * 4 + r];
     }
     bool placed = votes != 0;
+    if (placed) lens = LensOf(rows);
     bool known = placed && has_last_ && Reprojection(clip, last_clip_, reproject);
     if (!known) {
         for (uint32_t i = 0; i < 16; i++) reproject[i] = i % 5 == 0 ? 1.0f : 0.0f;

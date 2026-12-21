@@ -20,6 +20,10 @@
 #include <unordered_set>
 
 #include "app/app.h"
+#include "common/image.h"
+#include "d3d/cas.h"
+#include "d3d/motion.h"
+#include "d3d/taa.h"
 #include "gpu/compiler.h"
 #include "gpu/shader_object.h"
 
@@ -87,7 +91,7 @@ struct List {
 };
 
 // what the title created so far and which entries use each shader
-struct State {
+struct Lists {
     List<ListedPipeline> pipelines{L"PIPELINE_LIST", "pipeline_list.bin", 0x4C504358};
     List<ListedVariant> variants{L"SHADER_LIST", "shader_list.bin", 0x4C534358};
     std::unordered_map<uint64_t, const Shader*> shaders;  // by Shader::hash
@@ -99,7 +103,7 @@ struct State {
     PipelineMaker maker = nullptr;  // while Direct3D 12 draws
     bool started = false;
 
-    State() {
+    Lists() {
         pipelines.Load();
         variants.Load();
         pipeline_queued.resize(pipelines.entries.size());
@@ -119,8 +123,8 @@ std::atomic<uint32_t> g_done{0};
 std::atomic<bool> g_recording{false};
 std::atomic<uint32_t> g_generation{0};  // a build queued for a renderer gone since is left out
 
-State& St() {
-    static State s;
+Lists& St() {
+    static Lists s;
     return s;
 }
 
@@ -128,6 +132,7 @@ State& St() {
 struct Built {
     std::once_flag once;
     std::vector<uint8_t> code;  // DXIL only, the other targets' wait in their cache; empty when it failed
+    bool moves = false;         // MayMove
 };
 std::mutex g_built_lock;
 std::unordered_map<uint64_t, std::unique_ptr<Built>> g_built;
@@ -139,8 +144,7 @@ const wchar_t* Profile(ShaderTarget target, ShaderStage stage, const ShaderOptio
 }
 
 // translated and compiled as the renderer's FindVariant does it, so the draw finds the code in the cache
-const std::vector<uint8_t>& BuildVariant(ShaderTarget target, const Shader& s, const ShaderOptions& opt,
-                                         const FetchLayouts& layouts) {
+const Built& BuildVariant(ShaderTarget target, const Shader& s, const ShaderOptions& opt, const FetchLayouts& layouts) {
     uint64_t key = Hash64(layouts.data(), layouts.size() * sizeof(FetchLayout),
                           Hash64(&opt, sizeof(opt), s.hash + uint64_t(target)));
     Built* b = nullptr;
@@ -156,11 +160,12 @@ const std::vector<uint8_t>& BuildVariant(ShaderTarget target, const Shader& s, c
         const wchar_t* profile = Profile(target, s.stage, opt);
         bool made = FindHlsl(hlsl, profile, b->code, target) || CompileHlsl(hlsl, profile, b->code, target);
         if (!made || target != ShaderTarget::Dxil) b->code.clear();
+        b->moves = MayMove(s.stage, info);
     });
-    return b->code;
+    return *b;
 }
 
-const Shader* Known(const State& st, uint64_t hash) {
+const Shader* Known(const Lists& st, uint64_t hash) {
     auto it = st.shaders.find(hash);
     return it == st.shaders.end() ? nullptr : it->second;
 }
@@ -171,25 +176,34 @@ ShaderOptions LivePixel(ShaderOptions opt, bool barycentrics) {
     return opt;
 }
 
-void QueuePipeline(State& st, size_t i) {
+// the DXIL whatever draws, the pipeline only with a maker
+void BuildPipeline(const ListedPipeline& e, const Shader& vs, const Shader* ps, bool barycentrics,
+                   PipelineMaker maker) {
+    const std::vector<uint8_t>& vs_code = BuildVariant(ShaderTarget::Dxil, vs, e.vs_opt, {}).code;
+    const std::vector<uint8_t>* ps_code = nullptr;
+    if (ps) ps_code = &BuildVariant(ShaderTarget::Dxil, *ps, LivePixel(e.ps_opt, barycentrics), {}).code;
+    bool built = !vs_code.empty() && (!ps_code || !ps_code->empty());
+    if (built && maker) maker(e, vs_code, ps_code);
+}
+
+void QueuePipeline(Lists& st, size_t i) {
     const ListedPipeline& e = st.pipelines.entries[i];
     const Shader* vs = Known(st, e.vs);
     const Shader* ps = e.ps ? Known(st, e.ps) : nullptr;
     if (st.pipeline_queued[i] || !vs || (e.ps && !ps)) return;
     st.pipeline_queued[i] = true;
     g_queued++;
-    ShaderOptions ps_opt = LivePixel(e.ps_opt, st.barycentrics);
-    // the DXIL whatever draws, the pipeline only for the Direct3D 12 renderer it was queued for
-    Post([&e, vs, ps, ps_opt, maker = st.maker, generation = g_generation.load()] {
-        const std::vector<uint8_t>& vs_code = BuildVariant(ShaderTarget::Dxil, *vs, e.vs_opt, {});
-        const std::vector<uint8_t>* ps_code = ps ? &BuildVariant(ShaderTarget::Dxil, *ps, ps_opt, {}) : nullptr;
-        bool built = !vs_code.empty() && (!ps_code || !ps_code->empty());
-        if (built && maker && generation == g_generation) maker(e, vs_code, ps_code);
+    Post([&e, vs, ps, barycentrics = st.barycentrics, maker = st.maker, generation = g_generation.load()] {
+        // only for the Direct3D 12 renderer it was queued for
+        PipelineMaker live = generation == g_generation ? maker : nullptr;
+        if (!e.vs_opt.motion) BuildPipeline(e, *vs, ps, barycentrics, live);
+        ListedPipeline temporal = e;
+        if (!cod3::kMultiplayer && MakeTemporal(temporal)) BuildPipeline(temporal, *vs, ps, barycentrics, live);
         g_done++;
     });
 }
 
-void QueueVariant(State& st, size_t i) {
+void QueueVariant(Lists& st, size_t i) {
     const ListedVariant& e = st.variants.entries[i];
     const Shader* s = Known(st, e.shader);
     if (st.variant_queued[i] || !s) return;
@@ -200,12 +214,15 @@ void QueueVariant(State& st, size_t i) {
     ShaderOptions opt = s->stage == ShaderStage::Pixel ? LivePixel(e.opt, barycentrics) : e.opt;
     FetchLayouts layouts(e.layouts, e.layouts + e.layout_count);
     Post([s, opt, layouts = std::move(layouts), target] {
-        BuildVariant(target, *s, opt, layouts);
+        const Built& plain = BuildVariant(target, *s, opt, layouts);
+        ShaderOptions moving = opt;
+        moving.motion = true;
+        if (!cod3::kMultiplayer && plain.moves) BuildVariant(target, *s, moving, layouts);
         g_done++;
     });
 }
 
-void QueueAll(State& st) {
+void QueueAll(Lists& st) {
     for (size_t i = 0; i < st.pipeline_queued.size(); i++) QueuePipeline(st, i);
     for (size_t i = 0; i < st.variant_queued.size(); i++) QueueVariant(st, i);
 }
@@ -239,7 +256,7 @@ void SetBarycentrics(bool supported) {
 }
 
 void ListFor(PipelineMaker maker) {
-    State& st = St();
+    Lists& st = St();
     std::lock_guard lock(g_lock);
     st.maker = maker;
     g_generation++;
@@ -250,7 +267,7 @@ void ListFor(PipelineMaker maker) {
 }
 
 void QueueListed(const Shader& s) {
-    State& st = St();
+    Lists& st = St();
     std::lock_guard lock(g_lock);
     if (!st.shaders.try_emplace(s.hash, &s).second || !st.started) return;
     if (auto it = st.pipeline_uses.find(s.hash); it != st.pipeline_uses.end()) {
@@ -262,7 +279,7 @@ void QueueListed(const Shader& s) {
 }
 
 void StartListed() {
-    State& st = St();
+    Lists& st = St();
     std::lock_guard lock(g_lock);
     if (st.started) return;
     st.started = true;
@@ -272,5 +289,28 @@ void StartListed() {
 ListedProgress Listed() { return {g_done.load(), g_queued.load()}; }
 void CountQueued(uint32_t builds) { g_queued += builds; }
 void CountDone() { g_done++; }
+
+void QueueTemporalPasses(ShaderTarget target) {
+    // multiplayer offers neither
+    if (cod3::kMultiplayer) return;
+    struct PassSource {
+        const char* hlsl;
+        const char* entry;
+    };
+    static const PassSource kPasses[] = {{kMotionHlsl, "motion"}, {kTaaHlsl, "taa"}, {CasSource().c_str(), "cas"}};
+    CountQueued(uint32_t(std::size(kPasses)));
+    for (const PassSource& p : kPasses) {
+        Post([&p, target] {
+            // worded as the renderers' own, so they find the code in the cache
+            bool dxbc = target == ShaderTarget::Dxbc;
+            std::string vs = std::string("#define vs main\n") + p.hlsl;
+            std::string ps = std::string("#define ") + p.entry + " main\n" + p.hlsl;
+            std::vector<uint8_t> code;
+            CompileHlsl(vs, dxbc ? L"vs_5_0" : L"vs_6_0", code, target);
+            CompileHlsl(ps, dxbc ? L"ps_5_0" : L"ps_6_0", code, target);
+            CountDone();
+        });
+    }
+}
 
 }  // namespace gpu

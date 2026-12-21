@@ -36,6 +36,7 @@
 #include "common/settings.h"
 #include "common/translations.h"
 #include "core/input.h"
+#include "d3d/fsr.h"
 #include "gpu/backend.h"
 
 namespace cod3 {
@@ -427,18 +428,42 @@ void StepRenderer(app::Settings& s, int step, char (&text)[64]) {
     std::snprintf(text, sizeof(text), "%s%s", kRendererNames[i], note);
 }
 
-// MSAA's sample counts, then TAA in single player
+// MSAA's sample counts, then TAA and FSR 3 in single player
 void StepAntiAliasing(app::Settings& s, int step, char (&text)[64]) {
     constexpr int kTaa = int(std::size(kMsaaValues));
+    constexpr int kFsr = kTaa + 1;
     bool offered = !kMultiplayer;
     int i = NearestIndex(kMsaaValues, kTaa, s.msaa);
     if (offered && Get().taa) i = kTaa;
+    if (offered && Get().fsr) i = kFsr;
     if (step) {
-        i = StepIndex(i, step, offered ? kTaa + 1 : kTaa);
+        i = StepIndex(i, step, offered ? kFsr + 1 : kTaa);
         Get().taa = i == kTaa;
+        Get().fsr = i == kFsr;
         s.msaa = i < kTaa ? kMsaaValues[i] : 0;
     }
-    std::snprintf(text, sizeof(text), "%s", i < kTaa ? kMsaaNames[i] : "TAA");
+    if (i < kTaa) std::snprintf(text, sizeof(text), "%s", kMsaaNames[i]);
+    else if (i == kTaa) std::snprintf(text, sizeof(text), "TAA");
+    else std::snprintf(text, sizeof(text), "FSR3%s", fsr::StatusNote());
+}
+
+// with FSR 3 its range in fives and its modes' percentages, named
+constexpr uint32_t kFsrPercents[] = {33, 35, 40, 45, 50, 55, 59, 60, 65, 67, 70, 75, 80, 85, 90, 95, 100};
+
+void StepRenderResolution(app::Settings& s, int step, char (&text)[64]) {
+    uint32_t percent = s.render_percent;
+    if (fsr::On()) {
+        percent = kFsrPercents[StepTable(kFsrPercents, s.render_percent, step)];
+        for (const fsr::ModePoint& m : fsr::kModes) {
+            if (m.percent != percent) continue;
+            std::snprintf(text, sizeof(text), "%u%% %s", percent, m.name);
+            return;
+        }
+    } else if (step) {
+        percent = s.render_percent = uint32_t(StepRange(int(s.render_percent), 20, 200, 5, step));
+    }
+    app::Mode out = StepResolution(s, 0);
+    std::snprintf(text, sizeof(text), "%u%% (%ux%u)", percent, out.width * percent / 100, out.height * percent / 100);
 }
 
 // Players: split screen takes up to four, single player whoever presses start; players 2 to 4 may be empty
@@ -585,13 +610,9 @@ void StepRow(int id, int step, app::Settings& s, char (&text)[64]) {
             std::snprintf(text, sizeof(text), "%ux%u", m.width, m.height);
             break;
         }
-        case kRenderResolution: {
-            if (step) s.render_percent = uint32_t(StepRange(int(s.render_percent), 20, 200, 5, step));
-            app::Mode out = StepResolution(s, 0);
-            std::snprintf(text, sizeof(text), "%u%% (%ux%u)", s.render_percent, out.width * s.render_percent / 100,
-                          out.height * s.render_percent / 100);
+        case kRenderResolution:
+            StepRenderResolution(s, step, text);
             break;
-        }
         case kVsync:
             Flip(s.vsync, step);
             std::snprintf(text, sizeof(text), "%s", OnOff(s.vsync));
@@ -831,6 +852,7 @@ void RestoreDefaults() {
     s.msaa = def.msaa;
     s.aniso = def.aniso;
     Get().taa = Settings{}.taa;
+    Get().fsr = Settings{}.fsr;
     Get().smaa = Settings{}.smaa;
     Get().loading_shaders = Settings{}.loading_shaders;
     Get().ambient_occlusion = Settings{}.ambient_occlusion;

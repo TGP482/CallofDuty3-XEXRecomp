@@ -25,8 +25,50 @@ list(FILTER XEX_RUNTIME_SOURCES EXCLUDE REGEX "/(xdk/d3d9|xdk/xaudio|gpu/d3d1[12
 # gyro aiming reads the controllers through SDL
 set_source_files_properties(src/common/gyro.cpp PROPERTIES INCLUDE_DIRECTORIES "${sdl3_SOURCE_DIR}/include")
 
+# AMD FSR 3, built from the open source AMD FSR SDK in third_party/fidelityfx with the glue in src/d3d/fsr; its
+# shaders go to the FSR folder beside the exe, compiled on a loading screen
+set(FFX_DIR ${CMAKE_CURRENT_SOURCE_DIR}/third_party/fidelityfx)
+file(GLOB_RECURSE FFX_SOURCES CONFIGURE_DEPENDS ${FFX_DIR}/*.cpp)
+add_library(fidelityfx STATIC ${FFX_SOURCES})
+target_include_directories(fidelityfx PRIVATE ${FFX_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/src/d3d/fsr
+    ${CMAKE_CURRENT_SOURCE_DIR}/src ${SDK}/runtime)
+target_compile_definitions(fidelityfx PRIVATE FFX_UPSCALER NOMINMAX UNICODE _UNICODE _CRT_SECURE_NO_WARNINGS)
+# ffx_message.cpp uses FFX_UNUSED without including the header that defines it
+target_compile_options(fidelityfx PRIVATE -w -include ${FFX_DIR}/api/internal/ffx_util.h)
+target_link_libraries(fidelityfx PRIVATE Vulkan::Headers)
+# both backends in one build: the Vulkan sources call Vulkan through vulkan_api, and each backend's entry points carry
+# its name, src/d3d/fsr/backends.cpp picking between them
+set(FFX_VK_SOURCES ${FFX_SOURCES})
+list(FILTER FFX_VK_SOURCES INCLUDE REGEX "/vk/")
+set(FFX_DX12_SOURCES ${FFX_SOURCES})
+list(FILTER FFX_DX12_SOURCES EXCLUDE REGEX "/vk/")
+set_property(SOURCE ${FFX_DX12_SOURCES} APPEND PROPERTY COMPILE_DEFINITIONS FFX_BACKEND_DX12)
+set_property(SOURCE ${FFX_VK_SOURCES} APPEND PROPERTY COMPILE_DEFINITIONS FFX_BACKEND_VK)
+set_property(SOURCE ${FFX_VK_SOURCES} APPEND PROPERTY COMPILE_OPTIONS
+    -include ${CMAKE_CURRENT_SOURCE_DIR}/src/d3d/fsr/ffx_vulkan.h)
+foreach(backend dx12 vk)
+    string(TOUPPER ${backend} suffix)
+    foreach(entry CreateBackend GetDevice GetResourceSizeFromDescription GetBackendContextGpuMemoryUsage)
+        set_property(SOURCE ${FFX_DIR}/backend/${backend}/ffx_backends_${backend}.cpp APPEND PROPERTY
+            COMPILE_DEFINITIONS ${entry}=${entry}${suffix})
+    endforeach()
+endforeach()
+file(GLOB FSR_GLUE_SOURCES CONFIGURE_DEPENDS src/d3d/fsr/*.cpp)
+set_source_files_properties(src/d3d/fsr.cpp ${FSR_GLUE_SOURCES} PROPERTIES
+    COMPILE_OPTIONS "-isystem;${FFX_DIR};-I${CMAKE_CURRENT_SOURCE_DIR}/src/d3d/fsr"
+    COMPILE_DEFINITIONS "FFX_BACKEND_DX12;FFX_UPSCALER;NOMINMAX")
+file(GLOB_RECURSE FSR_SHADERS RELATIVE ${FFX_DIR} CONFIGURE_DEPENDS
+    ${FFX_DIR}/api/internal/gpu/*
+    ${FFX_DIR}/upscalers/fsr3/include/gpu/*
+    ${FFX_DIR}/upscalers/fsr3/internal/shaders/*)
+foreach(file ${FSR_SHADERS})
+    configure_file(${FFX_DIR}/${file} ${CMAKE_BINARY_DIR}/FSR/shaders/${file} COPYONLY)
+endforeach()
+configure_file(${FFX_DIR}/license.txt ${CMAKE_BINARY_DIR}/FSR/license.txt COPYONLY)
+
 file(GLOB XEX_HOST_SOURCES CONFIGURE_DEPENDS src/*/*.cpp)
 list(FILTER XEX_HOST_SOURCES EXCLUDE REGEX "/src/(game|mp)/")
+list(APPEND XEX_HOST_SOURCES ${FSR_GLUE_SOURCES})
 
 # partitions as each config sets them; no game.toml yet: build.bat writes it with xex_symbols, the change reconfigures
 foreach(image game mp)
@@ -62,5 +104,6 @@ foreach(target CoD3 CoD3mp)
     if(TARGET ${target})
         target_sources(${target} PRIVATE src/common/version.rc)
         add_dependencies(${target} build_info)
+        target_link_libraries(${target} PRIVATE fidelityfx)
     endif()
 endforeach()

@@ -1,6 +1,6 @@
-// Motion vectors of the level's view, for TAA. The title marks where the view starts, where the world's own camera
-// takes over from the view weapon's and where the view ends with clears no D3DCLEAR value uses; the render thread
-// matches each draw to last frame's and runs its vertex constants again where the draw moved
+// Motion vectors of the level's view, for TAA and FSR 3. The title marks where the view starts, where the world's own
+// camera takes over from the view weapon's and where the view ends with clears no D3DCLEAR value uses; the render
+// thread matches each draw to last frame's and runs its vertex constants again where the draw moved
 #pragma once
 #include <cstdint>
 #include <unordered_map>
@@ -16,8 +16,19 @@ constexpr uint32_t kClearMotionCamera = 0x800;
 constexpr uint32_t kClearMotionEnd = 0x1000;
 constexpr float kNoMotion = 32768;  // the drawn motion's clear and a still draw's: the depth is reprojected there
 
-// a draw that writes its colour unblended and tests depth, or a depth tested one blended by its alpha (foliage)
+// a draw that writes its colour unblended and tests depth, or a depth tested one blended by its alpha (foliage):
+// RB_DEPTHCONTROL and RB_BLENDCONTROL0
+bool WritesMotion(bool colour, uint32_t depth_control, uint32_t blend);
 bool WritesMotion(const State& s);
+// a shader such a draw of the view may use
+bool MayMove(ShaderStage stage, const ShaderInfo& info);
+
+// a perspective camera, distances in title units
+struct Lens {
+    float near_plane = 0;
+    float far_plane = 0;
+    float fov_y = 0;  // radians
+};
 
 // b6 of a motion draw
 struct MotionConstants {
@@ -123,6 +134,7 @@ public:
     uint32_t draws = 0;
     uint32_t moved = 0;  // of those, run over last frame's constants
     uint32_t votes = 0;
+    Lens lens;  // the world's camera, as of End
 
 private:
     void Vote(const uint8_t* rows);

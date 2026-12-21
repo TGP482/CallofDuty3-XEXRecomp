@@ -1,6 +1,6 @@
 // The shaders and pipelines draws ask for, recorded beside the exe as hashes, options and render state, no microcode;
 // the copy in src/d3d ships inside the exe. A loading screen builds those whose shaders the title has created, for
-// all three renderers.
+// all three renderers, and as TAA and FSR 3 draw them too, so picking either mid game waits on no build.
 #pragma once
 #include <cstddef>
 #include <cstdint>
@@ -59,5 +59,9 @@ ListedProgress Listed();
 // builds a renderer queues itself, which a loading screen holds for with the listed ones
 void CountQueued(uint32_t builds);
 void CountDone();
+// the passes of TAA and FSR 3 into target's shader cache, picked or not
+void QueueTemporalPasses(ShaderTarget target);
+// in d3d12.cpp: e as TAA and FSR 3 draw it, false for a pipeline they leave alone
+bool MakeTemporal(ListedPipeline& e);
 
 }  // namespace gpu

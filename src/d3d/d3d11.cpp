@@ -37,11 +37,13 @@
 #include "common/screenshot.h"
 #include "common/settings.h"
 #include "common/ssao.h"
+#include "d3d/cas.h"
 #include "d3d/motion.h"
 #include "d3d/shader_list.h"
 #include "d3d/smaa.h"
 #include "d3d/ssao.h"
 #include "d3d/taa.h"
+#include "d3d/wide_taps.h"
 #include "d3d/smaa_textures.h"
 #include "backends/imgui_impl_dx11.h"
 #include "backends/imgui_impl_win32.h"
@@ -197,6 +199,8 @@ struct Target {
     uint32_t h = 0;
     float scale = 1;
     DXGI_FORMAT fmt = DXGI_FORMAT_R8G8B8A8_UNORM;  // a colour target's view format
+    uint32_t draws = 0;       // since its last resolve
+    uint32_t soft_draws = 0;  // of those, passes that shrank or blurred an upscaled resolve
 };
 
 // what a texture fetch constant points at, uploaded once per change of its guest bytes
@@ -241,6 +245,7 @@ struct Resolved {
     uint32_t faces = 1;
     uint32_t levels = 1;
     int32_t copied = -1;  // the guest format a D3DX copy wrote, which block compressed fetches may read
+    bool soft = false;   // drawn only by passes that shrank or blurred an upscaled resolve: a glow's level
 };
 
 constexpr uint32_t kReadSlots = 4;  // copies of one texture on their way back: frames in flight plus one
@@ -584,8 +589,8 @@ private:
     bool EnsurePassTarget(PassTarget& t, DXGI_FORMAT format, uint32_t w, uint32_t h);
     bool Jittered(const State& s, const Bound& b) const;
     void BindMotion(const MotionHistory::Draw* last);
-    void TaaPass(ID3D11PixelShader* ps, PassTarget& out, ID3D11ShaderResourceView* const views[3], const float* p,
-                 uint32_t floats);
+    void TaaPass(ID3D11PixelShader* ps, ID3D11RenderTargetView* out, uint32_t w, uint32_t h,
+                 ID3D11ShaderResourceView* const views[3], const float* p, uint32_t floats);
     void CompleteMotion(Target& depth, const DrawConstants& d);
     void ResolveTemporal(Target& scene);
     void BlitToSwap(ID3D11ShaderResourceView* src, uint32_t swizzle, uint32_t w, uint32_t h,
@@ -665,7 +670,6 @@ private:
     // motion vectors: as the view's draws wrote them, then completed by reprojecting the depth where none did
     struct Motion {
         Target* rt = nullptr;  // the view's colour target
-        uint32_t width = 0;    // title pixels
         PassTarget drawn;
         PassTarget done;
         float reproject[16] = {};
@@ -683,9 +687,10 @@ private:
         ComPtr<ID3D11VertexShader> vs;
         ComPtr<ID3D11PixelShader> motion_ps;
         ComPtr<ID3D11PixelShader> ps;
+        ComPtr<ID3D11PixelShader> cas_ps;
         bool failed = false;  // the shaders didn't compile, so not tried every frame
     } taa_;
-    float jitter_[2] = {};      // host pixels the view's draws are offset by, kept until the present
+    float jitter_[2] = {};      // host pixels the view's draws are offset by
     float jitter_ndc_[2] = {};  // the same in the view's NDC
     uint32_t guest_w_ = 0, guest_h_ = 0;
     float scale_ = 1;
@@ -791,6 +796,7 @@ private:
         std::vector<KeptIndices> kept_indices = std::vector<KeptIndices>(kKeptUploads);
         uint64_t draw_fences = 0;  // DrawArgs::fences of the last draw
         ResolveShift draw_resolves;  // the pixel stage's, from BindTextures
+        ScreenReads draw_screens;
         uint64_t upload_epoch = 1;  // a new fence or the data ring starting over: kept uploads go
         uint64_t data_epoch = 0;  // data_.epoch as of its last batch
         std::unordered_map<uint64_t, void*> kept;  // what Shared found
@@ -866,6 +872,7 @@ bool D3D11Backend::Init(uint32_t width, uint32_t height) {
     Unbind();
     LOGR("D3D11: %ux%u title, %ux%u window, render scale %.3f", width, height, swap_w_, swap_h_, scale_);
     started_ = true;
+    QueueTemporalPasses(ShaderTarget::Dxbc);
     ListFor(nullptr);
     return true;
 }
@@ -1768,6 +1775,7 @@ void D3D11Backend::BindTextures(const State& s, const ShaderInfo& info, ShaderSt
     ID3D11SamplerState* samplers[kDxbcSamplers] = {};
     uint32_t swizzles[kPsTextures] = {};
     ResolveShift resolves;
+    ScreenReads screens;
     for (uint32_t i = 0; i < used; i++) {
         const TextureBinding& b = info.textures[i];
         uint32_t fetch[6];
@@ -1778,6 +1786,8 @@ void D3D11Backend::BindTextures(const State& s, const ShaderInfo& info, ShaderSt
         swizzles[i] = Swizzle(t);
         if (resolve && resolve->faces == 1) {
             AddResolve(resolves, i, resolve->scale, PointFiltered(b, t), xenos::IsDepthFormat(t.format));
+            bool colour = !xenos::IsDepthFormat(t.format);
+            if (colour && resolve->scale > 1) NoteScreen(screens, i, t.width, t.height, resolve->soft);
         }
         uint32_t slot = i < info.sampler_slots.size() ? info.sampler_slots[i] : i;
         if (slot < kDxbcSamplers && !samplers[slot]) {
@@ -1785,7 +1795,10 @@ void D3D11Backend::BindTextures(const State& s, const ShaderInfo& info, ShaderSt
             samplers[slot] = Shared(key, [&] { return Sampler(b, fetch); });
         }
     }
-    if (side == 1) L().draw_resolves = resolves;
+    if (side == 1) {
+        L().draw_resolves = resolves;
+        L().draw_screens = screens;
+    }
     Binds& last = L().binds;
     if (!last.valid || std::memcmp(last.views[side], views, sizeof(views)) != 0) {
         std::memcpy(last.views[side], views, sizeof(views));
@@ -2288,6 +2301,12 @@ void D3D11Backend::Draw(const State& s, const DrawArgs& a) {
     c.resolve_shift = L().draw_resolves.shift;
     c.point_ps = L().draw_resolves.point;
     c.depth_ps = L().draw_resolves.depth;
+    const ResolveShift& read = L().draw_resolves;
+    bool soft = WidenTaps(L().draw_screens, read.point, 2 * read.shift + 1, ps_info.taps, bound.w, bound.h, c);
+    if (bound.rt) {
+        bound.rt->draws++;
+        bound.rt->soft_draws += soft;
+    }
     BindConstants(s, c);
     // matched to last frame's in draw order, a batch's ahead of its lanes
     if (motion) BindMotion(batching_ ? batch_motion_[L().draw_at] : motion_view_.Match(s, a));
@@ -2323,6 +2342,7 @@ void D3D11Backend::Draw(const State& s, const DrawArgs& a) {
         std::fprintf(cap_, "%04u draw prim %u count %u into %ux%u rt %u ds %u vs %p ps %p\n", cap_i_++, a.prim,
                      count, bound.w, bound.h, rt, ds, static_cast<const void*>(vs), static_cast<const void*>(ps));
         CapState(cap_, s);
+        if (c.wide_ps) std::fprintf(cap_, "     taps wide %08X blur %08X soft %u\n", c.wide_ps, c.blur_ps, soft);
         CapShader(s.vs, vs_opt, vs, L().draw_layouts);
         if (s.ps) CapShader(s.ps, ps_opt, ps);
         CapConstants(cap_, "vs", s.consts, vs->info);
@@ -2410,6 +2430,9 @@ void D3D11Backend::Resolve(const State& s, const ResolveArgs& r) {
         IntegerResolve(r, host, ints);
         Resolved& dst = EnsureResolved(ResolvedKey(r.dst_base, 0), host, w, h, src->scale, r.dst_faces, r.dst_levels);
         dst.copied = -1;
+        dst.soft = src->draws && src->soft_draws == src->draws;
+        src->draws = 0;
+        src->soft_draws = 0;
         if (dst.tex) CopyResolve(*src, dst, r);
         auto read = cpu_reads_.find(r.dst_base);
         if (read != cpu_reads_.end()) ReadBackResolve(read->second, dst);
@@ -2949,7 +2972,6 @@ void D3D11Backend::BeginMotion(const State& s) {
     const float none[4] = {kNoMotion, kNoMotion, 0, 0};
     C()->ClearRenderTargetView(motion_.drawn.rtv.Get(), none);
     motion_.rt = rt;
-    motion_.width = rt->width;
     uint32_t i = taa_.jitters++ % kJitterPhases + 1;
     jitter_[0] = Halton(i, 2) - 0.5f;
     jitter_[1] = Halton(i, 3) - 0.5f;
@@ -2996,7 +3018,8 @@ bool D3D11Backend::EnsureTaa() {
     };
     bool built = CompileHlsl(std::string("#define vs main\n") + kMotionHlsl, L"vs_5_0", code, ShaderTarget::Dxbc) &&
                  SUCCEEDED(dev_->CreateVertexShader(code.data(), code.size(), nullptr, &taa_.vs)) &&
-                 pixel(kMotionHlsl, "motion", taa_.motion_ps) && pixel(kTaaHlsl, "taa", taa_.ps);
+                 pixel(kMotionHlsl, "motion", taa_.motion_ps) && pixel(kTaaHlsl, "taa", taa_.ps) &&
+                 pixel(CasSource().c_str(), "cas", taa_.cas_ps);
     if (!built) {
         LOGE("D3D11: TAA's shaders failed");
         taa_.ps.Reset();
@@ -3030,9 +3053,7 @@ bool D3D11Backend::EnsurePassTarget(PassTarget& t, DXGI_FORMAT format, uint32_t 
 // TAA's jitter over the view's draws; a draw without depth copies or filters the screen and stays put
 bool D3D11Backend::Jittered(const State& s, const Bound& b) const {
     bool screen = b.rt && !b.ds;
-    if (motion_view_.open()) return motion_view_.Holds(s) && !screen;
-    // drawn after the view against its depth, it lands where the view did
-    return b.ds && b.w == motion_.width && Bits(s.Reg(kRbDepthControl), 1, 1);
+    return motion_view_.Holds(s) && !screen;
 }
 
 // last's vertex constants at b5, else the draw's own floats, which MotionConstants::prev 0 leaves unread
@@ -3047,18 +3068,18 @@ void D3D11Backend::BindMotion(const MotionHistory::Draw* last) {
     BindBuffer(1, kCbMotion, &motion_.consts[last ? 1 : 0], sizeof(MotionConstants));
 }
 
-// one triangle over out: p in b1, views from t0, s0 linear
-void D3D11Backend::TaaPass(ID3D11PixelShader* ps, PassTarget& out, ID3D11ShaderResourceView* const views[3],
-                           const float* p, uint32_t floats) {
+// one triangle over out, w x h: p in b1, views from t0, s0 linear
+void D3D11Backend::TaaPass(ID3D11PixelShader* ps, ID3D11RenderTargetView* out, uint32_t w, uint32_t h,
+                           ID3D11ShaderResourceView* const views[3], const float* p, uint32_t floats) {
     Reserve(consts_, kDrawConsts);
     Alloc a = Upload(consts_, floats * sizeof(float), kCbAlign);
     if (a.cpu) std::memcpy(a.cpu, p, floats * sizeof(float));
     Unmap();
     UINT first = a.offset / 16;
     UINT count = kCbAlign / 16;
-    D3D11_VIEWPORT vp{0, 0, float(out.w), float(out.h), 0, 1};
-    RECT sc{0, 0, LONG(out.w), LONG(out.h)};
-    C()->OMSetRenderTargets(1, out.rtv.GetAddressOf(), nullptr);
+    D3D11_VIEWPORT vp{0, 0, float(w), float(h), 0, 1};
+    RECT sc{0, 0, LONG(w), LONG(h)};
+    C()->OMSetRenderTargets(1, &out, nullptr);
     C()->VSSetShader(taa_.vs.Get(), nullptr, 0);
     C()->PSSetShader(ps, nullptr, 0);
     C()->PSSetConstantBuffers1(1, 1, consts_.buffer.GetAddressOf(), &first, &count);
@@ -3089,12 +3110,12 @@ void D3D11Backend::CompleteMotion(Target& depth, const DrawConstants& d) {
                            d.ndc_scale[0] * 0.5f, d.ndc_scale[1] * -0.5f};
     std::memcpy(c + 16, rest, sizeof(rest));
     ID3D11ShaderResourceView* const views[3] = {depth.srv.Get(), motion_.drawn.srv.Get(), nullptr};
-    TaaPass(taa_.motion_ps.Get(), motion_.done, views, c, 24);
+    TaaPass(taa_.motion_ps.Get(), motion_.done.rtv.Get(), motion_.done.w, motion_.done.h, views, c, 24);
 }
 
 // TAA
 
-// the view into this frame's history over last frame's, then back into its own target
+// the view into this frame's history over last frame's, then sharpened back into its own target
 void D3D11Backend::ResolveTemporal(Target& scene) {
     // made again, the histories hold nothing yet
     if (taa_.history[0].w != scene.w || taa_.history[0].h != scene.h) taa_.reset = true;
@@ -3109,19 +3130,15 @@ void D3D11Backend::ResolveTemporal(Target& scene) {
     const float p[8] = {jitter_[0] / scene.w, jitter_[1] / scene.h, reset ? 1.0f : 0.0f};
     ID3D11ShaderResourceView* const views[3] = {scene.srv.Get(), taa_.history[prev].srv.Get(),
                                                 motion_.done.srv.Get()};
-    TaaPass(taa_.ps.Get(), taa_.history[now], views, p, 8);
+    TaaPass(taa_.ps.Get(), taa_.history[now].rtv.Get(), scene.w, scene.h, views, p, 8);
     taa_.now = now;
     taa_.last = presents_;
     taa_.reset = false;
-    PassConstants c;
-    c.rect[2] = 1;
-    c.rect[3] = 1;
-    c.opts[1] = 1;  // alpha kept
-    c.opts[2] = 1;  // one tap
-    c.opts[3] = 1;
-    D3D11_VIEWPORT vp{0, 0, float(scene.w), float(scene.h), 0, 1};
-    RECT sc{0, 0, LONG(scene.w), LONG(scene.h)};
-    RunPass(Pass::Blit, scene.rtv.Get(), taa_.history[now].srv.Get(), c, vp, sc);
+    // the history's alpha is the view's own, unjittered
+    ID3D11ShaderResourceView* history = taa_.history[now].srv.Get();
+    ID3D11ShaderResourceView* const sharpen[3] = {history, history, nullptr};
+    std::array<float, 8> cas = CasConstants(0, 0);
+    TaaPass(taa_.cas_ps.Get(), scene.rtv.Get(), scene.w, scene.h, sharpen, cas.data(), 8);
 }
 
 // SMAA's shaders, lookups and point sampler once, its targets at w x h
@@ -3300,10 +3317,8 @@ void D3D11Backend::ShowFrame(const xenos::TextureFetch& t) {
 void D3D11Backend::Present(const uint32_t front[6]) {
     xenos::TextureFetch t = xenos::DecodeTextureFetch(front);
     ssao_ = {};
-    // a view whose end never came, as when TAA went off between its marks
+    // a view whose end never came
     motion_view_.Drop();
-    jitter_ndc_[0] = 0;
-    jitter_ndc_[1] = 0;
     if (cap_) {
         FinishCapture(t);
     } else if (g_capture.exchange(false)) {

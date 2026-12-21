@@ -25,7 +25,8 @@ struct Settings {
     uint32_t colour_blind = 0;  // off, protanopia, deuteranopia, tritanopia
     bool pc_hud = true;  // Call of Duty 2's PC layout
     bool hit_indicator = true;
-    bool taa = false;  // in place of MSAA
+    bool taa = false;  // in place of MSAA, sharpened by AMD CAS
+    bool fsr = false;  // AMD FSR 3 in place of MSAA, the render resolution its input
     bool smaa = false;
     bool loading_shaders = true;  // listed shaders and pipelines build while loading screens hold, else async
     uint32_t ambient_occlusion = 0;  // off, SSAO, GTAO

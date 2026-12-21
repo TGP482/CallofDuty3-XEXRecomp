@@ -1,10 +1,11 @@
-// Motion vectors for TAA. The level is drawn as scenes (8214F770) into the frame's targets: the view weapon's
+// Motion vectors for TAA and FSR 3. The level is drawn as scenes (8214F770) into the frame's targets: the view weapon's
 // ("RenderViewModels"), then the world's, whose last pass draws the post effects. The motion starts at the first of
 // the two, takes the world's camera from the second and ends before that last pass
 #include <cstdint>
 #include <utility>
 
 #include "common/settings.h"
+#include "d3d/fsr.h"
 #include "d3d/motion.h"
 #include "kernel/memory.h"
 #include "xdk/hle.h"
@@ -29,12 +30,13 @@ bool IsWorld(uint32_t scene) {
 
 }  // namespace
 
-// r25 the scene, its targets set and cleared
+// r31 the scene, its targets and viewport set and not cleared yet, as FSR 3 draws it into targets of its own
 void BeginSceneMotion(PPCContext& ctx, uint8_t*) {
-    uint32_t scene = uint32_t(ctx.r[25]);
+    uint32_t scene = uint32_t(ctx.r[31]);
     bool world = IsWorld(scene);
     bool weapon = R32(scene + kSceneName) == kViewWeaponName;
-    if (!cod3::Get().taa || (!world && !weapon)) return;
+    bool wanted = cod3::Get().taa || fsr::On();
+    if (!wanted || (!world && !weapon)) return;
     uint32_t dev = R32(kDevice);
     if (!std::exchange(g_open, true)) d3d::MotionBegin(dev);
     if (world) d3d::MotionCamera(dev);
