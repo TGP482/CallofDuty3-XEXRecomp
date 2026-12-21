@@ -102,7 +102,9 @@ class MotionView {
 public:
     // the view's targets as s binds them
     void Begin(const State& s);
-    void EnterWorld();  // the world's own camera from here
+    void EnterWorld(const State& s);  // the world's own camera from here
+    // the state to end the view with: the world's own when s has moved on to other targets
+    const State& Ending(const State& s) const { return in_world_ && !Holds(s) ? world_ : s; }
     bool open() const { return open_; }
     // drawn into the view's targets while it is open
     bool Holds(const State& s) const;
@@ -128,6 +130,7 @@ private:
 
     bool open_ = false;
     bool in_world_ = false;
+    State world_;  // as the world began, for its registers
     bool has_last_ = false;  // last frame's camera is known
     uint32_t surface_info_ = 0;  // RB_SURFACE_INFO and RB_DEPTH_INFO, which the view's draws share
     uint32_t depth_info_ = 0;

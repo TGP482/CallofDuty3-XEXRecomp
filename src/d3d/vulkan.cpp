@@ -4131,8 +4131,8 @@ void VulkanBackend::Draw(const State& s, const DrawArgs& a) {
 void VulkanBackend::Clear(const State& s, uint32_t flags, const float color[4], float z, uint32_t stencil,
                           const Rect* rect) {
     if (flags & kClearMotionBegin) return BeginMotion(s);
-    if (flags & kClearMotionEnd) return EndMotion(s);
-    if (flags & kClearMotionCamera) return motion_view_.EnterWorld();
+    if (flags & kClearMotionEnd) return EndMotion(motion_view_.Ending(s));
+    if (flags & kClearMotionCamera) return motion_view_.EnterWorld(s);
     g_perf.clears++;
     uint32_t height = TargetHeight(s);
     uint32_t width = TargetWidth(s);

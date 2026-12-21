@@ -314,7 +314,8 @@ void MotionView::Begin(const State& s) {
     open_ = true;
 }
 
-void MotionView::EnterWorld() {
+void MotionView::EnterWorld(const State& s) {
+    world_ = s;
     in_world_ = true;
     votes = 0;
 }

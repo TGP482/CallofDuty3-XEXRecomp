@@ -1712,9 +1712,10 @@ void SendState(uint32_t dev, const StatePart& part, const void* data) {
 
 namespace {
 
-// a clear no D3DCLEAR value uses over the bound targets, in order with the draws around it
+// a clear no D3DCLEAR value uses, in order with the draws around it. The view ends with its depth already unbound
 void Mark(uint32_t dev, uint32_t flag) {
-    if (!R32(dev + kDevTargets) || !R32(dev + kDevDepth)) return;
+    bool bound = R32(dev + kDevTargets) && R32(dev + kDevDepth);
+    if (!bound && flag != gpu::kClearMotionEnd) return;
     const float none[4] = {};
     std::lock_guard lock(g_lock);
     FlushVertices(dev);
