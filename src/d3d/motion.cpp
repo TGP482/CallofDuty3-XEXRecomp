@@ -5,11 +5,26 @@
 #include <cstring>
 #include <utility>
 
+#include "gpu/compiler.h"
+#include "gpu/shader_object.h"
+
 namespace gpu {
 
 namespace {
 
 constexpr uint32_t kBlock = 32;       // two constants, a bit of ShaderInfo::constants
+// vertex constants every world shader shares: c12 to c15 the world to clip rows, c16 to c18 an object's place or its
+// first bone's, translation in w
+constexpr uint32_t kCameraRow = 12;
+constexpr uint32_t kCameraBytes = 64;
+constexpr uint32_t kPlaceRow = 16;
+constexpr uint64_t kCameraBlocks[2] = {3ull << (kCameraRow / 2), 0};  // as ShaderInfo::constants marks them
+
+float BeFloat(const uint8_t* p) {
+    uint32_t v;
+    std::memcpy(&v, p, 4);
+    return std::bit_cast<float>(__builtin_bswap32(v));
+}
 constexpr float kMatchRadius = 32.0f;  // world units, farther than an object moves in a frame
 
 float Distance2(const float a[3], const float b[3]) {
@@ -57,9 +72,8 @@ bool InvertMatrix(const float m[16], double out[4][4]) {
     return InvertMatrix(in, out);
 }
 
-}  // namespace
-
-// in doubles: far from the world origin floats leave a still camera drifting pixels a frame
+// row major: a clip position this frame to last frame's, for what stood still. In doubles: far from the world origin
+// floats leave a still camera drifting pixels a frame
 bool Reprojection(const float now[16], const float last[16], float out[16]) {
     double inv[4][4];
     if (!InvertMatrix(now, inv)) return false;
@@ -72,6 +86,8 @@ bool Reprojection(const float now[16], const float last[16], float out[16]) {
     }
     return true;
 }
+
+}  // namespace
 
 size_t MotionHistory::SpotHash::operator()(const Spot& s) const {
     uint64_t h = s.signature;
@@ -276,6 +292,109 @@ const uint8_t* MotionHistory::LastBlock(const Draw& last, uint32_t block) const 
     size_t before = size_t(std::popcount(last.read[word] & (bit - 1)));
     if (word) before += size_t(std::popcount(last.read[0]));
     return frames_[now_ ^ 1].blocks.data() + (size_t(last.at) + before) * kBlock;
+}
+
+bool WritesMotion(const State& s) {
+    constexpr uint32_t kOpaque = 0x00010001;
+    constexpr uint32_t kAlphaBlend = 0x07060706;  // src alpha, one minus src alpha
+    bool colour = s.ps && (s.ps->info.exports & 1) && (s.Reg(kRbColorMask) & 0xF);
+    bool tested = s.Reg(kRbDepthControl) >> 1 & 1;
+    uint32_t blend = s.Reg(kRbBlendControl0) & 0x1FFF1FFF;
+    return colour && tested && (blend == kOpaque || blend == kAlphaBlend);
+}
+
+void MotionView::Begin(const State& s) {
+    history_.Begin();
+    surface_info_ = s.Reg(kRbSurfaceInfo);
+    depth_info_ = s.Reg(kRbDepthInfo);
+    in_world_ = false;
+    draws = 0;
+    moved = 0;
+    votes = 0;
+    open_ = true;
+}
+
+void MotionView::EnterWorld() {
+    in_world_ = true;
+    votes = 0;
+}
+
+bool MotionView::Holds(const State& s) const {
+    return open_ && s.Reg(kRbSurfaceInfo) == surface_info_ && s.Reg(kRbDepthInfo) == depth_info_;
+}
+
+bool MotionView::Draws(const State& s, const DrawArgs& a) const {
+    if (!s.vs || !s.consts || !s.fetch || !a.count) return false;
+    return Holds(s) && WritesMotion(s);
+}
+
+// a majority vote: the rows more than half of the world's draws hold are left standing
+void MotionView::Vote(const uint8_t* rows) {
+    if (votes && std::memcmp(rows, camera_, kCameraBytes) == 0) {
+        votes++;
+    } else if (votes) {
+        votes--;
+    } else {
+        std::memcpy(camera_, rows, kCameraBytes);
+        votes = 1;
+    }
+}
+
+// a draw placed by the world's camera whose other position constants are last frame's: the depth's reprojection puts
+// it where a run over last frame's constants would
+bool MotionView::StoodStill(const ShaderInfo& vs, const MotionHistory::Draw& now,
+                            const MotionHistory::Draw& last) const {
+    bool by_camera = (vs.position[0] & kCameraBlocks[0]) == kCameraBlocks[0];
+    if (!by_camera || !has_last_) return false;
+    const uint8_t* rows = history_.LastBlock(last, kCameraRow / 2);
+    if (std::memcmp(rows, last_rows_, kCameraBytes) != 0) return false;
+    const uint64_t skip[2] = {~vs.position[0] | kCameraBlocks[0], ~vs.position[1] | kCameraBlocks[1]};
+    return history_.Same(now, last, skip);
+}
+
+const MotionHistory::Draw* MotionView::Match(const State& s, const DrawArgs& a) {
+    const ShaderInfo& vs = s.vs->info;
+    uint64_t stream = 0;
+    uint64_t first = 0;
+    if (!vs.fetches.empty() && a.streams) {
+        stream = uint64_t(uintptr_t(a.streams[0].data));
+        first = a.streams[0].first;
+    }
+    const uint64_t parts[6] = {uint64_t(uintptr_t(s.vs)), uint64_t(uintptr_t(a.indices)),
+                               uint64_t(a.count) << 32 | a.start, uint64_t(uint32_t(a.base_vertex)), stream, first};
+    uint64_t signature = Hash64(parts, sizeof(parts));
+    auto reads = [&](uint32_t constant) { return vs.constants[constant / 128] >> (constant / 2 % 64) & 1; };
+    bool has_camera = reads(kCameraRow) && reads(kCameraRow + 2);
+    if (in_world_ && has_camera) Vote(s.consts + kCameraRow * 16);
+    bool placed = reads(kPlaceRow) && reads(kPlaceRow + 2);
+    float pos[3] = {};
+    for (uint32_t i = 0; i < 3 && placed; i++) pos[i] = BeFloat(s.consts + (kPlaceRow + i) * 16 + 12);
+    MotionHistory::Draw& now = history_.Record(signature, placed ? pos : nullptr, vs.constants, s.consts);
+    const MotionHistory::Draw* last = history_.Match(now);
+    draws++;
+    if (!last || StoodStill(vs, now, *last)) return nullptr;
+    moved++;
+    return last;
+}
+
+bool MotionView::End(float reproject[16]) {
+    open_ = false;
+    float rows[16];
+    float clip[16];
+    for (uint32_t i = 0; i < 16; i++) rows[i] = BeFloat(camera_ + i * 4);
+    // the title's rows multiply a column, so they are the row vector matrix's columns
+    for (uint32_t r = 0; r < 4; r++) {
+        for (uint32_t col = 0; col < 4; col++) clip[r * 4 + col] = rows[col * 4 + r];
+    }
+    bool placed = votes != 0;
+    bool known = placed && has_last_ && Reprojection(clip, last_clip_, reproject);
+    if (!known) {
+        for (uint32_t i = 0; i < 16; i++) reproject[i] = i % 5 == 0 ? 1.0f : 0.0f;
+    }
+    std::memcpy(last_rows_, rows, sizeof(rows));
+    std::memcpy(last_clip_, clip, sizeof(clip));
+    has_last_ = placed;
+    return known;
 }
 
 }  // namespace gpu

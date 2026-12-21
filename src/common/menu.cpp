@@ -427,10 +427,10 @@ void StepRenderer(app::Settings& s, int step, char (&text)[64]) {
     std::snprintf(text, sizeof(text), "%s%s", kRendererNames[i], note);
 }
 
-// MSAA's sample counts, then TAA where the renderer draws it
+// MSAA's sample counts, then TAA in single player
 void StepAntiAliasing(app::Settings& s, int step, char (&text)[64]) {
     constexpr int kTaa = int(std::size(kMsaaValues));
-    bool offered = !kMultiplayer && s.renderer == app::Renderer::D3D12;
+    bool offered = !kMultiplayer;
     int i = NearestIndex(kMsaaValues, kTaa, s.msaa);
     if (offered && Get().taa) i = kTaa;
     if (step) {

@@ -40,9 +40,11 @@
 #include "common/screenshot.h"
 #include "common/settings.h"
 #include "common/ssao.h"
+#include "d3d/motion.h"
 #include "d3d/shader_list.h"
 #include "d3d/smaa.h"
 #include "d3d/ssao.h"
+#include "d3d/taa.h"
 #include "d3d/smaa_textures.h"
 #include "backends/imgui_impl_vulkan.h"
 #include "backends/imgui_impl_win32.h"
@@ -67,7 +69,9 @@ constexpr VkDeviceSize kLaneDataChunk = 24ull << 20;  // a lane's chunks, at lea
 constexpr VkDeviceSize kLaneConstChunk = 4ull << 20;
 constexpr VkDeviceSize kBlockBytes = 64ull << 20;  // device memory taken at a time
 constexpr uint32_t kTitleTargets = 4;  // the title's colour targets
-constexpr uint32_t kColorSlots = kTitleTargets;  // the colour attachments a draw binds
+constexpr uint32_t kColorSlots = kMotionTarget + 1;  // the colour attachments a draw binds, the motion target last
+constexpr VkFormat kMotionFormat = VK_FORMAT_R16G16_SFLOAT;
+constexpr VkFormat kTaaFormat = VK_FORMAT_R16G16B16A16_SFLOAT;
 constexpr uint32_t kVsTextures = 16;
 constexpr uint32_t kPsTextures = 32;
 constexpr uint32_t kConstBytes = 256 * 16;
@@ -105,17 +109,20 @@ constexpr VkPipelineStageFlags2 kShaderStages = VK_PIPELINE_STAGE_2_VERTEX_SHADE
 constexpr uint32_t kIdentitySwizzle = 0 | 1 << 3 | 2 << 6 | 3 << 9;
 constexpr uint32_t kRedBlueSwizzle = 2 | 1 << 3 | 0 << 6 | 3 << 9;
 
-// the draw's constant buffers in set 0, by b register: the vertex stage's floats, flow, draw, vertex fetch, two a
-// renderer may add, then the pixel stage's floats (kSpirvPixelFloats)
+// the draw's constant buffers in set 0, by b register: the vertex stage's floats, flow, draw, vertex fetch, a motion
+// draw's floats last frame and its MotionConstants, then the pixel stage's floats (kSpirvPixelFloats)
 constexpr uint32_t kDrawBuffers = 7;
 constexpr uint32_t kCbFloats = 0;
 constexpr uint32_t kCbFlow = 1;
 constexpr uint32_t kCbDraw = 2;
 constexpr uint32_t kCbFetch = 3;
+constexpr uint32_t kCbPrev = 4;
+constexpr uint32_t kCbMotion = 5;
 constexpr uint32_t kCbPsFloats = kSpirvPixelFloats;
 // the bytes each binding reads from its dynamic offset
 constexpr VkDeviceSize kCbRange[kDrawBuffers] = {kConstBytes, 256, 512, 512, kConstBytes, 256, kConstBytes};
 static_assert(sizeof(FlowConstants) <= 256 && sizeof(DrawConstants) <= 512 && 32 * sizeof(VertexFetchConstant) <= 512);
+static_assert(sizeof(MotionConstants) <= 256);
 
 VkFormat Vk(DXGI_FORMAT f) {
     switch (f) {
@@ -609,6 +616,7 @@ struct PipelineKey {
     uint32_t samples = 1;
     uint32_t topology = 0;  // VkPrimitiveTopology of the class
     uint32_t wireframe = 0;
+    uint32_t motion = 0;  // the shaders write the motion target
 };
 
 // cache\pipeline_records_vulkan.bin: the header, then per pipeline its record and the shaders' SPIR-V
@@ -755,6 +763,8 @@ enum class Pass : uint32_t {
     SsaoBlurX,
     SsaoBlurY,  // multiplied into its target
     SsaoGtao,
+    Motion,
+    Taa,
     Count
 };
 
@@ -987,13 +997,22 @@ private:
         VkFormat colors[kColorSlots] = {};
         uint32_t samples = 1;
     };
+    // motion vectors of the level's view and TAA
+    void BeginMotion(const State& s);
+    void EndMotion(const State& s);
+    bool EnsurePassImage(Image& img, VkFormat format, uint32_t w, uint32_t h);
+    bool Jittered(const State& s, const Bound& b) const;
+    void BindMotion(const MotionHistory::Draw* last);
+    bool TaaPass(Pass pass, Image& out, const VkImageView src[3], const float* p, uint32_t floats);
+    bool CompleteMotion(Target& depth, const DrawConstants& d);
+    void ResolveTemporal(Target& scene);
     bool SsaoBefore(const State& s, const Bound& b);
     void SsaoAtResolve(const State& s, Target& ds, uint32_t height);
     bool EnsureAo(uint32_t w, uint32_t h);
     void Ssao(Target& rt, Target& ds);
-    bool BindTargets(const State& s, const ShaderInfo& ps, Bound& b, bool begin = true);
+    bool BindTargets(const State& s, const ShaderInfo& ps, Bound& b, bool motion = false, bool begin = true);
     bool SsaoDue(const State& s, const Bound& b);
-    Bound Prepare(const State& s);
+    Bound Prepare(const State& s, bool motion);
     // the targets a draw opens its instance on
     struct Open {
         Image* colors[kColorSlots] = {};
@@ -1124,6 +1143,27 @@ private:
     // ambient occlusion: this frame's point for it, then its targets at the frame's size
     SsaoFrame ssao_;
     Image ao_[2];
+    // motion vectors: as the view's draws wrote them, then completed by reprojecting the depth where none did
+    struct Motion {
+        Target* rt = nullptr;  // the view's colour target
+        uint32_t width = 0;    // title pixels
+        Image drawn;
+        Image done;
+        float reproject[16] = {};
+        MotionConstants consts[2] = {};  // by MotionConstants::prev
+    } motion_;
+    MotionView motion_view_;  // open between kClearMotionBegin and kClearMotionEnd
+    std::vector<const MotionHistory::Draw*> batch_motion_;  // a batch's, by draw, matched in draw order
+    // TAA: this frame's history and the last at the view's size
+    struct Taa {
+        Image history[2];
+        uint32_t now = 0;
+        uint64_t last = 0;  // the present the history was drawn at
+        uint32_t jitters = 0;
+        bool reset = true;
+    } taa_;
+    float jitter_[2] = {};      // host pixels the view's draws are offset by, kept until the present
+    float jitter_ndc_[2] = {};  // the same in the view's NDC
     uint32_t swap_w_ = 0;
     uint32_t swap_h_ = 0;
     bool vsync_ = true;
@@ -1264,6 +1304,7 @@ private:
         VkDeviceSize index_offset = 0;
         // the open render pass instance
         bool rendering = false;
+        size_t draw_at = 0;  // the batch draw it records
         Image* open[kColorSlots + 1] = {};  // colours, then depth
         VkImageView open_views[kColorSlots] = {};
         uint32_t open_w = 0;  // its render area
@@ -1280,7 +1321,7 @@ private:
     uint64_t images_gone_ = 0;  // images destroyed or retired, whose views lanes may have kept
     std::mutex shared_lock_;  // the maps and allocator lanes find or make pipelines, variants, samplers and views in
     // the last draw's target registers and targets, and each slot's binding and fetch, readied for the batch
-    std::array<uint32_t, 10> prepared_regs_{};
+    std::array<uint32_t, 11> prepared_regs_{};
     bool targets_prepared_ = false;
     Bound prepared_bound_;
     Open prepared_open_;
@@ -1379,6 +1420,7 @@ VulkanBackend::~VulkanBackend() {
         for (Image& o : smaa_) DestroyImage(o);
         for (Image& o : smaa_lut_) DestroyImage(o);
         for (Image& o : ao_) DestroyImage(o);
+        for (Image* o : {&motion_.drawn, &motion_.done, &taa_.history[0], &taa_.history[1]}) DestroyImage(*o);
         vkDestroySemaphore(device_, timeline_, nullptr);
         vkDestroyQueryPool(device_, query_pool_, nullptr);
         vkDestroyPipelineCache(device_, cache_, nullptr);
@@ -2815,6 +2857,15 @@ VkPipeline VulkanBackend::MakePipeline(const PipelineKey& k, VkShaderModule vs, 
         a.blendEnable = target && (b & 0x1FFF1FFF) != 0x00010001;
         a.colorWriteMask = target ? Bits(k.color_mask, 4 * i, 4) : 0;
     }
+    if (k.motion) {
+        VkPipelineColorBlendAttachmentState& m = blend[kMotionTarget];
+        m.colorWriteMask = kAllChannels;
+        // a blended draw's motion replaces what is behind only where its alpha covers (0 or 1 from the shader)
+        if (blend[0].blendEnable) {
+            m = {VK_TRUE, VK_BLEND_FACTOR_SRC_ALPHA, VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA, VK_BLEND_OP_ADD,
+                 VK_BLEND_FACTOR_ONE, VK_BLEND_FACTOR_ZERO, VK_BLEND_OP_ADD, kAllChannels};
+        }
+    }
     VkPipelineColorBlendStateCreateInfo cb{VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO};
     cb.attachmentCount = colors;
     cb.pAttachments = blend;
@@ -2852,7 +2903,7 @@ VkPipeline VulkanBackend::EnsurePass(Pass p, VkFormat format, uint32_t samples, 
     if (!added) return it->second;
     static const char* const kEntries[] = {"resolve", "resolve", "resolve", "blit", "hdr10",
                                            "smaa_edges", "smaa_weights", "smaa_blend",
-                                           "occlusion", "blur_x", "blur_y", "gtao"};
+                                           "occlusion", "blur_x", "blur_y", "gtao", "motion", "taa"};
     std::string defs = std::string("#define MS ") + (p == Pass::ResolveMs ? "1" : "0") + "\n#define FILTER " +
                        (p == Pass::ResolveFilter ? "1" : "0") + "\n";
     std::string body = p == Pass::Hdr10 ? std::string(kHdr10Hlsl) : defs + kPassHlsl;
@@ -2860,6 +2911,8 @@ VkPipeline VulkanBackend::EnsurePass(Pass p, VkFormat format, uint32_t samples, 
         body = SmaaSource(SmaaPass(uint32_t(p) - uint32_t(Pass::SmaaEdges)));
     // the host holds the title's depth flipped: far at 1
     if (p >= Pass::SsaoOcclusion) body = SsaoSource(ms_depth, false);
+    if (p == Pass::Motion) body = kMotionHlsl;
+    if (p == Pass::Taa) body = kTaaHlsl;
     auto module = [&](const std::string& src, const wchar_t* profile) {
         uint64_t hash = Hash64(src.data(), src.size(), uint64_t(profile[0]));
         VkShaderModule& m = pass_modules_[hash];
@@ -3371,7 +3424,7 @@ void VulkanBackend::FillKeyStates(const State& s, float scale, StateKey& k) cons
 
 // the colour targets the pixel shader writes and the mask lets through, and the depth target when tested; the
 // instance drawing to them opens
-bool VulkanBackend::BindTargets(const State& s, const ShaderInfo& ps, Bound& b, bool begin) {
+bool VulkanBackend::BindTargets(const State& s, const ShaderInfo& ps, Bound& b, bool motion, bool begin) {
     uint32_t height = TargetHeight(s);
     Target* rts[kTitleTargets] = {};
     b = {TargetWidth(s), height, scale_};
@@ -3400,6 +3453,12 @@ bool VulkanBackend::BindTargets(const State& s, const ShaderInfo& ps, Bound& b, 
     b.ds = ds;
     b.scale = b.rt ? b.rt->scale : ds->scale;
     b.samples = b.rt ? b.rt->samples : ds->samples;
+    // every draw of the view keeps the motion target, so its instance stays open across those that write none
+    if (motion && ds && b.rt == motion_.rt) {
+        colors[kMotionTarget] = &motion_.drawn;
+        views[kMotionTarget] = motion_.drawn.attach;
+        b.colors[kMotionTarget] = kMotionFormat;
+    }
     if (!OnRenderThread()) {
         // a lane draws to the targets of the instance it is in, only
         Lane& l = L();
@@ -3766,10 +3825,11 @@ thread_local VulkanBackend::Lane* VulkanBackend::t_lane_ = nullptr;
 
 // on the render thread in draw order, what a batch's lanes only look up: its targets made, cleared and attachable,
 // its textures made, up to date and readable
-VulkanBackend::Bound VulkanBackend::Prepare(const State& s) {
+VulkanBackend::Bound VulkanBackend::Prepare(const State& s, bool motion) {
     if (!s.vs || !s.consts || !s.fetch) return {};
     static const ShaderInfo kNoPixelShader;
-    std::array<uint32_t, 10> regs;
+    std::array<uint32_t, 11> regs;
+    regs[10] = motion;
     for (uint32_t i = 0; i < 6; i++) regs[i] = s.Reg(kRbSurfaceInfo + i);
     regs[6] = s.Reg(kPaScWindowScissorBr);
     regs[7] = s.Reg(kRbColorMask);
@@ -3778,7 +3838,7 @@ VulkanBackend::Bound VulkanBackend::Prepare(const State& s) {
     if (!targets_prepared_ || regs != prepared_regs_) {
         prepared_bound_ = {};
         prepared_open_ = {};
-        BindTargets(s, s.ps ? s.ps->info : kNoPixelShader, prepared_bound_, false);
+        BindTargets(s, s.ps ? s.ps->info : kNoPixelShader, prepared_bound_, motion, false);
         prepared_regs_ = regs;
         targets_prepared_ = true;
     }
@@ -3839,6 +3899,7 @@ void VulkanBackend::RecordLane(size_t i, size_t first, size_t end, const DrawFin
     lane.open[kColorSlots] = open.depth;
     for (size_t d = first; d < end; d++) {
         if (finish) finish(d);
+        lane.draw_at = d;
         Draw(*batch_[d].first, *batch_[d].second);
     }
     vkEndCommandBuffer(f.cmd);
@@ -3852,6 +3913,7 @@ void VulkanBackend::DrawRange(size_t first, size_t end, const DrawFinish& finish
     if (lanes < 2 || !open.Any()) {
         for (size_t d = first; d < end; d++) {
             if (finish) finish(d);
+            render_lane_.draw_at = d;
             Draw(*batch_[d].first, *batch_[d].second);
         }
         return;
@@ -3887,10 +3949,14 @@ void VulkanBackend::DrawBatch(size_t count, const DrawSource& get, const DrawFin
     bool ao = cod3::Get().ambient_occlusion;
     size_t first = 0;
     Open open;
+    batch_motion_.resize(count);
     for (size_t i = 0; i < count; i++) {
         get(i, batch_[i].first, batch_[i].second);
         const State& s = *batch_[i].first;
-        Bound b = Prepare(s);
+        bool motion = motion_view_.Draws(s, *batch_[i].second);
+        batch_motion_[i] = motion ? motion_view_.Match(s, *batch_[i].second) : nullptr;
+        bool held = motion_view_.Holds(s);
+        Bound b = Prepare(s, held);
         // the occlusion goes in between the draws before and this one, which readies its images again
         if (ao && s.vs && s.consts && s.fetch && SsaoDue(s, b)) {
             DrawRange(first, i, finish, open);
@@ -3898,7 +3964,7 @@ void VulkanBackend::DrawBatch(size_t count, const DrawSource& get, const DrawFin
             open = {};
             Ssao(*b.rt, *b.ds);
             forget();
-            Prepare(s);
+            Prepare(s, held);
         }
         if (!prepared_open_.Any()) continue;
         if (open.Any() && !(prepared_open_ == open)) {
@@ -3923,9 +3989,21 @@ void VulkanBackend::Draw(const State& s, const DrawArgs& a) {
     ps_opt.alpha_test = Bits(s.Reg(kRbColorControl), 3, 1) && Bits(s.Reg(kRbColorControl), 0, 3) != 7;
     FlatFetches(s, s.vs->info, vs_opt.flat, vs_opt.deep, vs_opt.gamma);
     if (s.ps) FlatFetches(s, s.ps->info, ps_opt.flat, ps_opt.deep, ps_opt.gamma);
+    // the view's draws write their motion beside their colour
+    bool motion = motion_view_.Draws(s, a);
+    vs_opt.motion = motion;
+    ps_opt.motion = motion;
     Variant* vs = EnsureVariant(s.vs, vs_opt);
     // no pixel shader: a depth only draw
     Variant* ps = s.ps ? EnsureVariant(s.ps, ps_opt) : nullptr;
+    // while its motion variants build the draw goes without, its motion left to the depth's reprojection
+    if (motion && (!vs || !ps)) {
+        motion = false;
+        vs_opt.motion = false;
+        ps_opt.motion = false;
+        vs = EnsureVariant(s.vs, vs_opt);
+        ps = EnsureVariant(s.ps, ps_opt);
+    }
     if (!vs || (s.ps && !ps) || (!vs->info.fetches.empty() && !a.streams)) return;
     static const ShaderInfo kNoPixelShader;
     const ShaderInfo& ps_info = ps ? ps->info : kNoPixelShader;
@@ -3948,18 +4026,19 @@ void VulkanBackend::Draw(const State& s, const DrawArgs& a) {
     VkDescriptorSet ps_set = BindTextures(s, ps_info, ShaderStage::Pixel, kPsTextures);
     StateKey k;
     Bound bound;
-    if (!vs_set || !ps_set || !BindTargets(s, ps_info, bound)) return;
+    bool held = motion_view_.Holds(s);
+    if (!vs_set || !ps_set || !BindTargets(s, ps_info, bound, held)) return;
     // saving the last target drew passes over what this draw set
     if (cap_ && bound.rt && CapStep(bound.rt)) {
         vs_set = BindTextures(s, vs->info, ShaderStage::Vertex, kVsTextures);
         ps_set = BindTextures(s, ps_info, ShaderStage::Pixel, kPsTextures);
-        BindTargets(s, ps_info, bound);
+        BindTargets(s, ps_info, bound, held);
     }
     // the occlusion passes bound their own views and targets
     if (!batching_ && cod3::Get().ambient_occlusion && SsaoBefore(s, bound)) {
         vs_set = BindTextures(s, vs->info, ShaderStage::Vertex, kVsTextures);
         ps_set = BindTextures(s, ps_info, ShaderStage::Pixel, kPsTextures);
-        if (!vs_set || !ps_set || !BindTargets(s, ps_info, bound)) return;
+        if (!vs_set || !ps_set || !BindTargets(s, ps_info, bound, held)) return;
     }
     FillKeyStates(s, bound.scale, k);
     // a point's quad faces either way
@@ -3967,6 +4046,10 @@ void VulkanBackend::Draw(const State& s, const DrawArgs& a) {
     if (!bound.ds) k.depth_control = 0;
     DrawConstants c{};
     FillDrawConstants(s, bound.w, bound.h, bound.scale, c);
+    if (Jittered(s, bound)) {
+        c.ndc_offset[0] += jitter_ndc_[0];
+        c.ndc_offset[1] -= jitter_ndc_[1];
+    }
     c.base_vertex = a.base_vertex;
     if (a.prim == kPrimPointList) FillPointConstants(s, c);
     c.resolved_ps = L().draw_resolves.slots;
@@ -3974,6 +4057,8 @@ void VulkanBackend::Draw(const State& s, const DrawArgs& a) {
     c.point_ps = L().draw_resolves.point;
     c.depth_ps = L().draw_resolves.depth;
     BindConstants(s, c);
+    // matched to last frame's in draw order, a batch's ahead of its lanes
+    if (motion) BindMotion(batching_ ? batch_motion_[L().draw_at] : motion_view_.Match(s, a));
     VkDescriptorSet draw_set = DrawSet();
     if (!draw_set) return;
 
@@ -3988,6 +4073,7 @@ void VulkanBackend::Draw(const State& s, const DrawArgs& a) {
     pk.samples = bound.samples;
     pk.topology = uint32_t(TopologyClass(topo));
     pk.wireframe = wireframe_ && Bits(k.su_mode, 3, 2) && Bits(k.su_mode, 5, 3) == 1;
+    pk.motion = motion && bound.colors[kMotionTarget] != VK_FORMAT_UNDEFINED;
     VkPipeline pipeline = EnsurePipeline(pk, *vs, ps);
     if (!pipeline) return;
     g_perf.draws++;
@@ -4044,6 +4130,9 @@ void VulkanBackend::Draw(const State& s, const DrawArgs& a) {
 // D3D Clear, within the scissor: a whole target clear also clears the targets its EDRAM range holds
 void VulkanBackend::Clear(const State& s, uint32_t flags, const float color[4], float z, uint32_t stencil,
                           const Rect* rect) {
+    if (flags & kClearMotionBegin) return BeginMotion(s);
+    if (flags & kClearMotionEnd) return EndMotion(s);
+    if (flags & kClearMotionCamera) return motion_view_.EnterWorld();
     g_perf.clears++;
     uint32_t height = TargetHeight(s);
     uint32_t width = TargetWidth(s);
@@ -4558,6 +4647,179 @@ void VulkanBackend::Ssao(Target& rt, Target& ds) {
     }
 }
 
+// Motion vectors
+
+// the view's colour target: its draws write motion beside it until EndMotion, offset by the next jitter
+void VulkanBackend::BeginMotion(const State& s) {
+    motion_view_.Drop();
+    Target* rt = ColorTarget(s, 0, TargetHeight(s));
+    // TAA draws one sample, in place of MSAA
+    bool ready = rt && rt->samples == 1 && EnsurePassImage(motion_.drawn, kMotionFormat, rt->w, rt->h) &&
+                 EnsurePassImage(motion_.done, kMotionFormat, rt->w, rt->h);
+    if (!ready) return;
+    motion_.consts[1].prev = 1;
+    BeginRendering(motion_.drawn, motion_.drawn.attach);
+    VkClearAttachment none{VK_IMAGE_ASPECT_COLOR_BIT, 0, {}};
+    none.clearValue.color = {{kNoMotion, kNoMotion, 0, 0}};
+    VkClearRect all{{{0, 0}, {rt->w, rt->h}}, 0, 1};
+    vkCmdClearAttachments(Cmd(), 1, &none, 1, &all);
+    motion_.rt = rt;
+    motion_.width = rt->width;
+    uint32_t i = taa_.jitters++ % kJitterPhases + 1;
+    jitter_[0] = Halton(i, 2) - 0.5f;
+    jitter_[1] = Halton(i, 3) - 0.5f;
+    jitter_ndc_[0] = 2 * jitter_[0] / float(rt->w);
+    jitter_ndc_[1] = 2 * jitter_[1] / float(rt->h);
+    motion_view_.Begin(s);
+}
+
+// the view drawn: its motion completed and TAA resolved into its target, before its post effects read it
+void VulkanBackend::EndMotion(const State& s) {
+    if (!motion_view_.open()) return;
+    uint32_t height = TargetHeight(s);
+    Target* rt = ColorTarget(s, 0, height);
+    Target* ds = DepthTarget(s, height);
+    // the depth mapped as the view's draws mapped it, jitter and all
+    DrawConstants d;
+    FillDrawConstants(s, TargetWidth(s), height, rt ? rt->scale : scale_, d);
+    d.ndc_offset[0] += jitter_ndc_[0];
+    d.ndc_offset[1] -= jitter_ndc_[1];
+    if (!motion_view_.End(motion_.reproject)) taa_.reset = true;
+    if (rt != motion_.rt || !ds || ds->samples != 1 || ds->w != motion_.done.w || ds->h != motion_.done.h) {
+        taa_.reset = true;
+        return;
+    }
+    if (!CompleteMotion(*ds, d)) return;
+    if (cap_) {
+        std::fprintf(cap_, "%04u motion: %u draws, %u run over last frame's constants, %u camera votes\n", cap_i_++,
+                     motion_view_.draws, motion_view_.moved, motion_view_.votes);
+        char name[32];
+        std::snprintf(name, sizeof(name), "%04u_motion", cap_i_++);
+        CapSave(motion_.done, motion_.done.view, 1, false, motion_.done.w, motion_.done.h, name);
+    }
+    ResolveTemporal(*rt);
+}
+
+bool VulkanBackend::EnsurePassImage(Image& img, VkFormat format, uint32_t w, uint32_t h) {
+    if (img.image && img.w == w && img.h == h) return true;
+    if (img.image) Retire(img);
+    ImageDesc d{format, w, h, VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT};
+    if (CreateImage(d, img)) return true;
+    LOGE("Vulkan: no %ux%u pass target", w, h);
+    return false;
+}
+
+// TAA's jitter over the view's draws; a draw without depth copies or filters the screen and stays put
+bool VulkanBackend::Jittered(const State& s, const Bound& b) const {
+    bool screen = b.rt && !b.ds;
+    if (motion_view_.open()) return motion_view_.Holds(s) && !screen;
+    // drawn after the view against its depth, it lands where the view did
+    return b.ds && b.w == motion_.width && Bits(s.Reg(kRbDepthControl), 1, 1);
+}
+
+// last's vertex constants at b4, else the draw's own floats, which MotionConstants::prev 0 leaves unread
+void VulkanBackend::BindMotion(const MotionHistory::Draw* last) {
+    if (last) {
+        Alloc up = Take(CurrentFrame().consts, kConstBytes, ubo_align_, kConstBytes);
+        if (up.cpu) motion_view_.Copy(*last, up.cpu);
+        L().offsets[kCbPrev] = uint32_t(up.offset);
+    } else {
+        L().offsets[kCbPrev] = L().offsets[kCbFloats];
+    }
+    BindBuffer(kCbMotion, &motion_.consts[last ? 1 : 0], sizeof(MotionConstants));
+}
+
+// a pass over the whole of out: p at b1, src from t0, s0 linear
+bool VulkanBackend::TaaPass(Pass pass, Image& out, const VkImageView src[3], const float* p, uint32_t floats) {
+    VkPipeline pipeline = EnsurePass(pass, out.format);
+    uint32_t size = floats * sizeof(float);
+    Alloc cb = Take(CurrentFrame().consts, size, ubo_align_);
+    if (!pipeline || !cb.cpu) return false;
+    std::memcpy(cb.cpu, p, size);
+    VkDescriptorBufferInfo buffer{cb.buffer, cb.offset, size};
+    VkDescriptorImageInfo views[3];
+    for (int i = 0; i < 3; i++) views[i] = {VK_NULL_HANDLE, src[i], kReadOnly};
+    VkDescriptorImageInfo samplers[2] = {{linear_, VK_NULL_HANDLE, VK_IMAGE_LAYOUT_UNDEFINED},
+                                         {point_, VK_NULL_HANDLE, VK_IMAGE_LAYOUT_UNDEFINED}};
+    VkRect2D sc{{0, 0}, {out.w, out.h}};
+    BeginRendering(out, out.attach);
+    vkCmdBindPipeline(Cmd(), VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
+    SetViewport(0, 0, float(out.w), float(out.h));
+    vkCmdSetScissor(Cmd(), 0, 1, &sc);
+    VkWriteDescriptorSet w[3] = {};
+    for (VkWriteDescriptorSet& x : w) x.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+    w[0].dstBinding = 1;
+    w[0].descriptorCount = 1;
+    w[0].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+    w[0].pBufferInfo = &buffer;
+    w[1].dstBinding = kSpirvPassTexture;
+    w[1].descriptorCount = 3;
+    w[1].descriptorType = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE;
+    w[1].pImageInfo = views;
+    w[2].dstBinding = kSpirvPassSampler;
+    w[2].descriptorCount = 2;
+    w[2].descriptorType = VK_DESCRIPTOR_TYPE_SAMPLER;
+    w[2].pImageInfo = samplers;
+    vkCmdPushDescriptorSetKHR(Cmd(), VK_PIPELINE_BIND_POINT_GRAPHICS, pass_layout_, 0, 3, w);
+    vkCmdDraw(Cmd(), 4, 1, 0, 0);
+    Unbind();
+    return true;
+}
+
+// kMotionHlsl into the completed target; d maps the title's ndc over the depth target as its draws did
+bool VulkanBackend::CompleteMotion(Target& depth, const DrawConstants& d) {
+    float c[24];
+    std::memcpy(c, motion_.reproject, sizeof(motion_.reproject));
+    // a pixel centre's host ndc back through the viewport to the title's, then the title's ndc to uv; the host holds
+    // depth reversed, 1 - (ndc depth * zs + zo)
+    float w = float(motion_.done.w);
+    float h = float(motion_.done.h);
+    const float rest[8] = {2 / w / d.ndc_scale[0], -2 / h / d.ndc_scale[1], (-1 - d.ndc_offset[0]) / d.ndc_scale[0],
+                           (1 - d.ndc_offset[1]) / d.ndc_scale[1], -d.ndc_scale[2], 1 - d.ndc_offset[2],
+                           d.ndc_scale[0] * 0.5f, d.ndc_scale[1] * -0.5f};
+    std::memcpy(c + 16, rest, sizeof(rest));
+    Transition(depth.img, kReadOnly);
+    Transition(motion_.drawn, kReadOnly);
+    // an unused slot reads the drawn motion, as push descriptors take no null view
+    const VkImageView src[3] = {depth.img.view, motion_.drawn.view, motion_.drawn.view};
+    return TaaPass(Pass::Motion, motion_.done, src, c, 24);
+}
+
+// TAA
+
+// the view into this frame's history over last frame's, then back into its own target
+void VulkanBackend::ResolveTemporal(Target& scene) {
+    // made again, the histories hold nothing yet
+    if (taa_.history[0].w != scene.w || taa_.history[0].h != scene.h) taa_.reset = true;
+    if (!EnsurePassImage(taa_.history[0], kTaaFormat, scene.w, scene.h) ||
+        !EnsurePassImage(taa_.history[1], kTaaFormat, scene.w, scene.h)) {
+        return;
+    }
+    // a history older than the last present shows another view
+    bool reset = taa_.reset || presents_ - taa_.last > 1;
+    Image& prev = taa_.history[taa_.now];
+    Image& now = taa_.history[taa_.now ^ 1];
+    const float p[8] = {jitter_[0] / scene.w, jitter_[1] / scene.h, reset ? 1.0f : 0.0f};
+    Transition(scene.img, kReadOnly);
+    Transition(prev, kReadOnly);
+    Transition(motion_.done, kReadOnly);
+    const VkImageView src[3] = {scene.read_view, prev.view, motion_.done.view};
+    taa_.reset = !TaaPass(Pass::Taa, now, src, p, 8);
+    if (taa_.reset) return;
+    taa_.now ^= 1;
+    taa_.last = presents_;
+    PassConstants c;
+    c.rect[2] = 1;
+    c.rect[3] = 1;
+    c.opts[1] = 1;  // alpha kept
+    c.opts[2] = 1;  // one tap
+    c.opts[3] = 1;
+    VkViewport vp{0, 0, float(scene.w), float(scene.h), 0, 1};
+    RECT sc{0, 0, LONG(scene.w), LONG(scene.h)};
+    Transition(now, kReadOnly);
+    RunPass(Pass::Blit, scene.img, TargetView(scene), scene.fmt, now.view, c, vp, sc, scene.samples);
+}
+
 // SMAA's lookups once, its targets at w x h
 bool VulkanBackend::EnsureSmaa(uint32_t w, uint32_t h) {
     if (!smaa_lut_[0].image) {
@@ -4713,6 +4975,10 @@ void VulkanBackend::ShowFrame(const xenos::TextureFetch& t) {
 void VulkanBackend::Present(const uint32_t front[6]) {
     xenos::TextureFetch t = xenos::DecodeTextureFetch(front);
     ssao_ = {};
+    // a view whose end never came, as when TAA went off between its marks
+    motion_view_.Drop();
+    jitter_ndc_[0] = 0;
+    jitter_ndc_[1] = 0;
     if (cap_) {
         FinishCapture(t);
     } else if (g_capture.exchange(false)) {

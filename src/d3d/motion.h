@@ -7,6 +7,8 @@
 #include <utility>
 #include <vector>
 
+#include "gpu/state.h"
+
 namespace gpu {
 
 constexpr uint32_t kClearMotionBegin = 0x400;
@@ -14,8 +16,8 @@ constexpr uint32_t kClearMotionCamera = 0x800;
 constexpr uint32_t kClearMotionEnd = 0x1000;
 constexpr float kNoMotion = 32768;  // the drawn motion's clear and a still draw's: the depth is reprojected there
 
-// row major: a clip position this frame to last frame's, for what stood still
-bool Reprojection(const float now[16], const float last[16], float out[16]);
+// a draw that writes its colour unblended and tests depth, or a depth tested one blended by its alpha (foliage)
+bool WritesMotion(const State& s);
 
 // b6 of a motion draw
 struct MotionConstants {
@@ -92,6 +94,47 @@ private:
     };
     Frame frames_[2];
     int now_ = 0;
+};
+
+// the level's view between its marks, as each renderer follows it: which draws write motion, the world's camera by
+// its draws' vote, and each draw matched to last frame's
+class MotionView {
+public:
+    // the view's targets as s binds them
+    void Begin(const State& s);
+    void EnterWorld();  // the world's own camera from here
+    bool open() const { return open_; }
+    // drawn into the view's targets while it is open
+    bool Holds(const State& s) const;
+    // a draw of the view that writes motion
+    bool Draws(const State& s, const DrawArgs& a) const;
+    // last frame's draw for one that moved since; null for one that stood still or is new, which the depth's
+    // reprojection takes. In draw order
+    const MotionHistory::Draw* Match(const State& s, const DrawArgs& a);
+    // last's vertex constant blocks at their places in a 4 KB bank
+    void Copy(const MotionHistory::Draw& last, uint8_t* bank) const { history_.Copy(last, bank); }
+    // closes the view. Row major: a title clip position to last frame's, for what stood still; false, and identity,
+    // without the camera of both frames
+    bool End(float reproject[16]);
+    void Drop() { open_ = false; }  // a view whose end never came
+
+    uint32_t draws = 0;
+    uint32_t moved = 0;  // of those, run over last frame's constants
+    uint32_t votes = 0;
+
+private:
+    void Vote(const uint8_t* rows);
+    bool StoodStill(const ShaderInfo& vs, const MotionHistory::Draw& now, const MotionHistory::Draw& last) const;
+
+    bool open_ = false;
+    bool in_world_ = false;
+    bool has_last_ = false;  // last frame's camera is known
+    uint32_t surface_info_ = 0;  // RB_SURFACE_INFO and RB_DEPTH_INFO, which the view's draws share
+    uint32_t depth_info_ = 0;
+    uint8_t camera_[64] = {};  // the camera rows most of the world's draws hold, as the title keeps them
+    float last_rows_[16] = {};  // last frame's camera rows
+    float last_clip_[16] = {};  // and its clip matrix
+    MotionHistory history_;
 };
 
 }  // namespace gpu

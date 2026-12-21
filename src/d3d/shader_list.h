@@ -56,5 +56,8 @@ struct ListedProgress {
     uint32_t queued = 0;
 };
 ListedProgress Listed();
+// builds a renderer queues itself, which a loading screen holds for with the listed ones
+void CountQueued(uint32_t builds);
+void CountDone();
 
 }  // namespace gpu

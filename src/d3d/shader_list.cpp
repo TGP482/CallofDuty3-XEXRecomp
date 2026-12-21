@@ -270,5 +270,7 @@ void StartListed() {
 }
 
 ListedProgress Listed() { return {g_done.load(), g_queued.load()}; }
+void CountQueued(uint32_t builds) { g_queued += builds; }
+void CountDone() { g_done++; }
 
 }  // namespace gpu
