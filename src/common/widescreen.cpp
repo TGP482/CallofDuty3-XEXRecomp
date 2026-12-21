@@ -78,6 +78,17 @@ void NarrowPicture(uint32_t quad) {
     }
 }
 
+// a side on the screen's left or top edge runs through the first pixels' centres, which the console covers whole and
+// host antialiasing only by half, so it goes a unit past the edge
+void PastEdges(uint32_t quad) {
+    for (uint32_t i = 0; i < 4; i++) {
+        uint32_t x = quad + i * kCornerBytes;
+        uint32_t y = x + 4;
+        if (GF(x) == 0.0f) W32(x, std::bit_cast<uint32_t>(-1.0f));
+        if (GF(y) == 0.0f) W32(y, std::bit_cast<uint32_t>(-1.0f));
+    }
+}
+
 }  // namespace
 
 void cod3::LayOutLines(PPCFunc* lay_out, PPCContext& ctx, uint8_t* base) {
@@ -91,6 +102,7 @@ PPC_FUNC(GUEST(Game_AddQuad)) {
     ClipQuad(uint32_t(ctx.r[3]));
     if (g_around != Around::Nothing) NarrowPicture(uint32_t(ctx.r[3]));
     FitQuad(uint32_t(ctx.r[3]));
+    PastEdges(uint32_t(ctx.r[3]));
     GUEST_ORIG(Game_AddQuad)(ctx, base);
 }
 
