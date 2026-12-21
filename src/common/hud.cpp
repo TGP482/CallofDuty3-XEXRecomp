@@ -60,7 +60,11 @@ struct TextScale {
     float x;
     float y;
 };
-std::unordered_map<uint32_t, TextScale> g_hud_texts;  // the game's own scales of the texts the PC HUD shrinks
+struct HudText {
+    TextScale own;  // the game's
+    TextScale set;  // the one last put on it
+};
+std::unordered_map<uint32_t, HudText> g_hud_texts;  // the texts the PC HUD shrinks
 
 // PanelQuad
 constexpr uint32_t kQuadParts = 32;
@@ -174,21 +178,21 @@ TextScale WantedScale(TextScale own) {
 }
 
 // true when the scales were changed, so the text needs laying out again
-bool UpdateScale(uint32_t text, TextScale& own) {
+bool UpdateScale(uint32_t text, HudText& scales) {
     TextScale now = ReadScale(text);
-    if (SameScale(now, WantedScale(own))) return false;
-    if (!SameScale(now, own)) own = now;  // the game set its own again
-    TextScale wanted = WantedScale(own);
-    if (SameScale(now, wanted)) return false;
-    W32(text + kTextScaleX, std::bit_cast<uint32_t>(wanted.x));
-    W32(text + kTextScaleY, std::bit_cast<uint32_t>(wanted.y));
+    if (!SameScale(now, scales.set)) scales.own = now;  // the game set its own again
+    scales.set = WantedScale(scales.own);
+    if (SameScale(now, scales.set)) return false;
+    W32(text + kTextScaleX, std::bit_cast<uint32_t>(scales.set.x));
+    W32(text + kTextScaleY, std::bit_cast<uint32_t>(scales.set.y));
     return true;
 }
 
 void UpdateHintText(PPCContext& ctx, uint32_t widget) {
     uint32_t text = R32(widget + kHintText);
     if (!text) return;
-    auto [it, added] = g_hud_texts.try_emplace(text, ReadScale(text));
+    TextScale now = ReadScale(text);
+    auto [it, added] = g_hud_texts.try_emplace(text, HudText{now, now});
     if (UpdateScale(text, it->second)) cod3::SetTextAgain(ctx, text);
 }
 
