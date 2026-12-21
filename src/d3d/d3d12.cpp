@@ -2264,22 +2264,6 @@ ComPtr<ID3D12PipelineState> D3D12Backend::MakePipeline(const BuiltPipeline& b) c
     return pso;
 }
 
-// e as TAA and FSR 3 draw it: one sample where MSAA would draw more, writing motion where the draw does
-bool MakeTemporal(ListedPipeline& e) {
-    PipelineKey k;
-    std::memcpy(&k, e.key, sizeof(k));
-    if (k.samples == 1) return false;
-    k.samples = 1;
-    bool colour = e.ps && k.rt_formats[0];
-    if (k.ds_format && WritesMotion(colour, k.depth_control, k.blend[0])) {
-        k.motion = kMotionFormat;
-        e.vs_opt.motion = true;
-        e.ps_opt.motion = true;
-    }
-    std::memcpy(e.key, &k, sizeof(k));
-    return true;
-}
-
 // on a build thread: a listed pipeline's key with its DXIL's hashes and the host's samples
 void D3D12Backend::MakeListed(const ListedPipeline& e, const std::vector<uint8_t>& vs, const std::vector<uint8_t>* ps) {
     PipelineKey k;
@@ -5488,6 +5472,22 @@ bool D3D12Backend::QueryResult(uint32_t q, uint32_t& samples) {
 }
 
 }  // namespace
+
+// e as TAA and FSR 3 draw it: one sample where MSAA would draw more, writing motion where the draw does
+bool MakeTemporal(ListedPipeline& e) {
+    PipelineKey k;
+    std::memcpy(&k, e.key, sizeof(k));
+    if (k.samples == 1) return false;
+    k.samples = 1;
+    bool colour = e.ps && k.rt_formats[0];
+    if (k.ds_format && WritesMotion(colour, k.depth_control, k.blend[0])) {
+        k.motion = kMotionFormat;
+        e.vs_opt.motion = true;
+        e.ps_opt.motion = true;
+    }
+    std::memcpy(e.key, &k, sizeof(k));
+    return true;
+}
 
 std::unique_ptr<Backend> CreateBackend() { return std::make_unique<D3D12Backend>(); }
 

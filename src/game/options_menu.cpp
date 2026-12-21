@@ -172,6 +172,15 @@ constexpr uint32_t kSetPictureAt = 0x9C;  // (x, y)
 constexpr uint32_t kPictureX = 0xAC;
 constexpr uint32_t kPictureY = 0xB0;
 constexpr uint32_t kCloneText = 0x120;
+constexpr uint32_t kSetMostLines = 0x164;  // of a text of several lines, which cuts those past them
+
+// a text of several lines
+constexpr uint32_t kTextLineHeight = 0x7C;
+constexpr uint32_t kLineCount = 0x88;
+constexpr uint32_t kLines = 0x90;
+constexpr uint32_t kLineBytes = 0x20;
+constexpr uint32_t kLineY = 0x08;
+constexpr uint32_t kHelpLines = 2;  // the longest achievement description's, wrapped
 
 constexpr uint32_t kFindText = 0x824D07D0;  // (panel, name)
 constexpr uint32_t kFindPicture = 0x824DFC70;
@@ -645,6 +654,17 @@ void FadeBelow(PPCContext& ctx, uint32_t menu, float last_row) {
     }
 }
 
+// a note on the help line, its first line where a single one goes: the game centres them there, over the frame
+void SetHelpNote(PPCContext& ctx, uint32_t help, const std::string& note) {
+    SetText(ctx, help, note);
+    uint32_t count = R32(help + kLineCount);
+    float drop = float(count - 1) * GF(help + kTextLineHeight) / 2;
+    for (uint32_t i = 0; i < count; i++) {
+        uint32_t y = R32(help + kLines) + i * kLineBytes + kLineY;
+        W32(y, std::bit_cast<uint32_t>(GF(y) + drop));
+    }
+}
+
 void Show(PPCContext& ctx, uint32_t menu) {
     const Layout& l = *g_layout;
     for (int i = 0; i < RowCount(menu); i++) {
@@ -666,7 +686,7 @@ void Show(PPCContext& ctx, uint32_t menu) {
     std::string note = Note(current);
     if (l.selected_text) SetText(ctx, R32(menu + l.selected_text), Label(current));
     if (l.instructions) SetText(ctx, R32(menu + l.instructions), note);
-    if (!l.instructions && !note.empty()) SetText(ctx, R32(menu + l.help), note);
+    if (!l.instructions && !note.empty()) SetHelpNote(ctx, R32(menu + l.help), note);
     else CallSlot(ctx, R32(menu + l.help), kSetText, steps ? kChangeHelp : kSelectHelp);
 }
 
@@ -701,6 +721,8 @@ void Open(PPCContext& ctx, uint32_t menu) {
     g_page_values = R32(menu + g_layout->values);
     g_values = MakeValues(ctx, menu);
     W32(menu + g_layout->values, g_values);
+    // the game makes the help text one line long
+    if (!g_layout->instructions) CallSlot(ctx, R32(menu + g_layout->help), kSetMostLines, kHelpLines);
     OpenList(ctx, menu, g_open_page, 0);
 }
 
