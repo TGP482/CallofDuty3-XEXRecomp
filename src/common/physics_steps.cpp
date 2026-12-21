@@ -160,7 +160,10 @@ void ShowPhysics(PPCContext& ctx) {
             it = g_ragdolls.erase(it);
             continue;
         }
-        ShowBones(it->first, it->second.bones, t);
+        BoneSteps& bones = it->second.bones;
+        // a first step has nothing to blend from, so its bones are drawn as they are, over the frame's animated ones
+        if (bones.before.size() != bones.after.size()) bones.before = bones.after;
+        ShowBones(it->first, bones, t);
         ++it;
     }
     for (auto it = g_wheels.begin(); it != g_wheels.end();) {
