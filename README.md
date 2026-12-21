@@ -11,7 +11,8 @@ This port was created using the [Xbox 360 XEX Recomp](https://github.com/TGP482/
 
 - Place your game files in the `assets` folder. This can be an ISO, or the extracted data files. The USA and Europe releases are supported.
 - Run `CoD3.exe`. The first start compiles the game's code for your PC, this only happens once.
-- Recomp settings can be adjusted in the options menu, from the main menu or the pause menu, or through the Settings overlay, which is opened with F10 by default.
+- Recomp settings can be adjusted in the in-game options menu while the game is running, or through the Settings overlay, which is opened with F10 by default.
+<img width="1920" height="1080" alt="{48C78169-0DBD-4450-A153-6131CB2A75D0}" src="https://github.com/user-attachments/assets/bd59b19c-12f5-42a5-a045-0efbf6ebd1c9" />
 
 ## Features
 
@@ -26,6 +27,19 @@ This port was created using the [Xbox 360 XEX Recomp](https://github.com/TGP482/
 - **FPS Counter** - Displays the frame rate on screen.
 - **Colour Blind Mode** - Adjusts the colours for Protanopia, Deuteranopia or Tritanopia.
 - **HUD Scale** - Switch between the Call of Duty 2 PC HUD and the original console one.
+<div align="center">
+  <table>
+    <tr>
+      <td width="50%"><img style="width:100%" src="https://github.com/user-attachments/assets/cff51380-cdb8-4843-9a1d-7379e9bcdfa0"></td>
+      <td width="50%"><img style="width:100%" src="https://github.com/user-attachments/assets/758d0417-6f6f-4a2c-a58f-a8462b9193b6"></td>
+    </tr>
+    <tr>
+      <td align="center">PC</td>
+      <td align="center">Console</td>
+    </tr>
+  </table>
+</div>
+
 - **Hit Indicator** - Shows the red marker pointing at whoever hit you.
 
 ### Graphics
@@ -47,6 +61,18 @@ This port was created using the [Xbox 360 XEX Recomp](https://github.com/TGP482/
 ### Field of View
 - **Field of View** - Adjusts the base gameplay field of view.
 - **Viewmodel Field of View** - Adjusts the first-person viewmodel field of view without affecting the gameplay one.
+<div align="center">
+  <table>
+    <tr>
+      <td width="50%"><img style="width:100%" src="https://github.com/user-attachments/assets/f5f909c3-66de-4ac0-af83-f21de8391aab"></td>
+      <td width="50%"><img style="width:100%" src="https://github.com/user-attachments/assets/ad0eff72-df86-45db-933d-9fd88e4bbf81"></td>
+    </tr>
+    <tr>
+      <td align="center">65°</td>
+      <td align="center">90°</td>
+    </tr>
+  </table>
+</div>
 
 ### Input
 - **Mouse and Keyboard** - Full keyboard and mouse support with raw input.
