@@ -89,13 +89,21 @@ constexpr double kMessageX = 6;
 constexpr double kMessageY = 100;
 constexpr double kMessageHeight = 12;
 
-// a message line while it draws: where its first piece landed, so its shadow keeps its offset
-struct MessageLine {
-    int row;
+// timers: Call of Duty 2's bomb watch, its middle at 58 335, and its match clock
+constexpr double kWatchSize = 64;
+constexpr double kWatchX = 58 - kWatchSize / 2;
+constexpr double kWatchY = 335 - kWatchSize / 2;
+constexpr double kClockX = 8;
+constexpr double kClockY = 2;
+constexpr double kClockHeight = 24;
+
+// a line of text while it draws: where it goes, and where its first piece landed, so its shadow keeps its offset
+struct TextLine {
+    double to_x, to_y, height;
     bool placed = false;
     double x = 0, y = 0, ratio = 1;
 };
-MessageLine* g_message = nullptr;
+TextLine* g_line = nullptr;
 
 struct PlaceScope {
     PlaceScope(const Place& pictures, const Place& text) {
@@ -184,14 +192,14 @@ void UpdateHintText(PPCContext& ctx, uint32_t widget) {
     if (UpdateScale(text, it->second)) cod3::SetTextAgain(ctx, text);
 }
 
-void PlaceMessage(PPCContext& ctx) {
+void PlaceLine(PPCContext& ctx) {
     uint32_t height = R32(uint32_t(ctx.r[3]) + kFontHeight);
     if (!height || !ctx.f[5]) return;
-    double scale = kMessageHeight / height;
-    MessageLine& line = *g_message;
-    if (!line.placed) line = {line.row, true, ctx.f[1], ctx.f[2], scale / ctx.f[5]};
-    ctx.f[1] = FromLeft(kMessageX) + (ctx.f[1] - line.x) * line.ratio;
-    ctx.f[2] = kMessageY - (kMessageLines - line.row) * kMessageHeight + (ctx.f[2] - line.y) * line.ratio;
+    TextLine& line = *g_line;
+    double scale = line.height / height;
+    if (!line.placed) line = {line.to_x, line.to_y, line.height, true, ctx.f[1], ctx.f[2], scale / ctx.f[5]};
+    ctx.f[1] = FromLeft(line.to_x) + (ctx.f[1] - line.x) * line.ratio;
+    ctx.f[2] = line.to_y + (ctx.f[2] - line.y) * line.ratio;
     ctx.f[4] = cod3::NarrowText(scale, scale);
     ctx.f[5] = scale;
 }
@@ -227,7 +235,7 @@ PPC_FUNC(GUEST(Game_AddString)) {
         ctx.f[4] *= g_text->scale;
         ctx.f[5] *= g_text->scale;
     }
-    if (g_message) PlaceMessage(ctx);
+    if (g_line) PlaceLine(ctx);
     cod3::FitText(ctx);
     cod3::AddAchievementRowIcon(ctx);
     cod3::DrawnText text{uint32_t(ctx.r[3]), uint32_t(ctx.r[4]), ctx.f[1], ctx.f[2], ctx.f[4], ctx.f[5]};
@@ -244,11 +252,38 @@ PPC_FUNC(GUEST(Game_HudMessages)) {
     uint32_t first = uint32_t(ctx.r[3]) + kFirstMessage;
     for (uint32_t i = 0; i < kMessageLines; i++) {
         uint32_t line = first + i * kMessageBytes;
-        MessageLine placing{int(R32(line + kMessageRow))};
-        g_message = &placing;
+        int row = int(R32(line + kMessageRow));
+        TextLine placing{kMessageX, kMessageY - (kMessageLines - row) * kMessageHeight, kMessageHeight};
+        g_line = &placing;
         CallGuest(ctx, R32(R32(line) + 4), {line});
     }
-    g_message = nullptr;
+    g_line = nullptr;
+}
+#endif
+
+#if HAS_Game_HudWatch
+PPC_EXTERN_FUNC(GUEST_ORIG(Game_HudWatch));
+
+// (HUD element, its place): a level's stopwatch, such as a bomb's, always 64 high
+PPC_FUNC(GUEST(Game_HudWatch)) {
+    if (cod3::Get().pc_hud) {
+        uint32_t place = uint32_t(ctx.r[4]);
+        W32(place, std::bit_cast<uint32_t>(float(FromLeft(kWatchX))));
+        W32(place + 4, std::bit_cast<uint32_t>(float(kWatchY)));
+    }
+    GUEST_ORIG(Game_HudWatch)(ctx, base);
+}
+#endif
+
+#if HAS_Game_HudTimer
+PPC_EXTERN_FUNC(GUEST_ORIG(Game_HudTimer));
+
+// time left in the match, multiplayer's
+PPC_FUNC(GUEST(Game_HudTimer)) {
+    TextLine clock{kClockX, kClockY, kClockHeight};
+    if (cod3::Get().pc_hud) g_line = &clock;
+    GUEST_ORIG(Game_HudTimer)(ctx, base);
+    g_line = nullptr;
 }
 #endif
 
