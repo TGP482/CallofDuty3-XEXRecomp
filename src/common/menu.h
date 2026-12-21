@@ -28,6 +28,10 @@ std::vector<Row> Rows(Page page);
 std::string Text(const Row& row);  // a value or a bind's keys
 // a value row only, applied and saved, but held for the monitor, display mode and resolution
 void Step(const Row& row, int step);
+// a value shown as a bar, in percent; below 0 for one shown as text
+inline constexpr int kSliderStep = 5;
+int Slider(const Row& row);
+void Slide(const Row& row, int percent);
 bool Held();
 void Apply();  // the held ones
 void DropHeld();

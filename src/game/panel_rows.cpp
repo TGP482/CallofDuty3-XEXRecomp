@@ -40,6 +40,7 @@ constexpr uint32_t kPictureBytes = 80;
 constexpr uint32_t kPushBack = 0x820AF568;  // (vector, item pointer)
 // vectors of the panel's parts, which it draws and deletes
 constexpr uint32_t kPanelPictures = 0x0;
+constexpr uint32_t kPanelPictureCount = 0x8;
 constexpr uint32_t kPanelTexts = 0xC;
 
 uint64_t CallSlot(PPCContext& ctx, uint32_t object, uint32_t slot, uint32_t a = 0, uint32_t b = 0, uint32_t c = 0) {
@@ -83,6 +84,13 @@ uint32_t CopyPictureBelow(PPCContext& ctx, uint32_t panel, uint32_t from, uint32
 }
 
 }  // namespace
+
+bool cod3::OnPanel(uint32_t panel, uint32_t picture) {
+    for (uint32_t i = 0; i < R32(panel + kPanelPictureCount); i++) {
+        if (R32(R32(panel + kPanelPictures) + i * 4) == picture) return true;
+    }
+    return false;
+}
 
 uint32_t cod3::CopyPanelPicture(PPCContext& ctx, uint32_t panel, uint32_t from) {
     uint32_t picture = uint32_t(CallGuest(ctx, kAlloc, {kPictureBytes}));

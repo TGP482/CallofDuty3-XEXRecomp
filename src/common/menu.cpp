@@ -165,6 +165,7 @@ enum RowId {
     kPauseOnFocusLoss,
     kLanguage,
     kAudioOutput,
+    kMusicVolume,
     kPlayer1,  // the four in order, id - kPlayer1 is the player
     kPlayer2,
     kPlayer3,
@@ -228,6 +229,7 @@ constexpr Row kSettingsRows[] = {
     {Kind::Value, kPauseOnFocusLoss, "PAUSE ON FOCUS LOSS"},
     {Kind::Value, kLanguage, "LANGUAGE"},
     {Kind::Value, kAudioOutput, "AUDIO OUTPUT"},
+    {Kind::Value, kMusicVolume, "MUSIC VOLUME"},
     {Kind::Heading, -1, "INPUT DEVICES"},
     {Kind::Value, kPlayer1, "PLAYER 1"},
     {Kind::Value, kPlayer2, "PLAYER 2"},
@@ -276,6 +278,7 @@ constexpr Row kMultiplayerRows[] = {
     {Kind::Value, kPauseOnFocusLoss, "PAUSE ON FOCUS LOSS"},
     {Kind::Value, kLanguage, "LANGUAGE"},
     {Kind::Value, kAudioOutput, "AUDIO OUTPUT"},
+    {Kind::Value, kMusicVolume, "MUSIC VOLUME"},
     {Kind::Heading, -1, "SYSTEM LINK"},
     {Kind::Text, kJoinIp, "JOIN IP"},
     {Kind::Heading, -1, "INPUT DEVICES"},
@@ -709,6 +712,12 @@ void StepRow(int id, int step, app::Settings& s, char (&text)[64]) {
             std::snprintf(text, sizeof(text), "%s", kAudioOutputNames[i]);
             break;
         }
+        case kMusicVolume: {
+            uint32_t& v = Get().music_volume;
+            v = uint32_t(std::clamp(int(v) + step * options::kSliderStep, 0, int(kMaxMusicVolume)));
+            std::snprintf(text, sizeof(text), "%u%%", v);
+            break;
+        }
         case kPlayer1:
         case kPlayer2:
         case kPlayer3:
@@ -829,6 +838,7 @@ void RestoreDefaults() {
     s.language = def.language;
     s.audio_output = def.audio_output;
     audio::SetOutputMode(s.audio_output);
+    Get().music_volume = Settings{}.music_volume;
     std::copy(std::begin(def.players), std::end(def.players), s.players);
     s.custom_textures = def.custom_textures;
     s.dump_textures = def.dump_textures;
@@ -1310,6 +1320,18 @@ std::string options::Text(const options::Row& row) {
 void options::Step(const options::Row& row, int step) {
     std::lock_guard lock(app::UiLock());
     StepShown(row.id, step);
+}
+
+int options::Slider(const options::Row& row) {
+    bool slider = row.kind == options::Row::Value && row.id == kMusicVolume;
+    return slider ? int(Get().music_volume) : -1;
+}
+
+void options::Slide(const options::Row& row, int percent) {
+    std::lock_guard lock(app::UiLock());
+    if (Slider(row) < 0) return;
+    Get().music_volume = uint32_t(percent);
+    Changed(false);
 }
 
 bool options::Held() {

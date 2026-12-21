@@ -42,6 +42,7 @@ void LoadSettings(const void* table) {
     s.achievement_notification = t["achievement_notification"].value_or(s.achievement_notification);
     s.skip_intros = t["skip_intros"].value_or(s.skip_intros);
     s.sprint = t["sprint"].value_or(s.sprint);
+    s.music_volume = std::min(t["music_volume"].value_or(s.music_volume), kMaxMusicVolume);
     uint32_t vibration = t["vibration_strength"].value_or(s.vibration_strength);
     s.vibration_strength = std::clamp(vibration, kMinVibration, kMaxVibration);
     uint32_t last_button = uint32_t(std::size(gyro::kButtonNames) - 1);
@@ -86,6 +87,7 @@ void SaveSettings(void* table) {
     t.insert_or_assign("achievement_notification", s.achievement_notification);
     t.insert_or_assign("skip_intros", s.skip_intros);
     t.insert_or_assign("sprint", s.sprint);
+    t.insert_or_assign("music_volume", int64_t(s.music_volume));
     t.insert_or_assign("vibration_strength", int64_t(s.vibration_strength));
     t.insert_or_assign("gyro_aiming", s.gyro.enabled);
     t.insert_or_assign("gyro_sensitivity", std::round(s.gyro.sensitivity * 10.0) / 10.0);

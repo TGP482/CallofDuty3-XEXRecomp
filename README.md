@@ -64,6 +64,7 @@ This port was created using the [Xbox 360 XEX Recomp](https://github.com/TGP482/
 - **Pause On Focus Loss** - Pauses the game and its sound while the window is in the background or minimized.
 - **Language** - On the European release, choose between Automatic, which follows the Windows display language, French, Spanish and Italian.
 - **Audio Output** - Choose between Automatic, which follows the speakers set up in Windows, Mono, 2.0 Stereo and 5.1 Surround.
+- **Music Volume** - Adjusts the volume of the music.
 - **System Link Support** - System Link can be played online by directly connecting to a friend's IP address, or over LAN.
 
 ### Textures

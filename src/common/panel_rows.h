@@ -15,6 +15,8 @@ struct PanelRow {
 uint32_t FindPanelText(PPCContext& ctx, uint32_t panel, const char* name);
 uint32_t FindPanelPicture(PPCContext& ctx, uint32_t panel, const char* name);
 
+bool OnPanel(uint32_t panel, uint32_t picture);
+
 // a copy of a panel's picture in the same place, drawn after the panel's own; 0 when it can't be made
 uint32_t CopyPanelPicture(PPCContext& ctx, uint32_t panel, uint32_t from);
 

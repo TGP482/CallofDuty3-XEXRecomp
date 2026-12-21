@@ -217,7 +217,7 @@ Game_RunFrame                        = 0x8256D3E0  # (msec) G_RunFrame
 Game_VehicleThink                    = 0x8256B460  # (entity, msec), think 24
 Game_WheelStep                       = 0x824113F8  # (physics vehicle) f1 seconds
 # called by the host, in src/common: blood.cpp, game_console.cpp, game_text.cpp, hud.cpp, menu_mouse.cpp,
-# physics_steps.cpp and vehicle_steps.cpp; 0 where single player has none
+# music_volume.cpp, physics_steps.cpp and vehicle_steps.cpp; 0 where single player has none
 Game_AddCommandText                  = 0x824644D0  # (text) to the command text run each frame
 Game_AimBones                        = 0x8254F4E8  # (entity) turret, barrel and wheel bones
 Game_CloseBox                        = 0  # (dialogs)
@@ -232,6 +232,7 @@ Game_PlaceObject                     = 0x82487F40  # (entity) from its physics m
 Game_PlaceRider                      = 0x8254ED68  # (entity) on its parent's tag
 Game_PlaceVehicle                    = 0x82541DE8  # (entity, origin, angles, velocity)
 Game_ShowAnswer                      = 0  # (box, answer) lights it
+Game_SoundNameHash                   = 0x82118560  # (sound id)
 
 [data]
 
@@ -252,3 +253,9 @@ at = 0x82510164
 call = "FullVerticalTurn"
 after = true
 regs = ["f29"]
+
+# the music's share of the mix, in src/common/music_volume.cpp
+[[hook]]
+at = 0x82116BA8
+call = "ScaleMusic"
+regs = ["r1", "r22", "r27", "f0"]

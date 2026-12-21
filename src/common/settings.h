@@ -17,6 +17,7 @@ inline constexpr uint32_t kColourBlindModes = 4;
 inline constexpr uint32_t kAoMethods = 3;  // off, SSAO, GTAO
 inline constexpr uint32_t kMinVibration = 10;
 inline constexpr uint32_t kMaxVibration = 200;
+inline constexpr uint32_t kMaxMusicVolume = 100;
 
 struct Settings {
     std::string monitor;  // its device name, \\.\DISPLAY2; empty the primary
@@ -42,6 +43,7 @@ struct Settings {
     bool achievement_notification = true;
     bool skip_intros = false;
     bool sprint = false;
+    uint32_t music_volume = kMaxMusicVolume;  // percent
     uint32_t vibration_strength = 100;  // percent of the game's rumble
     gyro::Settings gyro;  // the controller's gyro turns the view, beside the right stick
     // Call of Duty 2's mouse options and their defaults

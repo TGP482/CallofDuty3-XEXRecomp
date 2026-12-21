@@ -199,7 +199,7 @@ Game_RunFrame                        = 0x82593D50  # (msec) G_RunFrame
 Game_VehicleThink                    = 0x82591B40  # (entity, msec), think 24
 Game_WheelStep                       = 0x8242B938  # (physics vehicle) f1 seconds
 # called by the host, in src/common: blood.cpp, game_console.cpp, game_text.cpp, hud.cpp, menu_mouse.cpp,
-# physics_steps.cpp and vehicle_steps.cpp
+# music_volume.cpp, physics_steps.cpp and vehicle_steps.cpp
 Game_AddCommandText                  = 0x8247FA38  # (text) to the command text run each frame
 Game_AimBones                        = 0x82570558  # (entity) turret, barrel and wheel bones
 Game_CloseBox                        = 0x824E8390  # (dialogs)
@@ -214,6 +214,7 @@ Game_PlaceObject                     = 0x824A2428  # (entity) from its physics m
 Game_PlaceRider                      = 0x825792F0  # (entity) on its parent's tag
 Game_PlaceVehicle                    = 0x82561B20  # (entity, origin, angles, velocity)
 Game_ShowAnswer                      = 0x824D50C8  # (box, answer) lights it
+Game_SoundNameHash                   = 0x8212A0E8  # (sound id)
 
 [data]
 
@@ -223,6 +224,12 @@ at = 0x8252B794
 call = "FullVerticalTurn"
 after = true
 regs = ["f30"]
+
+# the music's share of the mix, in src/common/music_volume.cpp
+[[hook]]
+at = 0x821289E4
+call = "ScaleMusic"
+regs = ["r1", "r21", "r25", "f0"]
 
 # switches on a 0xC88 byte record's +0xAC (3 to 8) the analysis does not bound: the index is loaded in the window
 [[switch]]

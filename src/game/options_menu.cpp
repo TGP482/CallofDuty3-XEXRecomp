@@ -31,6 +31,7 @@
 #include "common/keys.h"
 #include "common/menu.h"
 #include "common/menu_mouse.h"
+#include "common/menu_slider.h"
 #include "common/mouse.h"
 #include "common/panel_rows.h"
 #include "common/translations.h"
@@ -77,6 +78,7 @@ using cod3::AddRowBelow;
 using cod3::FindPanelPicture;
 using cod3::FindPanelText;
 using cod3::GameWords;
+using cod3::OnPanel;
 using cod3::PanelRow;
 
 constexpr uint32_t kControlsPage = 4;  // menus of the front end
@@ -134,6 +136,7 @@ struct Layout {
     std::span<const char* const> bars;  // hidden while it shows the recomp's
     float frame_bottom;  // the panel's lines from here down frame it, those above split its rows
     int reset_line;  // the game's own Reset, centred below the list; below 0 for none
+    cod3::SliderParts slider;
 };
 constexpr const char* kFrontBars[] = {"slot_03_gauge_back", "slot_03_gauge_fill", "slot_03_gauge_edge",
                                       "slot_04_gauge_back", "slot_04_gauge_fill", "slot_04_gauge_edge"};
@@ -142,10 +145,12 @@ constexpr const char* kLevelBars[] = {"HSensProgbar1", "HSensProgbar2", "VSensPr
                                       "bkg_detail_07"};  // the three bars' tracks
 // the controls page of the options menu; the panel has no arrows for lines 0 to 3
 constexpr Layout kFront{0x82072094, 0xE, 4, 8, 0x50, 0x54, 0x74, 8, 4, 0x3C, 0x48, 0x4C,
-                        "text_title_main", 0x8207009C, 0x82064810, kFrontBars, 300, -1};
+                        "text_title_main", 0x8207009C, 0x82064810, kFrontBars, 300, -1,
+                        {"slot_03_gauge_edge", "slot_03_gauge_back", "slot_03_gauge_fill"}};
 // the pause menu's options, its last two lines are Reset and Back further down
 constexpr Layout kLevel{0x82071B24, 0, 5, 9, 0x3C, 0x40, 0x58, 6, 0, 0x94, 0, 0,
-                        "AdvancedOptions", 0x8206FEA4, 0x8206462C, kLevelBars, 365, 9};
+                        "AdvancedOptions", 0x8206FEA4, 0x8206462C, kLevelBars, 365, 9,
+                        {"MusicVolProgbar", "bkg_detail_07", "MusicVolumeProgbar2"}};
 constexpr uint32_t kPanel = 0x38;
 constexpr int kLayoutRows = 2;  // stick and button layout, the game's rows that open a page
 constexpr uint32_t kSelectHelp = 0x8206FC3C;  // FEMENU_OP_HELPBAR
@@ -457,7 +462,6 @@ constexpr uint64_t kLitMs = 100;
 // a value's text stays this far from its arrows, whichever corner a picture is placed by
 constexpr double kLeftRoom = 16;
 constexpr double kRightRoom = 11;
-constexpr uint32_t kPanelPictureCount = 8;
 
 using ArrowPair = std::array<uint32_t, 2>;  // left and right
 std::vector<ArrowPair> g_front_arrows;  // a line each, copies of the page's pair on its panel
@@ -466,13 +470,6 @@ uint64_t g_lit_until = 0;  // the stepped arrow is lit until then
 int g_lit_side = 0;
 
 std::vector<ArrowPair>& Arrows() { return g_layout == &kLevel ? g_level_arrows : g_front_arrows; }
-
-bool OnPanel(uint32_t panel, uint32_t picture) {
-    for (uint32_t i = 0; i < R32(panel + kPanelPictureCount); i++) {
-        if (R32(R32(panel) + i * 4) == picture) return true;
-    }
-    return false;
-}
 
 // a panel made again has none of the copies
 void EnsureArrows(PPCContext& ctx, uint32_t menu) {
@@ -498,7 +495,9 @@ void HideArrows(PPCContext& ctx, uint32_t menu) {
 
 bool LineSteps(int line) {
     int at = g_first + line;
-    return at < ListSize() && g_rows[size_t(at)].kind == O::Row::Value;
+    if (at >= ListSize()) return false;
+    const O::Row& row = g_rows[size_t(at)];
+    return row.kind == O::Row::Value && O::Slider(row) < 0;
 }
 
 // where the page puts that side's arrow, further out when the line's value is wider
@@ -532,6 +531,23 @@ void PlaceArrows(PPCContext& ctx, uint32_t menu) {
     for (int line = 0; line < g_layout->shown; line++) {
         for (int side = 0; side < 2; side++) PlaceArrow(ctx, menu, line, side);
     }
+}
+
+// the line shown as a bar, below 0 for none
+int SliderLine() {
+    int lines = std::min(g_layout->shown, ListSize() - g_first);
+    for (int line = 0; line < lines; line++) {
+        if (O::Slider(g_rows[size_t(g_first + line)]) >= 0) return line;
+    }
+    return -1;
+}
+
+void UpdateSlider(PPCContext& ctx, uint32_t menu) {
+    uint32_t panel = R32(menu + kPanel);
+    int line = SliderLine();
+    if (line < 0) return cod3::HideSlider(ctx, panel);
+    double y = TextY(ctx, R32(RowAt(menu, line) + kRowText));
+    cod3::PlaceSlider(ctx, panel, g_layout->slider, y, O::Slider(g_rows[size_t(g_first + line)]));
 }
 
 // a value text for each line, copied from the page's first
@@ -570,6 +586,7 @@ std::string RowText(const O::Row& row, bool selected) {
     if (selected && WantsKey()) return GameWords("PRESS A KEY");
     if (const xam::Achievement* a = AchievementOf(row)) return GameWords(a->unlocked ? "UNLOCKED" : "LOCKED");
     if (row.id == kAchievementCount.id) return AchievementCount();
+    if (O::Slider(row) >= 0) return "";
     return GameWords(Capitals(O::Text(row)));
 }
 
@@ -644,6 +661,7 @@ void Show(PPCContext& ctx, uint32_t menu) {
     const O::Row& current = Current(menu);
     bool steps = current.kind == O::Row::Value;
     PlaceArrows(ctx, menu);
+    UpdateSlider(ctx, menu);
     SetText(ctx, PanelText(ctx, menu, l.title), Title());
     std::string note = Note(current);
     if (l.selected_text) SetText(ctx, R32(menu + l.selected_text), Label(current));
@@ -695,6 +713,7 @@ void Close(PPCContext& ctx, uint32_t menu) {
     g_hidden.clear();
     RestoreFaded();
     HideArrows(ctx, menu);
+    cod3::HideSlider(ctx, R32(menu + kPanel));
     W32(menu + l.values, g_page_values);
     CallGuest(ctx, kDeleteRows, {g_values});
     CallGuest(ctx, kFree, {g_values});
@@ -732,6 +751,18 @@ void Step(PPCContext& ctx, uint32_t menu, int step) {
     O::Step(Current(menu), step);
     g_lit_until = GetTickCount64() + kLitMs;
     g_lit_side = step > 0;
+    Show(ctx, menu);
+}
+
+// the mouse on the bar selects its row and sets it
+void DragSlider(PPCContext& ctx, uint32_t menu) {
+    int percent = cod3::DraggedSlider(R32(menu + kPanel));
+    int line = SliderLine();
+    if (percent < 0 || line < 0) return;
+    const O::Row& row = g_rows[size_t(g_first + line)];
+    if (line == Selected(menu) && percent == O::Slider(row)) return;
+    Select(ctx, menu, line);
+    O::Slide(row, percent);
     Show(ctx, menu);
 }
 
@@ -844,6 +875,7 @@ void UpdateFrame(PPCContext& ctx, uint32_t menu) {
     KeepHidden(ctx);
     PlaceArrows(ctx, menu);
     if (g_page == O::Page::Extended && g_category >= 0) Show(ctx, menu);
+    DragSlider(ctx, menu);
     PollCapture(ctx, menu);
 }
 
