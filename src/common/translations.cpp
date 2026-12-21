@@ -372,7 +372,7 @@ const std::unordered_map<std::string, const Entry*>& Entries() {
 bool WordChar(char c) { return std::isalnum(uint8_t(c)) || c == '_'; }
 
 // the longest phrase with an entry from i, which must start a word; nullptr when none
-const Entry* Phrase(std::string_view text, size_t i, size_t& end) {
+const Entry* EntryAt(std::string_view text, size_t i, size_t& end) {
     if (i && WordChar(text[i - 1])) return nullptr;
     for (end = text.size(); end > i; end--) {
         if (end < text.size() && WordChar(text[end])) continue;
@@ -407,7 +407,7 @@ std::string Translate(std::string_view english) {
     std::string out;
     for (size_t i = 0; i < english.size();) {
         size_t end = i;
-        const Entry* found = Phrase(english, i, end);
+        const Entry* found = EntryAt(english, i, end);
         if (!found) {
             out += english[i++];
             continue;

@@ -1,10 +1,10 @@
 // Call of Duty 2's mouse look, which the console version lost: it runs after the right stick's on the same angles.
 #include <algorithm>
-#include <bit>
 #include <cfloat>
 #include <cmath>
 
 #include "app/app.h"
+#include "common/guest_float.h"
 #include "common/image.h"
 #include "common/keys.h"
 #include "common/menu.h"
@@ -16,7 +16,6 @@
 
 using kernel::R32;
 using kernel::R8;
-using kernel::W32;
 using kernel::W8;
 
 PPC_EXTERN_FUNC(GUEST_ORIG(Game_StickLook));
@@ -64,8 +63,6 @@ constexpr float kDegreesPerCount = 0.022f;
 constexpr float kMovePerCount = 0.25f;
 
 bool g_moved = false;
-
-void StoreFloat(uint32_t at, float v) { W32(at, std::bit_cast<uint32_t>(v)); }
 
 void AddMove(uint32_t at, float v) { W8(at, uint8_t(int8_t(std::clamp(float(int8_t(R8(at))) + v, -128.0f, 127.0f)))); }
 

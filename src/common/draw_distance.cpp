@@ -1,12 +1,11 @@
 // The draw distance option: world meshes, trees and the far plane; fov.cpp scales the models' detail, grass.cpp the grass.
-#include <bit>
 
+#include "common/guest_float.h"
 #include "common/image.h"
 #include "common/settings.h"
 #include "xdk/hle.h"
 
 using kernel::R32;
-using kernel::W32;
 
 PPC_EXTERN_FUNC(GUEST_ORIG(Game_MeshDetail));
 PPC_EXTERN_FUNC(GUEST_ORIG(Game_DrawScene));
@@ -15,6 +14,7 @@ PPC_EXTERN_FUNC(GUEST_ORIG(Game_EntityFrustum));
 namespace {
 
 using cod3::ByImage;
+using cod3::StoreFloat;
 
 // Mesh: simpler ones, each with the distance it starts at
 constexpr uint32_t kDetailCount = 20;
@@ -41,8 +41,6 @@ float Depth(uint32_t point) {
     uint32_t row = R32(kView) + kToView + 8;
     return GF(point) * GF(row) + GF(point + 4) * GF(row + 16) + GF(point + 8) * GF(row + 32) + GF(row + 48);
 }
-
-void StoreFloat(uint32_t at, float v) { W32(at, std::bit_cast<uint32_t>(v)); }
 
 // a guest float times the setting while this lives
 struct Scaled {

@@ -38,14 +38,8 @@ constexpr uint32_t kLinkEntity = 0x82513198;  // (entity)
 constexpr uint32_t kSkeletonJobs = 0x82A2A228;  // count; the passes queue jobs, work through them at their end, clear it
 
 // gentity
-constexpr uint32_t kTrajectories = 0x14;  // position then angle trajectory, which the snapshot and the think read
-constexpr uint32_t kTrajectoryWords = 19;
-constexpr uint32_t kOldOrigin = 0x20;  // where the frame started, drawn from
 constexpr uint32_t kNewOrigin = 0x2C;  // where it ended, drawn to
-constexpr uint32_t kOldAngles = 0x48;
 constexpr uint32_t kNewAngles = 0x54;  // the think's copy of kAngles
-constexpr uint32_t kOrigin = 0x150;
-constexpr uint32_t kAngles = 0x160;
 constexpr uint32_t kRagdollRecord = 0x208;
 constexpr uint32_t kActor = 0x214;
 constexpr uint32_t kLinkedTo = 0x394;  // its link to a parent, which places it after the frame's thinks
@@ -65,12 +59,6 @@ struct HeldAnim {
     PPCFunc* run;
     uint32_t r3;
     uint32_t r4;
-};
-
-// the entity as the game frame left it
-struct RealState {
-    uint32_t trajectories[kTrajectoryWords];
-    Pose pose;
 };
 
 struct ActorSteps : Steps {
@@ -95,8 +83,6 @@ bool g_physics_history = false;  // in the physics step's pass over ragdoll reco
 bool g_animating = false;  // in the frame's animation passes
 bool g_drawn = false;  // soldiers, vehicles and physics are where they were drawn, not where they are
 
-Pose ActorPose(uint32_t entity) { return ReadPose(entity + kOrigin, entity + kAngles); }
-
 void SetActorPose(uint32_t entity, const Pose& p) {
     WritePose(entity + kOrigin, entity + kAngles, p);
     for (uint32_t i = 0; i < 3; i++) StoreFloat(entity + kNewAngles + i * 4, p.angles[i]);
@@ -107,16 +93,6 @@ void SetActorPose(uint32_t entity, const Pose& p) {
 bool Ragdolled(uint32_t entity) {
     uint32_t record = R32(entity + kRagdollRecord);
     return record && R32(record + kLiveRagdoll);
-}
-
-void SaveReal(uint32_t entity, RealState& real) {
-    for (uint32_t i = 0; i < kTrajectoryWords; i++) real.trajectories[i] = R32(entity + kTrajectories + i * 4);
-    real.pose = ActorPose(entity);
-}
-
-void LoadReal(uint32_t entity, const RealState& real) {
-    for (uint32_t i = 0; i < kTrajectoryWords; i++) W32(entity + kTrajectories + i * 4, real.trajectories[i]);
-    WritePose(entity + kOrigin, entity + kAngles, real.pose);
 }
 
 // how far apart two poses are, squared, angles the short way round
@@ -208,10 +184,10 @@ void StepAnims(uint32_t entity, ActorSteps& s, PPCContext& ctx, uint8_t* base) {
     if (!g_clock.due.empty()) {
         int step = g_clock.due.front();
         StepTiming timing(step);
-        s.stepped_from = ActorPose(entity);
+        s.stepped_from = EntityPose(entity);
         RunAnims(s, step, ctx, base);
         KeepBones(entity, s.bones);
-        s.stepped_to = ActorPose(entity);
+        s.stepped_to = EntityPose(entity);
         s.animated = R32(kFrameCount);
     }
     if (!Ragdolled(entity)) DrawBones(entity, s);
@@ -242,7 +218,7 @@ void PutBack(PPCContext& ctx) {
         if (s.thought + 1 != frame || Ragdolled(entity)) continue;
         RestoreBones(entity, s.bones);
         // only where it was drawn and untouched since
-        if (!SamePose(ActorPose(entity), s.shown)) continue;
+        if (!SamePose(EntityPose(entity), s.shown)) continue;
         LoadReal(entity, s.real);
         CallGuest(ctx, kLinkEntity, {entity});
     }
@@ -361,7 +337,7 @@ PPC_FUNC(sub_823E8F60) {
         return __imp__sub_823E8F60(ctx, base);
     }
     ActorSteps& s = g_actors[entity];
-    Pose now = ActorPose(entity);
+    Pose now = EntityPose(entity);
     uint32_t frame = R32(kFrameCount);
     if (s.thought + 1 != frame || s.handle != HandleOf(entity)) {
         // spawned, or its think was held off: starts where it stands
@@ -391,7 +367,7 @@ PPC_FUNC(sub_823E8F60) {
     bool first = true;
     for (int step : g_clock.due) {
         bool ran = first && animated;  // its animation ran in the passes
-        s.before = ran ? now : ActorPose(entity);
+        s.before = ran ? now : EntityPose(entity);
         uint32_t actor = R32(entity + kActor);
         uint32_t frame_msec = R32(actor + kActorMsec);
         StepTiming timing(step);
@@ -415,7 +391,7 @@ PPC_FUNC(sub_823E8F60) {
         }
         if (first && moved) {
             // a move its think undoes each step (a script holding its angles) is never drawn; one that stays is
-            s.carried = Apart(ActorPose(entity), now) < Apart(ActorPose(entity), left);
+            s.carried = Apart(EntityPose(entity), now) < Apart(EntityPose(entity), left);
             if (!s.carried) s.before = left;
         }
         first = false;
@@ -427,7 +403,7 @@ PPC_FUNC(sub_823E8F60) {
     }
     if (g_clock.due.empty()) W32(entity + kNextThink, R32(kLevelTime) + 1);
     s.anims.clear();
-    if (!g_clock.due.empty()) s.after = ActorPose(entity);
+    if (!g_clock.due.empty()) s.after = EntityPose(entity);
     if (s.looks) {
         // turned each frame from where it is drawn, then put back
         RealState real;

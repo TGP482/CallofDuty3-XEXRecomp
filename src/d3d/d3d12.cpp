@@ -432,7 +432,6 @@ struct BuiltPipeline {
     ComPtr<ID3D12PipelineState> pso;
 };
 
-
 struct UploadChunk {
     ComPtr<ID3D12Resource> res;
     uint8_t* map = nullptr;
@@ -1317,7 +1316,6 @@ private:
     void Prepare(const State& s);
     void PrepareTextures(const State& s, const ShaderInfo& info, ShaderStage stage, uint32_t slots);
     void RecordLane(Lane& lane, size_t first, size_t end, const DrawFinish& finish);
-
 
     ComPtr<ID3D12QueryHeap> query_heap_;
     ComPtr<ID3D12Resource> query_read_;
@@ -4777,13 +4775,12 @@ void D3D12Backend::DrawOver(ID3D12Resource* src, DXGI_FORMAT fmt, Target& out) {
 // src over out through CAS, its alpha from alpha shift uv over, both readable; false when the pass can't be made
 bool D3D12Backend::DrawSharpened(ID3D12Resource* src, ID3D12Resource* alpha, DXGI_FORMAT alpha_fmt,
                                  const float shift[2], Target& out) {
-    const char* hlsl = CasSource().c_str();
-    if (!EnsurePassPipeline(hlsl, "cas", out.fmt, -1)) return false;
+    if (!EnsurePassPipeline(kCasHlsl, "cas", out.fmt, -1)) return false;
     Transition(out.res.Get(), out.state, D3D12_RESOURCE_STATE_RENDER_TARGET);
     ID3D12Resource* const views[3] = {src, alpha, nullptr};
     const DXGI_FORMAT fmt[3] = {kUpscaledFormat, alpha_fmt, kUpscaledFormat};
     std::array<float, 8> p = CasConstants(shift[0], shift[1]);
-    Pass(hlsl, "cas", out.fmt, Rtv(out.view), out.w, out.h, views, fmt, p.data(), -1);
+    Pass(kCasHlsl, "cas", out.fmt, Rtv(out.view), out.w, out.h, views, fmt, p.data(), -1);
     return true;
 }
 

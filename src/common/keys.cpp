@@ -1,13 +1,5 @@
 #include "common/keys.h"
 
-#ifndef WIN32_LEAN_AND_MEAN
-#define WIN32_LEAN_AND_MEAN
-#endif
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-#include <windows.h>
-
 #include <atomic>
 #include <mutex>
 #include <optional>
@@ -17,6 +9,7 @@
 #include "app/app.h"
 #include "common/console.h"
 #include "common/menu.h"
+#include "common/win32.h"
 #include "core/input.h"
 
 namespace cod3::keys {

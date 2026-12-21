@@ -2,9 +2,6 @@
 // it replaces, so the game's own copy is changed in place as it looks a text up.
 #include <cstring>
 #include <span>
-#include <string>
-#include <utility>
-#include <vector>
 
 #include "common/language.h"
 #include "xdk/hle.h"
@@ -13,10 +10,7 @@ PPC_EXTERN_FUNC(GUEST_ORIG(Game_TextRecord));
 
 namespace {
 
-struct Phrase {
-    const char* from;
-    const char* to;
-};
+using cod3::Phrase;
 using Phrases = std::span<const Phrase>;
 
 // each language's own, longer ones first
@@ -110,19 +104,14 @@ constexpr bool Fits(Phrases phrases) {
 }
 static_assert(Fits(kEnglish) && Fits(kFrench) && Fits(kSpanish) && Fits(kItalian) && Fits(kShared));
 
-using TextPair = std::pair<std::string, std::string>;
-
-std::vector<TextPair> Latin1Phrases() {
-    std::vector<TextPair> out;
-    for (Phrases list : {cod3::ForLanguage(kByLanguage), Phrases(kShared)})
-        for (const Phrase& p : list) out.emplace_back(cod3::Latin1(p.from), cod3::Latin1(p.to));
-    return out;
-}
-
 constexpr uint32_t kText = 0x08;  // in a text's record
 
 void Reword(char* text) {
-    static const std::vector<TextPair> phrases = Latin1Phrases();
+    static const auto phrases = [] {
+        auto out = cod3::Latin1Phrases(cod3::ForLanguage(kByLanguage));
+        for (const auto& p : cod3::Latin1Phrases(kShared)) out.push_back(p);
+        return out;
+    }();
     for (const auto& [from, to] : phrases) {
         for (char* at = text; (at = std::strstr(at, from.c_str())); at += to.size()) {
             std::memcpy(at, to.data(), to.size());

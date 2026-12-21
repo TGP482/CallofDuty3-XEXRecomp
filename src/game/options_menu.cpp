@@ -4,17 +4,8 @@
 // input replaced.
 #include "common/options_menu.h"
 
-#ifndef WIN32_LEAN_AND_MEAN
-#define WIN32_LEAN_AND_MEAN
-#endif
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-#include <windows.h>
-
 #include <algorithm>
 #include <array>
-#include <bit>
 #include <cctype>
 #include <cstdio>
 #include <iterator>
@@ -28,19 +19,20 @@
 #include "common/achievement_popup.h"
 #include "common/achievement_sync.h"
 #include "common/dialog.h"
+#include "common/guest_float.h"
 #include "common/keys.h"
 #include "common/menu.h"
 #include "common/menu_mouse.h"
+#include "common/menu_parts.h"
 #include "common/menu_slider.h"
 #include "common/mouse.h"
 #include "common/panel_rows.h"
 #include "common/translations.h"
 #include "common/widescreen.h"
+#include "common/win32.h"
 #include "core/log.h"
 #include "cpu/dispatch.h"
-#include "kernel/memory.h"
 #include "xam/xam.h"
-#include "xdk/hle.h"
 
 using kernel::CallGuest;
 using kernel::R16;
@@ -75,22 +67,27 @@ namespace {
 
 namespace O = cod3::options;
 using cod3::AddRowBelow;
+using cod3::CallSlot;
 using cod3::FindPanelPicture;
 using cod3::FindPanelText;
 using cod3::GameWords;
+using cod3::GuestText;
+using cod3::kPageNames;
 using cod3::OnPanel;
 using cod3::PanelRow;
+using cod3::RowAt;
+using cod3::RowCount;
+using cod3::Selected;
+using cod3::StoreFloat;
+using cod3::TextY;
 
 constexpr uint32_t kControlsPage = 4;  // menus of the front end
 constexpr uint32_t kLevelOptions = 1;  // and of a level
 constexpr uint32_t kChangeMenu = 0x10;  // its vtable slot, (menu, player)
 
 // a menu
-constexpr uint32_t kRows = 0x04;
 constexpr uint32_t kSystem = 0x08;
 constexpr uint32_t kStyle = 0x33;  // a byte
-constexpr uint32_t kSelected = 0x22;
-constexpr uint32_t kRowCount = 0x26;
 constexpr uint32_t kHeld = 0x32;  // a byte, the button held
 constexpr uint32_t kAddRow = 0x10;  // vtable slots, (index, text, delete the text with the row)
 constexpr uint32_t kPlaySound = 0x1C;
@@ -108,7 +105,7 @@ constexpr uint32_t kHubRows = kOptionsRows + kPageRows;
 constexpr uint32_t kOptionsPanel = 0x3C;
 constexpr uint32_t kOptionsSelected = 0x48;  // the text naming the selected row
 constexpr uint32_t kOptionsInstructions = 0x50;
-constexpr uint32_t kSparePictures[] = {0x82070084, 0x82070078};  // bkg_line_04, bkg_row_05
+constexpr const char* kSparePictures[] = {"bkg_line_04", "bkg_row_05"};
 // the panel has parts for five rows; the sixth and seventh copy the fifth's, a row lower each
 constexpr const char* kFourthParts[] = {"text_option_04", "bkg_row_04", "bkg_line_03"};
 constexpr const char* kFifthParts[] = {"text_option_05", "bkg_row_05", "bkg_line_04"};
@@ -162,7 +159,6 @@ constexpr uint32_t kSetDisabled = 0x20;
 constexpr uint32_t kSetRowText = 0x30;
 
 // texts and pictures, vtable slots
-constexpr uint32_t kTextY = 0x30;
 constexpr uint32_t kShown = 0x38;
 constexpr uint32_t kShow = 0x3C;
 constexpr uint32_t kSetText = 0x84;  // (name, or the text itself), copied
@@ -182,8 +178,6 @@ constexpr uint32_t kLineBytes = 0x20;
 constexpr uint32_t kLineY = 0x08;
 constexpr uint32_t kHelpLines = 2;  // the longest achievement description's, wrapped
 
-constexpr uint32_t kFindText = 0x824D07D0;  // (panel, name)
-constexpr uint32_t kFindPicture = 0x824DFC70;
 constexpr uint32_t kAlloc = 0x820CC1D0;
 constexpr uint32_t kFree = 0x820CC468;
 constexpr uint32_t kMakeMenu = 0x824CE638;  // (menu, system, rows, x, y, 8, 0)
@@ -198,8 +192,7 @@ constexpr uint32_t kChangeSound = 0x8206FAA0;   // the one the game plays as a m
 constexpr uint8_t kLeft = 0x10;  // buttons
 constexpr uint8_t kRight = 0x20;
 
-// each page's name, by O::Page
-constexpr const char* kPageNames[] = {"RECOMP SETTINGS", "MOUSE AND KEYBOARD", "EXTENDED CONTROLS"};
+// by O::Page
 constexpr const char* kPageNotes[] = {"Configure display, graphics and other PC options.",
                                       "Configure mouse options and key bindings.",
                                       "Configure vibration and gyro aiming."};
@@ -242,19 +235,6 @@ std::vector<std::string> g_achievement_names;  // the rows' labels, in capitals
 enum class Capture { Idle, Starting, Waiting, Ending };
 Capture g_capture = Capture::Idle;
 
-uint64_t CallSlot(PPCContext& ctx, uint32_t object, uint32_t slot, uint32_t a = 0, uint32_t b = 0, uint32_t c = 0) {
-    return CallGuest(ctx, R32(R32(object) + slot), {object, a, b, c});
-}
-
-// good until the next one
-uint32_t GuestText(std::string_view text) {
-    constexpr size_t kBytes = 256;
-    static const uint32_t at = mem::AllocSystem(kBytes);
-    char* out = reinterpret_cast<char*>(kernel::HostPtr(at));
-    out[text.copy(out, kBytes - 1)] = 0;
-    return at;
-}
-
 void SetText(PPCContext& ctx, uint32_t text, std::string_view characters) {
     CallSlot(ctx, text, kSetText, GuestText(characters));
 }
@@ -266,20 +246,9 @@ void PlayChangeSound(PPCContext& ctx) {
     CallGuest(ctx, kStartSound, {handle, R32(kSoundEntity), kChangeSound, 0, 0, 0, kNowhere, kNowhere});
 }
 
-uint32_t RowAt(uint32_t menu, int index) { return R32(R32(menu + kRows) + uint32_t(index) * 4); }
-
-int RowCount(uint32_t menu) { return int16_t(R16(menu + kRowCount)); }
-
-int Selected(uint32_t menu) { return int16_t(R16(menu + kSelected)); }
-
 void ChangeMenu(PPCContext& ctx, uint32_t from, uint32_t to) { CallSlot(ctx, R32(from + kSystem), kChangeMenu, to); }
 
 // Options menu
-
-double TextY(PPCContext& ctx, uint32_t text) {
-    CallSlot(ctx, text, kTextY);
-    return ctx.f[1];
-}
 
 PanelRow FindRow(PPCContext& ctx, uint32_t panel, const char* const (&parts)[3]) {
     return {FindPanelText(ctx, panel, parts[0]),
@@ -290,8 +259,7 @@ PanelRow FindRow(PPCContext& ctx, uint32_t panel, const char* const (&parts)[3])
 void MoveDescription(PPCContext& ctx, uint32_t panel, double row) {
     for (const char* name : kDescriptionTexts) {
         uint32_t text = FindPanelText(ctx, panel, name);
-        CallSlot(ctx, text, kTextY);
-        ctx.f[1] += row;
+        ctx.f[1] = TextY(ctx, text) + row;
         CallSlot(ctx, text, kSetTextY);
     }
     uint32_t box = FindPanelPicture(ctx, panel, kDescriptionPicture);
@@ -308,9 +276,7 @@ void AddRecompRows(PPCContext& ctx, uint32_t menu) {
     PanelRow fifth = FindRow(ctx, panel, kFifthParts);
     CallSlot(ctx, menu, kAddRow, kRecompRow, fifth.text, 0);
     CallSlot(ctx, RowAt(menu, kRecompRow), kSetRowText, GuestText(GameWords(kPageNames[0])));
-    for (uint32_t name : kSparePictures) {
-        CallSlot(ctx, uint32_t(CallGuest(ctx, kFindPicture, {panel, name})), kShow, 1);
-    }
+    for (const char* name : kSparePictures) CallSlot(ctx, FindPanelPicture(ctx, panel, name), kShow, 1);
     PanelRow sixth = AddRowBelow(ctx, menu, panel, fifth, fourth, kRecompRow + 1, GameWords(kPageNames[1]).c_str());
     AddRowBelow(ctx, menu, panel, sixth, fifth, kRecompRow + 2, GameWords(kPageNames[2]).c_str());
     MoveDescription(ctx, panel, TextY(ctx, fifth.text) - TextY(ctx, fourth.text));
@@ -460,7 +426,7 @@ void KeepHidden(PPCContext& ctx) {
 }
 
 uint32_t PanelText(PPCContext& ctx, uint32_t menu, const char* name) {
-    return uint32_t(CallGuest(ctx, kFindText, {R32(menu + kPanel), GuestText(name)}));
+    return FindPanelText(ctx, R32(menu + kPanel), name);
 }
 
 // Value arrows
@@ -567,7 +533,7 @@ uint32_t MakeValues(PPCContext& ctx, uint32_t menu) {
     uint32_t model = R32(menu + g_layout->value_text);
     for (int i = 0; i < g_layout->shown; i++) {
         uint32_t text = uint32_t(CallSlot(ctx, model, kCloneText));
-        CallSlot(ctx, R32(RowAt(menu, i) + kRowText), kTextY);
+        ctx.f[1] = TextY(ctx, R32(RowAt(menu, i) + kRowText));
         CallSlot(ctx, text, kSetTextY);
         CallSlot(ctx, values, kAddRow, uint32_t(i), text, 1);
     }
@@ -604,19 +570,9 @@ std::string Label(const O::Row& row) {
     return AchievementOf(row) ? std::string(row.label) : GameWords(Capitals(row.label));
 }
 
-// a panel picture's quads: four vertices of x, y, u, v and colour from +0x10
-constexpr uint32_t kQuads = 0x20;
-constexpr uint32_t kQuadCount = 0x28;
-constexpr uint32_t kVertices = 0x10;
-constexpr uint32_t kVertexBytes = 20;
-constexpr uint32_t kVertexColour = 16;
 constexpr float kLineHeight = 3;  // at most, a row line's
 constexpr float kBandHeight = 21;  // at most, a row's dark band, which spans the screen
 constexpr float kBandWidth = 600;
-
-float VertexFloat(uint32_t quad, uint32_t vertex, uint32_t offset) {
-    return std::bit_cast<float>(R32(quad + kVertices + vertex * kVertexBytes + offset));
-}
 
 void RestoreFaded() {
     for (const Faded& f : g_faded) W32(f.at, f.colour);
@@ -630,23 +586,13 @@ void FadeBelow(PPCContext& ctx, uint32_t menu, float last_row) {
     for (uint32_t i = 0; i < R32(panel + 8); i++) {
         uint32_t picture = R32(R32(panel) + i * 4);
         if (!Shown(ctx, picture)) continue;
-        for (uint32_t q = 0; q < R32(picture + kQuadCount); q++) {
-            uint32_t quad = R32(R32(picture + kQuads) + q * 4);
-            float top = VertexFloat(quad, 0, 4);
-            float bottom = top;
-            float left = VertexFloat(quad, 0, 0);
-            float right = left;
-            for (uint32_t v = 1; v < 4; v++) {
-                top = std::min(top, VertexFloat(quad, v, 4));
-                bottom = std::max(bottom, VertexFloat(quad, v, 4));
-                left = std::min(left, VertexFloat(quad, v, 0));
-                right = std::max(right, VertexFloat(quad, v, 0));
-            }
-            bool line = bottom - top <= kLineHeight;
-            bool band = bottom - top <= kBandHeight && right - left >= kBandWidth;
-            if (!(line || band) || top <= last_row || bottom >= g_layout->frame_bottom) continue;
+        for (uint32_t q = 0; q < cod3::QuadCount(picture); q++) {
+            cod3::Bounds b = cod3::QuadBounds(picture, q);
+            bool line = b.bottom - b.top <= kLineHeight;
+            bool band = b.bottom - b.top <= kBandHeight && b.right - b.left >= kBandWidth;
+            if (!(line || band) || b.top <= last_row || b.bottom >= g_layout->frame_bottom) continue;
             for (uint32_t v = 0; v < 4; v++) {
-                uint32_t at = quad + kVertices + v * kVertexBytes + kVertexColour;
+                uint32_t at = cod3::QuadVertex(picture, q, v) + cod3::kVertexColour;
                 g_faded.push_back({at, R32(at)});
                 W32(at, R32(at) & 0x00FFFFFF);
             }
@@ -661,7 +607,7 @@ void SetHelpNote(PPCContext& ctx, uint32_t help, const std::string& note) {
     float drop = float(count - 1) * GF(help + kTextLineHeight) / 2;
     for (uint32_t i = 0; i < count; i++) {
         uint32_t y = R32(help + kLines) + i * kLineBytes + kLineY;
-        W32(y, std::bit_cast<uint32_t>(GF(y) + drop));
+        StoreFloat(y, GF(y) + drop);
     }
 }
 
@@ -711,10 +657,7 @@ void OpenList(PPCContext& ctx, uint32_t menu, O::Page page, int selected) {
 void Open(PPCContext& ctx, uint32_t menu) {
     g_taken = menu;
     g_layout = R32(menu) == kLevel.vtable ? &kLevel : &kFront;
-    for (const char* name : g_layout->bars) {
-        uint32_t bar = uint32_t(CallGuest(ctx, kFindPicture, {R32(menu + kPanel), GuestText(name)}));
-        Hide(ctx, bar);
-    }
+    for (const char* name : g_layout->bars) Hide(ctx, FindPanelPicture(ctx, R32(menu + kPanel), name));
     for (int pair = 0; pair < g_layout->arrow_pairs; pair++) {
         for (int side = 0; side < 2; side++) Hide(ctx, Arrow(menu, pair, side));
     }

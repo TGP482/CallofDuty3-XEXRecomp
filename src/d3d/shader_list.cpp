@@ -1,12 +1,6 @@
 #include "d3d/shader_list.h"
 
-#ifndef WIN32_LEAN_AND_MEAN
-#define WIN32_LEAN_AND_MEAN
-#endif
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-#include <windows.h>
+#include "common/win32.h"
 
 #include <atomic>
 #include <cstring>
@@ -297,7 +291,7 @@ void QueueTemporalPasses(ShaderTarget target) {
         const char* hlsl;
         const char* entry;
     };
-    static const PassSource kPasses[] = {{kMotionHlsl, "motion"}, {kTaaHlsl, "taa"}, {CasSource().c_str(), "cas"}};
+    static constexpr PassSource kPasses[] = {{kMotionHlsl, "motion"}, {kTaaHlsl, "taa"}, {kCasHlsl, "cas"}};
     CountQueued(uint32_t(std::size(kPasses)));
     for (const PassSource& p : kPasses) {
         Post([&p, target] {

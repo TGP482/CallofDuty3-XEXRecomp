@@ -1,26 +1,18 @@
 #include "common/aspect.h"
 
-#ifndef WIN32_LEAN_AND_MEAN
-#define WIN32_LEAN_AND_MEAN
-#endif
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-#include <windows.h>
-
 #include <algorithm>
 #include <atomic>
-#include <bit>
 
 #include "app/app.h"
+#include "common/guest_float.h"
 #include "common/image.h"
 #include "common/play.h"
+#include "common/win32.h"
 #include "kernel/memory.h"
 #include "xdk/hle.h"
 
 using kernel::CallGuest;
 using kernel::R32;
-using kernel::W32;
 
 PPC_EXTERN_FUNC(GUEST_ORIG(Game_ViewAspect));
 
@@ -119,7 +111,7 @@ void FitQuad(uint32_t quad) {
         float x = GF(at);
         bool side = (at_left && x <= kEdge) || (at_right && x >= kWidth - kEdge);
         if (keep_sides && side) continue;
-        W32(at, std::bit_cast<uint32_t>(float(Fit(x, anchor, k))));
+        StoreFloat(at, float(Fit(x, anchor, k)));
     }
 }
 

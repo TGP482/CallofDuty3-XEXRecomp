@@ -1,7 +1,7 @@
 // Particles at full size. The game draws them at half size and scales them up around the edges of what is in front,
 // in steps of the console's pixels that show as a comb at a higher resolution.
-#include <bit>
 
+#include "common/guest_float.h"
 #include "common/image.h"
 #include "kernel/memory.h"
 #include "xdk/hle.h"
@@ -15,6 +15,7 @@ PPC_EXTERN_FUNC(GUEST_ORIG(Game_ParticleTargets));
 namespace {
 
 using cod3::ByImage;
+using cod3::StoreFloat;
 
 // how far the picture's copy shifts its quad, in half pixels of the screen
 constexpr uint32_t kPictureShiftX = ByImage(0x82001904, 0x820019A4);
@@ -24,8 +25,6 @@ constexpr uint32_t kPictureShiftY = ByImage(0x82001900, 0x820019A0);
 constexpr float kPictureShift = 0.9687f;
 
 bool g_making_targets = false;
-
-void StoreFloat(uint32_t at, float v) { W32(at, std::bit_cast<uint32_t>(v)); }
 
 }  // namespace
 

@@ -589,6 +589,18 @@ private:
     bool EnsurePassTarget(PassTarget& t, DXGI_FORMAT format, uint32_t w, uint32_t h);
     bool Jittered(const State& s, const Bound& b) const;
     void BindMotion(const MotionHistory::Draw* last);
+    // a triangle over the whole w x h of out
+    struct FullScreen {
+        ID3D11VertexShader* vs;
+        ID3D11PixelShader* ps;
+        ID3D11RenderTargetView* out;
+        uint32_t w;
+        uint32_t h;
+        ID3D11ShaderResourceView* views[3];  // from t0
+        ID3D11BlendState* blend;
+    };
+    UINT UploadPass(const float* p, uint32_t floats);
+    void DrawPass(const FullScreen& d, UINT constants);
     void TaaPass(ID3D11PixelShader* ps, ID3D11RenderTargetView* out, uint32_t w, uint32_t h,
                  ID3D11ShaderResourceView* const views[3], const float* p, uint32_t floats);
     void CompleteMotion(Target& depth, const DrawConstants& d);
@@ -2924,38 +2936,14 @@ void D3D11Backend::Ssao(Target& rt, Target& ds) {
     p[1] = 1.0f / h;
     p[2] = float(w);
     p[3] = float(h);
-    Reserve(consts_, kDrawConsts);
-    Alloc a = Upload(consts_, sizeof(p), kCbAlign);
-    if (a.cpu) std::memcpy(a.cpu, p, sizeof(p));
-    Unmap();
-    UINT first = a.offset / 16;
-    UINT count = kCbAlign / 16;
-    D3D11_VIEWPORT vp{0, 0, float(w), float(h), 0, 1};
-    RECT sc{0, 0, LONG(w), LONG(h)};
-    // the depth is read, so nothing holds it as a target
-    C()->OMSetRenderTargets(0, nullptr, nullptr);
-    C()->VSSetShader(ao_vs_[ms].Get(), nullptr, 0);
-    C()->PSSetConstantBuffers1(1, 1, consts_.buffer.GetAddressOf(), &first, &count);
-    C()->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
-    C()->RSSetState(pass_raster_.Get());
-    C()->RSSetViewports(1, &vp);
-    C()->RSSetScissorRects(1, &sc);
-    C()->OMSetDepthStencilState(pass_depth_[0].Get(), 0);
+    UINT constants = UploadPass(p, 8);
     ID3D11RenderTargetView* targets[3] = {ao_rtv_[0].Get(), ao_rtv_[1].Get(), rt.rtv.Get()};
-    ID3D11ShaderResourceView* const inputs[3][2] = {{ds.srv.Get(), nullptr},
-                                                    {ds.srv.Get(), ao_srv_[0].Get()},
-                                                    {ds.srv.Get(), ao_srv_[1].Get()}};
-    ID3D11ShaderResourceView* none[2] = {};
+    ID3D11ShaderResourceView* const occlusion[3] = {nullptr, ao_srv_[0].Get(), ao_srv_[1].Get()};
     for (int i = 0; i < 3; i++) {
-        C()->OMSetRenderTargets(1, &targets[i], nullptr);
-        C()->OMSetBlendState(i == 2 ? multiply_.Get() : nullptr, nullptr, 0xFFFFFFFF);
         int pass = i ? i : int(SsaoRaw(cod3::Get().ambient_occlusion));
-        C()->PSSetShader(ao_ps_[ms][pass].Get(), nullptr, 0);
-        C()->PSSetShaderResources(0, 2, inputs[i]);
-        C()->Draw(3, 0);
-        C()->PSSetShaderResources(0, 2, none);
+        DrawPass({ao_vs_[ms].Get(), ao_ps_[ms][pass].Get(), targets[i], w, h, {ds.srv.Get(), occlusion[i], nullptr},
+                  i == 2 ? multiply_.Get() : nullptr}, constants);
     }
-    Unbind();
 }
 
 // Motion vectors
@@ -3019,7 +3007,7 @@ bool D3D11Backend::EnsureTaa() {
     bool built = CompileHlsl(std::string("#define vs main\n") + kMotionHlsl, L"vs_5_0", code, ShaderTarget::Dxbc) &&
                  SUCCEEDED(dev_->CreateVertexShader(code.data(), code.size(), nullptr, &taa_.vs)) &&
                  pixel(kMotionHlsl, "motion", taa_.motion_ps) && pixel(kTaaHlsl, "taa", taa_.ps) &&
-                 pixel(CasSource().c_str(), "cas", taa_.cas_ps);
+                 pixel(kCasHlsl, "cas", taa_.cas_ps);
     if (!built) {
         LOGE("D3D11: TAA's shaders failed");
         taa_.ps.Reset();
@@ -3068,33 +3056,43 @@ void D3D11Backend::BindMotion(const MotionHistory::Draw* last) {
     BindBuffer(1, kCbMotion, &motion_.consts[last ? 1 : 0], sizeof(MotionConstants));
 }
 
-// one triangle over out, w x h: p in b1, views from t0, s0 linear
-void D3D11Backend::TaaPass(ID3D11PixelShader* ps, ID3D11RenderTargetView* out, uint32_t w, uint32_t h,
-                           ID3D11ShaderResourceView* const views[3], const float* p, uint32_t floats) {
+// where p starts for DrawPass
+UINT D3D11Backend::UploadPass(const float* p, uint32_t floats) {
     Reserve(consts_, kDrawConsts);
     Alloc a = Upload(consts_, floats * sizeof(float), kCbAlign);
     if (a.cpu) std::memcpy(a.cpu, p, floats * sizeof(float));
     Unmap();
-    UINT first = a.offset / 16;
+    return a.offset / 16;
+}
+
+// constants, from UploadPass, at b1, s0 linear and s1 point
+void D3D11Backend::DrawPass(const FullScreen& d, UINT constants) {
     UINT count = kCbAlign / 16;
-    D3D11_VIEWPORT vp{0, 0, float(w), float(h), 0, 1};
-    RECT sc{0, 0, LONG(w), LONG(h)};
-    C()->OMSetRenderTargets(1, &out, nullptr);
-    C()->VSSetShader(taa_.vs.Get(), nullptr, 0);
-    C()->PSSetShader(ps, nullptr, 0);
-    C()->PSSetConstantBuffers1(1, 1, consts_.buffer.GetAddressOf(), &first, &count);
-    C()->PSSetShaderResources(0, 3, views);
-    C()->PSSetSamplers(0, 1, linear_.GetAddressOf());
+    D3D11_VIEWPORT vp{0, 0, float(d.w), float(d.h), 0, 1};
+    RECT sc{0, 0, LONG(d.w), LONG(d.h)};
+    ID3D11SamplerState* samplers[2] = {linear_.Get(), point_.Get()};
+    C()->OMSetRenderTargets(1, &d.out, nullptr);
+    C()->VSSetShader(d.vs, nullptr, 0);
+    C()->PSSetShader(d.ps, nullptr, 0);
+    C()->VSSetConstantBuffers1(1, 1, consts_.buffer.GetAddressOf(), &constants, &count);
+    C()->PSSetConstantBuffers1(1, 1, consts_.buffer.GetAddressOf(), &constants, &count);
+    C()->PSSetShaderResources(0, 3, d.views);
+    C()->PSSetSamplers(0, 2, samplers);
     C()->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
     C()->RSSetState(pass_raster_.Get());
     C()->RSSetViewports(1, &vp);
     C()->RSSetScissorRects(1, &sc);
-    C()->OMSetBlendState(nullptr, nullptr, 0xFFFFFFFF);
+    C()->OMSetBlendState(d.blend, nullptr, 0xFFFFFFFF);
     C()->OMSetDepthStencilState(pass_depth_[0].Get(), 0);
     C()->Draw(3, 0);
     ID3D11ShaderResourceView* none[3] = {};
     C()->PSSetShaderResources(0, 3, none);
     Unbind();
+}
+
+void D3D11Backend::TaaPass(ID3D11PixelShader* ps, ID3D11RenderTargetView* out, uint32_t w, uint32_t h,
+                           ID3D11ShaderResourceView* const views[3], const float* p, uint32_t floats) {
+    DrawPass({taa_.vs.Get(), ps, out, w, h, {views[0], views[1], views[2]}, nullptr}, UploadPass(p, floats));
 }
 
 // kMotionHlsl into the completed target; d maps the title's ndc over the depth target as its draws did
@@ -3221,40 +3219,17 @@ ID3D11ShaderResourceView* D3D11Backend::Smaa(ID3D11ShaderResourceView* src) {
     tex->GetDesc(&sd);
     if (sd.SampleDesc.Count > 1 || !EnsureSmaa(sd.Width, sd.Height)) return nullptr;
     float p[8] = {1.0f / sd.Width, 1.0f / sd.Height, float(sd.Width), float(sd.Height)};
-    Reserve(consts_, kDrawConsts);
-    Alloc a = Upload(consts_, sizeof(p), kCbAlign);
-    if (a.cpu) std::memcpy(a.cpu, p, sizeof(p));
-    Unmap();
-    UINT first = a.offset / 16;
-    UINT count = kCbAlign / 16;
+    UINT constants = UploadPass(p, 8);
     ID3D11ShaderResourceView* const inputs[3][3] = {{src, nullptr, nullptr},
                                                     {smaa_srv_[0].Get(), smaa_lut_[0].Get(), smaa_lut_[1].Get()},
                                                     {src, smaa_srv_[1].Get(), nullptr}};
-    ID3D11SamplerState* samplers[2] = {linear_.Get(), point_.Get()};
-    D3D11_VIEWPORT vp{0, 0, float(sd.Width), float(sd.Height), 0, 1};
-    RECT sc{0, 0, LONG(sd.Width), LONG(sd.Height)};
     float clear[4] = {};
-    ID3D11ShaderResourceView* none[3] = {};
     for (uint32_t i = 0; i < kSmaaTargets; i++) {
         // edge detection discards where it finds none
         C()->ClearRenderTargetView(smaa_rtv_[i].Get(), clear);
-        C()->OMSetRenderTargets(1, smaa_rtv_[i].GetAddressOf(), nullptr);
-        C()->VSSetConstantBuffers1(1, 1, consts_.buffer.GetAddressOf(), &first, &count);
-        C()->PSSetConstantBuffers1(1, 1, consts_.buffer.GetAddressOf(), &first, &count);
-        C()->VSSetShader(smaa_vs_[i].Get(), nullptr, 0);
-        C()->PSSetShader(smaa_ps_[i].Get(), nullptr, 0);
-        C()->PSSetShaderResources(0, 3, inputs[i]);
-        C()->PSSetSamplers(0, 2, samplers);
-        C()->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
-        C()->RSSetState(pass_raster_.Get());
-        C()->RSSetViewports(1, &vp);
-        C()->RSSetScissorRects(1, &sc);
-        C()->OMSetBlendState(nullptr, nullptr, 0xFFFFFFFF);
-        C()->OMSetDepthStencilState(pass_depth_[0].Get(), 0);
-        C()->Draw(3, 0);
-        C()->PSSetShaderResources(0, 3, none);
+        DrawPass({smaa_vs_[i].Get(), smaa_ps_[i].Get(), smaa_rtv_[i].Get(), sd.Width, sd.Height,
+                  {inputs[i][0], inputs[i][1], inputs[i][2]}, nullptr}, constants);
     }
-    Unbind();
     return smaa_srv_[2].Get();
 }
 

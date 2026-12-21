@@ -24,3 +24,9 @@ std::string cod3::Latin1(std::string_view utf8) {
     }
     return out;
 }
+
+std::vector<cod3::Latin1Phrase> cod3::Latin1Phrases(std::span<const Phrase> phrases) {
+    std::vector<Latin1Phrase> out;
+    for (const Phrase& p : phrases) out.push_back({Latin1(p.from), Latin1(p.to)});
+    return out;
+}

@@ -13,7 +13,6 @@ enum class SmaaPass { Edges, Weights, Blend };
 inline constexpr char kSmaaConfig[] = R"(
 cbuffer P : register(b1) { float4 metrics; };
 #define SMAA_RT_METRICS metrics
-#define SMAA_CUSTOM_SL
 #define SMAA_THRESHOLD 0.05
 #define SMAA_MAX_SEARCH_STEPS 16
 #define SMAA_MAX_SEARCH_STEPS_DIAG 8
@@ -27,8 +26,6 @@ SamplerState PointSampler : register(s1);
 #define SMAASampleLevelZeroOffset(tex, coord, offset) tex.SampleLevel(LinearSampler, coord, 0, offset)
 #define SMAASample(tex, coord) tex.Sample(LinearSampler, coord)
 #define SMAASamplePoint(tex, coord) tex.Sample(PointSampler, coord)
-#define SMAASampleOffset(tex, coord, offset) tex.Sample(LinearSampler, coord, offset)
-#define SMAAGather(tex, coord) tex.Gather(LinearSampler, coord, 0)
 #define SMAA_FLATTEN [flatten]
 #define SMAA_BRANCH [branch]
 )";

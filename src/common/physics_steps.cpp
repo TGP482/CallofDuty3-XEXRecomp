@@ -18,8 +18,6 @@ PPC_EXTERN_FUNC(GUEST_ORIG(Game_WheelStep));
 
 namespace {
 
-// (entity): origin, angles and links from its matrix
-
 // physics objects
 constexpr uint32_t kObjects = ByImage(0x826645A0, 0x82644F70);
 constexpr uint32_t kObjectCount = ByImage(0x826648C4, 0x82645294);
@@ -136,45 +134,25 @@ void ShowPhysics(PPCContext& ctx) {
     DropFreed(g_ragdolls);
     DropFreed(g_objects);
     DropFreed(g_wheels);
+    // at rest or gone
+    auto still = [](const auto& e) { return e.second.step != g_step; };
+    std::erase_if(g_ragdolls, still);
+    std::erase_if(g_objects, still);
+    std::erase_if(g_wheels, still);
     float t = Between();
-    for (auto it = g_objects.begin(); it != g_objects.end();) {
-        ObjectSteps& o = it->second;
-        // asleep or gone
-        if (o.step != g_step) {
-            it = g_objects.erase(it);
-            continue;
-        }
-        // at rest, already where it really is
-        if (std::memcmp(o.before, o.after, kMatrixBytes) == 0) {
-            ++it;
-            continue;
-        }
+    for (auto& [entity, o] : g_objects) {
+        // already where it really is
+        if (std::memcmp(o.before, o.after, kMatrixBytes) == 0) continue;
         BlendMatrix(o.before, o.after, t, o.shown);
-        PlaceObject(ctx, it->first, o.shown);
+        PlaceObject(ctx, entity, o.shown);
         o.drawn = true;
-        ++it;
     }
-    for (auto it = g_ragdolls.begin(); it != g_ragdolls.end();) {
-        // at rest or gone
-        if (it->second.step != g_step) {
-            it = g_ragdolls.erase(it);
-            continue;
-        }
-        BoneSteps& bones = it->second.bones;
+    for (auto& [entity, r] : g_ragdolls) {
         // a first step has nothing to blend from, so its bones are drawn as they are, over the frame's animated ones
-        if (bones.before.size() != bones.after.size()) bones.before = bones.after;
-        ShowBones(it->first, bones, t);
-        ++it;
+        if (r.bones.before.size() != r.bones.after.size()) r.bones.before = r.bones.after;
+        ShowBones(entity, r.bones, t);
     }
-    for (auto it = g_wheels.begin(); it != g_wheels.end();) {
-        // at rest or gone
-        if (it->second.step != g_step) {
-            it = g_wheels.erase(it);
-            continue;
-        }
-        ShowWheels(it->first, it->second, t);
-        ++it;
-    }
+    for (auto& [entity, w] : g_wheels) ShowWheels(entity, w, t);
 }
 
 }  // namespace cod3

@@ -1,7 +1,7 @@
 // Grass. Off, the fields of blades are not drawn; tufts placed as models stay. Farther with the draw distance.
 #include <algorithm>
-#include <bit>
 
+#include "common/guest_float.h"
 #include "common/image.h"
 #include "common/settings.h"
 #include "xdk/hle.h"
@@ -14,6 +14,7 @@ PPC_EXTERN_FUNC(GUEST_ORIG(Game_QueueGrass));
 namespace {
 
 using cod3::ByImage;
+using cod3::StoreFloat;
 
 // what a level's script sets
 constexpr uint32_t kPatches = ByImage(0x825CC590, 0x825D5414);   // most drawn, the nearest kept
@@ -27,8 +28,6 @@ constexpr uint32_t kConstantData = 20;
 constexpr float kFadeCurve = 0.33f;
 
 bool g_fade_scaled = false;
-
-void StoreFloat(uint32_t at, float v) { W32(at, std::bit_cast<uint32_t>(v)); }
 
 void UpdateFadeOut(uint32_t grass, float fade) {
     uint32_t constant = R32(R32(grass) + kFadeOut);

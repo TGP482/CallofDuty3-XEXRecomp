@@ -1,18 +1,11 @@
 // The level scripts' threads, run in turns by 824A6150. To wait, a script has the game copy its guest stack away and
 // longjmps to the runner, which later copies the stack back and jumps into the middle of the script's code. Host
 // frames can't be copied, so each script gets a fiber, where its frames stay while it waits.
-#ifndef WIN32_LEAN_AND_MEAN
-#define WIN32_LEAN_AND_MEAN
-#endif
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-#include <windows.h>
-
 #include <xmmintrin.h>
 
 #include <unordered_map>
 
+#include "common/win32.h"
 #include "xdk/hle.h"
 
 PPC_EXTERN_FUNC(__imp__sub_823C0B98);

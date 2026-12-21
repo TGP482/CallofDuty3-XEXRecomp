@@ -2,25 +2,17 @@
 // or right on either half of its value. A row is where its text was last drawn.
 #include "common/menu_mouse.h"
 
-#ifndef WIN32_LEAN_AND_MEAN
-#define WIN32_LEAN_AND_MEAN
-#endif
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-#include <windows.h>
-
 #include <algorithm>
 #include <atomic>
 #include <optional>
 #include <unordered_map>
 
 #include "common/image.h"
+#include "common/menu_parts.h"
 #include "common/mouse.h"
 #include "common/options_menu.h"
 #include "common/play.h"
-#include "kernel/memory.h"
-#include "xdk/hle.h"
+#include "common/win32.h"
 
 using kernel::CallGuest;
 using kernel::R16;
@@ -39,9 +31,6 @@ constexpr uint32_t kRowMenu = 0x04;
 constexpr uint32_t kRowDisabled = ByImage(0x24, 0x44);  // vtable slot
 
 // FEMenu
-constexpr uint32_t kRows = 0x04;
-constexpr uint32_t kSelected = 0x22;
-constexpr uint32_t kRowCount = 0x26;
 constexpr uint32_t kLocked = 0x30;  // a byte
 constexpr uint32_t kControlValues = 0x50;   // the controls page's values, a menu beside its own
 constexpr uint32_t kGameplayValues = 0x60;  // the gameplay page's
@@ -120,12 +109,6 @@ struct Target {
 };
 
 uint32_t Slot(uint32_t object, uint32_t slot) { return R32(R32(object) + slot); }
-
-uint32_t RowAt(uint32_t menu, int index) { return R32(R32(menu + kRows) + uint32_t(index) * 4); }
-
-int RowCount(uint32_t menu) { return int16_t(R16(menu + kRowCount)); }
-
-int Selected(uint32_t menu) { return int16_t(R16(menu + kSelected)); }
 
 // up and down go through its rows
 bool IsList(uint32_t menu) { return Slot(menu, kStepUp) == SYM(Game_ListStepUp) && Slot(menu, kUp) != kNothing; }

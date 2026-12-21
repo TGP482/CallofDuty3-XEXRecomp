@@ -1,12 +1,6 @@
 // FSR's compute shaders, compiled from AMD's HLSL in FSR\shaders beside the exe the first time a context wants
 // one, as AMD's own build compiles them; the DXIL, or on Vulkan the SPIR-V, is kept in cache\fsr.bin
-#ifndef WIN32_LEAN_AND_MEAN
-#define WIN32_LEAN_AND_MEAN
-#endif
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-#include <windows.h>
+#include "common/win32.h"
 // IUnknown and IStream, which a lean windows.h leaves out
 #include <objidl.h>
 #include <d3d12shader.h>

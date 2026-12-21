@@ -15,7 +15,6 @@ namespace {
 
 using cod3::ByImage;
 
-// (text): appended to the command text the game runs each frame
 constexpr uint32_t kLineBytes = 260;  // a typed line, its newline and terminator
 
 // commands: a list of {next, name}

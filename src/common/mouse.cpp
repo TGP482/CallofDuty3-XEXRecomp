@@ -1,13 +1,5 @@
 #include "common/mouse.h"
 
-#ifndef WIN32_LEAN_AND_MEAN
-#define WIN32_LEAN_AND_MEAN
-#endif
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-#include <windows.h>
-
 #include <algorithm>
 #include <atomic>
 
@@ -15,6 +7,7 @@
 #include "common/keys.h"
 #include "common/menu.h"
 #include "common/play.h"
+#include "common/win32.h"
 
 namespace cod3 {
 

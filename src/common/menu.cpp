@@ -13,14 +13,6 @@
 #include <string>
 #include <vector>
 
-#ifndef WIN32_LEAN_AND_MEAN
-#define WIN32_LEAN_AND_MEAN
-#endif
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-#include <windows.h>
-
 #include <imgui.h>
 
 #include "app/app.h"
@@ -35,6 +27,7 @@
 #include "common/panel_colors.h"
 #include "common/settings.h"
 #include "common/translations.h"
+#include "common/win32.h"
 #include "core/input.h"
 #include "d3d/fsr.h"
 #include "gpu/backend.h"
@@ -114,20 +107,35 @@ int StepRange(int value, int lo, int hi, int inc, int step) {
     return lo + inc * StepIndex((std::clamp(value, lo, hi) - lo) / inc, step, count);
 }
 
-const char* OnOff(bool on) { return on ? "ON" : "OFF"; }
+void StepToggle(bool& on, int step, char (&text)[64], const char* yes = "ON", const char* no = "OFF") {
+    if (step) on = !on;
+    std::snprintf(text, sizeof(text), "%s", on ? yes : no);
+}
 
-const char* YesNo(bool on) { return on ? "YES" : "NO"; }
+// one of values, shown by its name
+template <size_t N>
+void StepValue(const uint32_t (&values)[N], const char* const (&names)[N], uint32_t& value, int step,
+               char (&text)[64]) {
+    std::snprintf(text, sizeof(text), "%s", names[StepTable(values, value, step)]);
+}
 
-void Flip(bool& on, int step) {
-    if (step) on = StepIndex(on, step, 2) != 0;
+// an index into names
+template <size_t N>
+void StepName(uint32_t& value, const char* const (&names)[N], int step, char (&text)[64]) {
+    value = uint32_t(StepIndex(int(std::min<size_t>(value, N - 1)), step, int(N)));
+    std::snprintf(text, sizeof(text), "%s", names[value]);
 }
 
 enum class Kind : uint8_t { Heading, Value, Bind, Level, Text };
+
+// a settings row only one executable's hooks carry out
+enum class Image : uint8_t { Both, Single, Multi };
 
 struct Row {
     Kind kind;
     int id;  // a bind row's action, a level row's index
     const char* label;
+    Image image = Image::Both;
 };
 
 enum RowId {
@@ -205,7 +213,7 @@ constexpr Row kSettingsRows[] = {
     {Kind::Value, kHitIndicator, "HIT INDICATOR"},
     {Kind::Heading, -1, "GRAPHICS"},
     {Kind::Value, kRenderer, "RENDERER"},
-    {Kind::Value, kShaderCompilation, "SHADER COMPILATION"},
+    {Kind::Value, kShaderCompilation, "SHADER COMPILATION", Image::Single},
     {Kind::Value, kAntiAliasing, "ANTI ALIASING"},
     {Kind::Value, kSmaa, "SMAA"},
     {Kind::Value, kAniso, "ANISOTROPIC FILTERING"},
@@ -215,7 +223,7 @@ constexpr Row kSettingsRows[] = {
     {Kind::Value, kShadows, "SHADOWS"},
     {Kind::Value, kDynamicLights, "NUMBER OF DYNAMIC LIGHTS"},
     {Kind::Value, kSmokeEdges, "SOFTEN SMOKE EDGES"},
-    {Kind::Value, kCorpses, "NUMBER OF CORPSES"},
+    {Kind::Value, kCorpses, "NUMBER OF CORPSES", Image::Single},
     {Kind::Value, kGrass, "GRASS"},
     {Kind::Value, kDepthOfField, "DEPTH OF FIELD"},
     {Kind::Heading, -1, "FIELD OF VIEW"},
@@ -225,63 +233,14 @@ constexpr Row kSettingsRows[] = {
     {Kind::Value, kShowBlood, "SHOW BLOOD"},
     {Kind::Value, kEnableConsole, "ENABLE CONSOLE"},
     {Kind::Value, kAchievementNotification, "ACHIEVEMENT NOTIFICATION"},
-    {Kind::Value, kSkipIntros, "SKIP INTROS"},
-    {Kind::Value, kSprint, "SPRINT"},
+    {Kind::Value, kSkipIntros, "SKIP INTROS", Image::Single},
+    {Kind::Value, kSprint, "SPRINT", Image::Single},
     {Kind::Value, kPauseOnFocusLoss, "PAUSE ON FOCUS LOSS"},
     {Kind::Value, kLanguage, "LANGUAGE"},
     {Kind::Value, kAudioOutput, "AUDIO OUTPUT"},
     {Kind::Value, kMusicVolume, "MUSIC VOLUME"},
-    {Kind::Heading, -1, "INPUT DEVICES"},
-    {Kind::Value, kPlayer1, "PLAYER 1"},
-    {Kind::Value, kPlayer2, "PLAYER 2"},
-    {Kind::Value, kPlayer3, "PLAYER 3"},
-    {Kind::Value, kPlayer4, "PLAYER 4"},
-    {Kind::Heading, -1, "TEXTURES"},
-    {Kind::Value, kTextureReplacement, "TEXTURE REPLACEMENT"},
-    {Kind::Value, kTextureDumping, "TEXTURE DUMPING"},
-    {Kind::Value, kDumpFormat, "DUMP FORMAT"},
-};
-
-// the multiplayer image's: the settings its hooks carry out
-constexpr Row kMultiplayerRows[] = {
-    {Kind::Heading, -1, "DISPLAY"},
-    {Kind::Value, kMonitor, "MONITOR"},
-    {Kind::Value, kDisplayMode, "DISPLAY MODE"},
-    {Kind::Value, kResolution, "RESOLUTION"},
-    {Kind::Value, kRenderResolution, "RENDER RESOLUTION"},
-    {Kind::Value, kVsync, "VERTICAL SYNC"},
-    {Kind::Value, kHdrOutput, "HDR OUTPUT"},
-    {Kind::Value, kMaxFps, "MAX FRAME RATE"},
-    {Kind::Value, kFpsCounter, "FPS COUNTER"},
-    {Kind::Value, kColourBlind, "COLOUR BLIND MODE"},
-    {Kind::Value, kHudScale, "HUD SCALE"},
-    {Kind::Value, kHitIndicator, "HIT INDICATOR"},
-    {Kind::Heading, -1, "GRAPHICS"},
-    {Kind::Value, kRenderer, "RENDERER"},
-    {Kind::Value, kAntiAliasing, "ANTI ALIASING"},
-    {Kind::Value, kSmaa, "SMAA"},
-    {Kind::Value, kAniso, "ANISOTROPIC FILTERING"},
-    {Kind::Value, kAmbientOcclusion, "AMBIENT OCCLUSION"},
-    {Kind::Value, kDrawDistance, "DRAW DISTANCE"},
-    {Kind::Value, kObjectiveGlow, "OBJECTIVE GLOW"},
-    {Kind::Value, kShadows, "SHADOWS"},
-    {Kind::Value, kDynamicLights, "NUMBER OF DYNAMIC LIGHTS"},
-    {Kind::Value, kSmokeEdges, "SOFTEN SMOKE EDGES"},
-    {Kind::Value, kGrass, "GRASS"},
-    {Kind::Value, kDepthOfField, "DEPTH OF FIELD"},
-    {Kind::Heading, -1, "FIELD OF VIEW"},
-    {Kind::Value, kFieldOfView, "FIELD OF VIEW"},
-    {Kind::Value, kViewmodelFieldOfView, "VIEWMODEL FIELD OF VIEW"},
-    {Kind::Heading, -1, "GENERAL"},
-    {Kind::Value, kShowBlood, "SHOW BLOOD"},
-    {Kind::Value, kEnableConsole, "ENABLE CONSOLE"},
-    {Kind::Value, kAchievementNotification, "ACHIEVEMENT NOTIFICATION"},
-    {Kind::Value, kPauseOnFocusLoss, "PAUSE ON FOCUS LOSS"},
-    {Kind::Value, kLanguage, "LANGUAGE"},
-    {Kind::Value, kAudioOutput, "AUDIO OUTPUT"},
-    {Kind::Value, kMusicVolume, "MUSIC VOLUME"},
-    {Kind::Heading, -1, "SYSTEM LINK"},
-    {Kind::Text, kJoinIp, "JOIN IP"},
+    {Kind::Heading, -1, "SYSTEM LINK", Image::Multi},
+    {Kind::Text, kJoinIp, "JOIN IP", Image::Multi},
     {Kind::Heading, -1, "INPUT DEVICES"},
     {Kind::Value, kPlayer1, "PLAYER 1"},
     {Kind::Value, kPlayer2, "PLAYER 2"},
@@ -554,24 +513,12 @@ void StepGyroSensitivity(int step, char (&text)[64]) {
     std::snprintf(text, sizeof(text), "%.1f", value);
 }
 
-// one of names, stepped first
-template <size_t N>
-void StepName(uint32_t& value, const char* const (&names)[N], int step, char (&text)[64]) {
-    value = uint32_t(StepIndex(int(std::min<size_t>(value, N - 1)), step, int(N)));
-    std::snprintf(text, sizeof(text), "%s", names[value]);
-}
-
 // a step starts it; the drift is taken once a gyro reports and the controller lies still
 void StepGyroCalibrate(int step, char (&text)[64]) {
     if (step) gyro::StartCalibration();
     const char* shown = "START";
     if (gyro::Calibrating()) shown = gyro::Found() ? "KEEP STILL" : "NO GYRO FOUND";
     std::snprintf(text, sizeof(text), "%s", shown);
-}
-
-void StepYesNo(bool& on, int step, char (&text)[64]) {
-    Flip(on, step);
-    std::snprintf(text, sizeof(text), "%s", on ? "Yes" : "No");
 }
 
 // the monitor shown, stepped first; another monitor starts on its own desktop mode
@@ -593,230 +540,106 @@ void StepMonitor(int step, app::Settings& s, char (&text)[64]) {
     std::snprintf(text, sizeof(text), format, d.number, d.desktop.width, d.desktop.height);
 }
 
+void StepDisplayMode(app::Settings& s, int step, char (&text)[64]) {
+    static const char* const kModes[] = {"FULLSCREEN", "BORDERLESS", "WINDOWED"};
+    uint32_t mode = uint32_t(s.display_mode);
+    StepName(mode, kModes, step, text);
+    if (step) s.display_mode = app::DisplayMode(mode);
+}
+
+void StepHdr(app::Settings& s, int step, char (&text)[64]) {
+    if (gpu::HdrOn()) StepToggle(s.hdr_output, step, text);
+    else std::snprintf(text, sizeof(text), "NOT SUPPORTED");
+}
+
+void StepMaxFps(app::Settings& s, int step, char (&text)[64]) {
+    uint32_t cap = kFpsCaps[StepTable(kFpsCaps, s.fps_cap, step)];
+    if (cap == app::kFpsCapRefresh) std::snprintf(text, sizeof(text), "REFRESH RATE");
+    else if (cap) std::snprintf(text, sizeof(text), "%u", cap);
+    else std::snprintf(text, sizeof(text), "UNLIMITED");
+}
+
+void StepAudioOutput(app::Settings& s, int step, char (&text)[64]) {
+    StepValue(kAudioOutputs, kAudioOutputNames, s.audio_output, step, text);
+    if (step && &s == &app::Get()) audio::SetOutputMode(s.audio_output);
+}
+
+void StepMusicVolume(int step, char (&text)[64]) {
+    uint32_t& v = Get().music_volume;
+    v = uint32_t(std::clamp(int(v) + step * options::kSliderStep, 0, int(kMaxMusicVolume)));
+    std::snprintf(text, sizeof(text), "%u%%", v);
+}
+
+void StepVibration(int step, char (&text)[64]) {
+    uint32_t& v = Get().vibration_strength;
+    if (step) v = uint32_t(StepRange(int(v), int(kMinVibration), int(kMaxVibration), 10, step));
+    std::snprintf(text, sizeof(text), v == 100 ? "%u%% (DEFAULT)" : "%u%%", v);
+}
+
 void StepRow(int id, int step, app::Settings& s, char (&text)[64]) {
+    Settings& g = Get();
     switch (id) {
-        case kMonitor:
-            StepMonitor(step, s, text);
-            break;
-        case kDisplayMode: {
-            static const char* const kModes[] = {"FULLSCREEN", "BORDERLESS", "WINDOWED"};
-            int count = int(std::size(kModes));
-            if (step) s.display_mode = app::DisplayMode(StepIndex(int(s.display_mode), step, count));
-            std::snprintf(text, sizeof(text), "%s", kModes[std::min(int(s.display_mode), count - 1)]);
-            break;
-        }
+        case kMonitor: return StepMonitor(step, s, text);
+        case kDisplayMode: return StepDisplayMode(s, step, text);
         case kResolution: {
             app::Mode m = StepResolution(s, step);
             std::snprintf(text, sizeof(text), "%ux%u", m.width, m.height);
-            break;
+            return;
         }
-        case kRenderResolution:
-            StepRenderResolution(s, step, text);
-            break;
-        case kVsync:
-            Flip(s.vsync, step);
-            std::snprintf(text, sizeof(text), "%s", OnOff(s.vsync));
-            break;
-        case kHdrOutput:
-            if (!gpu::HdrOn()) {
-                std::snprintf(text, sizeof(text), "NOT SUPPORTED");
-                break;
-            }
-            Flip(s.hdr_output, step);
-            std::snprintf(text, sizeof(text), "%s", OnOff(s.hdr_output));
-            break;
-        case kMaxFps: {
-            uint32_t cap = kFpsCaps[StepTable(kFpsCaps, s.fps_cap, step)];
-            if (cap == app::kFpsCapRefresh) std::snprintf(text, sizeof(text), "REFRESH RATE");
-            else if (cap) std::snprintf(text, sizeof(text), "%u", cap);
-            else std::snprintf(text, sizeof(text), "UNLIMITED");
-            break;
-        }
-        case kFpsCounter:
-            Flip(Get().fps_counter, step);
-            std::snprintf(text, sizeof(text), "%s", OnOff(Get().fps_counter));
-            break;
-        case kColourBlind: {
-            uint32_t& mode = Get().colour_blind;
-            if (step) mode = uint32_t(StepIndex(int(std::min(mode, kColourBlindModes - 1)), step, kColourBlindModes));
-            std::snprintf(text, sizeof(text), "%s", kColourBlindNames[std::min(mode, kColourBlindModes - 1)]);
-            break;
-        }
-        case kHudScale:
-            Flip(Get().pc_hud, step);
-            std::snprintf(text, sizeof(text), "%s", Get().pc_hud ? "PC" : "CONSOLE");
-            break;
-        case kHitIndicator:
-            Flip(Get().hit_indicator, step);
-            std::snprintf(text, sizeof(text), "%s", OnOff(Get().hit_indicator));
-            break;
-        case kRenderer:
-            StepRenderer(s, step, text);
-            break;
-        case kShaderCompilation:
-            Flip(Get().loading_shaders, step);
-            std::snprintf(text, sizeof(text), "%s", Get().loading_shaders ? "LOADING SCREENS" : "ASYNC");
-            break;
-        case kAntiAliasing:
-            StepAntiAliasing(s, step, text);
-            break;
-        case kSmaa:
-            Flip(Get().smaa, step);
-            std::snprintf(text, sizeof(text), "%s", OnOff(Get().smaa));
-            break;
-        case kAniso:
-            std::snprintf(text, sizeof(text), "%s", kAnisoNames[StepTable(kAnisoValues, s.aniso, step)]);
-            break;
-        case kAmbientOcclusion: {
-            uint32_t& method = Get().ambient_occlusion;
-            if (step) method = uint32_t(StepIndex(int(std::min(method, kAoMethods - 1)), step, kAoMethods));
-            std::snprintf(text, sizeof(text), "%s", kAoNames[std::min(method, kAoMethods - 1)]);
-            break;
-        }
-        case kDrawDistance: {
-            int i = StepTable(kDrawDistances, Get().draw_distance, step);
-            std::snprintf(text, sizeof(text), "%s", kDrawDistanceNames[i]);
-            break;
-        }
-        case kObjectiveGlow:
-            Flip(Get().objective_glow, step);
-            std::snprintf(text, sizeof(text), "%s", OnOff(Get().objective_glow));
-            break;
-        case kShadows:
-            Flip(Get().shadows, step);
-            std::snprintf(text, sizeof(text), "%s", YesNo(Get().shadows));
-            break;
-        case kDynamicLights: {
-            int i = StepTable(kDynamicLightCounts, Get().dynamic_lights, step);
-            std::snprintf(text, sizeof(text), "%s", kDynamicLightCountNames[i]);
-            break;
-        }
-        case kSmokeEdges:
-            Flip(Get().soften_smoke_edges, step);
-            std::snprintf(text, sizeof(text), "%s", Get().soften_smoke_edges ? "EVERYTHING" : "OFF");
-            break;
-        case kCorpses: {
-            int i = StepTable(kCorpseCounts, Get().corpses, step);
-            std::snprintf(text, sizeof(text), "%s", kCorpseCountNames[i]);
-            break;
-        }
-        case kGrass:
-            Flip(Get().grass, step);
-            std::snprintf(text, sizeof(text), "%s", YesNo(Get().grass));
-            break;
-        case kDepthOfField:
-            Flip(Get().depth_of_field, step);
-            std::snprintf(text, sizeof(text), "%s", YesNo(Get().depth_of_field));
-            break;
-        case kFieldOfView:
-            StepFov(Get().field_of_view, step, text);
-            break;
-        case kViewmodelFieldOfView:
-            StepFov(Get().viewmodel_field_of_view, step, text);
-            break;
-        case kShowBlood:
-            Flip(Get().show_blood, step);
-            std::snprintf(text, sizeof(text), "%s", YesNo(Get().show_blood));
-            break;
-        case kEnableConsole:
-            Flip(Get().enable_console, step);
-            std::snprintf(text, sizeof(text), "%s", YesNo(Get().enable_console));
-            break;
-        case kAchievementNotification:
-            Flip(Get().achievement_notification, step);
-            std::snprintf(text, sizeof(text), "%s", OnOff(Get().achievement_notification));
-            break;
-        case kSkipIntros:
-            Flip(Get().skip_intros, step);
-            std::snprintf(text, sizeof(text), "%s", OnOff(Get().skip_intros));
-            break;
-        case kSprint:
-            Flip(Get().sprint, step);
-            std::snprintf(text, sizeof(text), "%s", OnOff(Get().sprint));
-            break;
-        case kPauseOnFocusLoss:
-            Flip(s.pause_on_focus_loss, step);
-            std::snprintf(text, sizeof(text), "%s", OnOff(s.pause_on_focus_loss));
-            break;
-        case kLanguage:
-            StepLanguage(s, step, text);
-            break;
-        case kAudioOutput: {
-            int i = StepTable(kAudioOutputs, s.audio_output, step);
-            if (step && &s == &app::Get()) audio::SetOutputMode(s.audio_output);
-            std::snprintf(text, sizeof(text), "%s", kAudioOutputNames[i]);
-            break;
-        }
-        case kMusicVolume: {
-            uint32_t& v = Get().music_volume;
-            v = uint32_t(std::clamp(int(v) + step * options::kSliderStep, 0, int(kMaxMusicVolume)));
-            std::snprintf(text, sizeof(text), "%u%%", v);
-            break;
-        }
+        case kRenderResolution: return StepRenderResolution(s, step, text);
+        case kVsync: return StepToggle(s.vsync, step, text);
+        case kHdrOutput: return StepHdr(s, step, text);
+        case kMaxFps: return StepMaxFps(s, step, text);
+        case kFpsCounter: return StepToggle(g.fps_counter, step, text);
+        case kColourBlind: return StepName(g.colour_blind, kColourBlindNames, step, text);
+        case kHudScale: return StepToggle(g.pc_hud, step, text, "PC", "CONSOLE");
+        case kHitIndicator: return StepToggle(g.hit_indicator, step, text);
+        case kRenderer: return StepRenderer(s, step, text);
+        case kShaderCompilation: return StepToggle(g.loading_shaders, step, text, "LOADING SCREENS", "ASYNC");
+        case kAntiAliasing: return StepAntiAliasing(s, step, text);
+        case kSmaa: return StepToggle(g.smaa, step, text);
+        case kAniso: return StepValue(kAnisoValues, kAnisoNames, s.aniso, step, text);
+        case kAmbientOcclusion: return StepName(g.ambient_occlusion, kAoNames, step, text);
+        case kDrawDistance: return StepValue(kDrawDistances, kDrawDistanceNames, g.draw_distance, step, text);
+        case kObjectiveGlow: return StepToggle(g.objective_glow, step, text);
+        case kShadows: return StepToggle(g.shadows, step, text, "YES", "NO");
+        case kDynamicLights:
+            return StepValue(kDynamicLightCounts, kDynamicLightCountNames, g.dynamic_lights, step, text);
+        case kSmokeEdges: return StepToggle(g.soften_smoke_edges, step, text, "EVERYTHING", "OFF");
+        case kCorpses: return StepValue(kCorpseCounts, kCorpseCountNames, g.corpses, step, text);
+        case kGrass: return StepToggle(g.grass, step, text, "YES", "NO");
+        case kDepthOfField: return StepToggle(g.depth_of_field, step, text, "YES", "NO");
+        case kFieldOfView: return StepFov(g.field_of_view, step, text);
+        case kViewmodelFieldOfView: return StepFov(g.viewmodel_field_of_view, step, text);
+        case kShowBlood: return StepToggle(g.show_blood, step, text, "YES", "NO");
+        case kEnableConsole: return StepToggle(g.enable_console, step, text, "YES", "NO");
+        case kAchievementNotification: return StepToggle(g.achievement_notification, step, text);
+        case kSkipIntros: return StepToggle(g.skip_intros, step, text);
+        case kSprint: return StepToggle(g.sprint, step, text);
+        case kPauseOnFocusLoss: return StepToggle(s.pause_on_focus_loss, step, text);
+        case kLanguage: return StepLanguage(s, step, text);
+        case kAudioOutput: return StepAudioOutput(s, step, text);
+        case kMusicVolume: return StepMusicVolume(step, text);
         case kPlayer1:
         case kPlayer2:
         case kPlayer3:
-        case kPlayer4:
-            StepPlayer(s, id - kPlayer1, step, text);
-            break;
-        case kVibration: {
-            uint32_t& v = Get().vibration_strength;
-            if (step) v = uint32_t(StepRange(int(v), int(kMinVibration), int(kMaxVibration), 10, step));
-            std::snprintf(text, sizeof(text), v == 100 ? "%u%% (DEFAULT)" : "%u%%", v);
-            break;
-        }
-        case kGyroAiming:
-            Flip(Get().gyro.enabled, step);
-            std::snprintf(text, sizeof(text), "%s", OnOff(Get().gyro.enabled));
-            break;
-        case kGyroSensitivity:
-            StepGyroSensitivity(step, text);
-            break;
-        case kGyroAxis:
-            StepName(Get().gyro.axis, gyro::kAxisNames, step, text);
-            break;
-        case kGyroButton:
-            StepName(Get().gyro.button, gyro::kButtonNames, step, text);
-            break;
-        case kGyroButtonMode:
-            StepName(Get().gyro.button_mode, gyro::kButtonModeNames, step, text);
-            break;
-        case kGyroCalibrate:
-            StepGyroCalibrate(step, text);
-            break;
-        case kTextureReplacement:
-            Flip(s.custom_textures, step);
-            std::snprintf(text, sizeof(text), "%s", OnOff(s.custom_textures));
-            break;
-        case kTextureDumping:
-            Flip(s.dump_textures, step);
-            std::snprintf(text, sizeof(text), "%s", OnOff(s.dump_textures));
-            break;
-        case kDumpFormat: {
-            int i = StepTable(kDumpFormats, s.texture_dump_format, step);
-            std::snprintf(text, sizeof(text), "%s", kDumpFormatNames[i]);
-            break;
-        }
-        case kInvertMouse:
-            StepYesNo(Get().invert_mouse, step, text);
-            break;
-        case kFreeLook:
-            StepYesNo(Get().free_look, step, text);
-            break;
-        case kSmoothMouse:
-            StepYesNo(Get().smooth_mouse, step, text);
-            break;
-        case kSensitivity:
-            StepSensitivity(step, text);
-            break;
-        case kInvincibility:
-            Flip(Get().invincibility, step);
-            std::snprintf(text, sizeof(text), "%s", OnOff(Get().invincibility));
-            break;
-        case kInfiniteAmmo:
-            Flip(Get().infinite_ammo, step);
-            std::snprintf(text, sizeof(text), "%s", OnOff(Get().infinite_ammo));
-            break;
+        case kPlayer4: return StepPlayer(s, id - kPlayer1, step, text);
+        case kVibration: return StepVibration(step, text);
+        case kGyroAiming: return StepToggle(g.gyro.enabled, step, text);
+        case kGyroSensitivity: return StepGyroSensitivity(step, text);
+        case kGyroAxis: return StepName(g.gyro.axis, gyro::kAxisNames, step, text);
+        case kGyroButton: return StepName(g.gyro.button, gyro::kButtonNames, step, text);
+        case kGyroButtonMode: return StepName(g.gyro.button_mode, gyro::kButtonModeNames, step, text);
+        case kGyroCalibrate: return StepGyroCalibrate(step, text);
+        case kTextureReplacement: return StepToggle(s.custom_textures, step, text);
+        case kTextureDumping: return StepToggle(s.dump_textures, step, text);
+        case kDumpFormat: return StepValue(kDumpFormats, kDumpFormatNames, s.texture_dump_format, step, text);
+        case kInvertMouse: return StepToggle(g.invert_mouse, step, text, "Yes", "No");
+        case kFreeLook: return StepToggle(g.free_look, step, text, "Yes", "No");
+        case kSmoothMouse: return StepToggle(g.smooth_mouse, step, text, "Yes", "No");
+        case kSensitivity: return StepSensitivity(step, text);
+        case kInvincibility: return StepToggle(g.invincibility, step, text);
+        case kInfiniteAmmo: return StepToggle(g.infinite_ammo, step, text);
     }
 }
 
@@ -836,7 +659,6 @@ std::string RowText(int id, int step, app::Settings& s = app::Get()) {
 void RestoreDefaults() {
     const app::Settings def;
     app::Settings& s = app::Get();
-    Get().monitor.clear();
     s.display_mode = def.display_mode;
     s.width = def.width;
     s.height = def.height;
@@ -844,42 +666,29 @@ void RestoreDefaults() {
     s.vsync = def.vsync;
     s.hdr_output = def.hdr_output;
     s.fps_cap = def.fps_cap;
-    Get().fps_counter = Settings{}.fps_counter;
-    Get().colour_blind = Settings{}.colour_blind;
-    Get().pc_hud = Settings{}.pc_hud;
-    Get().hit_indicator = Settings{}.hit_indicator;
     s.renderer = def.renderer;
     s.msaa = def.msaa;
     s.aniso = def.aniso;
-    Get().taa = Settings{}.taa;
-    Get().fsr = Settings{}.fsr;
-    Get().smaa = Settings{}.smaa;
-    Get().loading_shaders = Settings{}.loading_shaders;
-    Get().ambient_occlusion = Settings{}.ambient_occlusion;
-    Get().draw_distance = Settings{}.draw_distance;
-    Get().objective_glow = Settings{}.objective_glow;
-    Get().shadows = Settings{}.shadows;
-    Get().dynamic_lights = Settings{}.dynamic_lights;
-    Get().soften_smoke_edges = Settings{}.soften_smoke_edges;
-    Get().corpses = Settings{}.corpses;
-    Get().grass = Settings{}.grass;
-    Get().depth_of_field = Settings{}.depth_of_field;
-    Get().field_of_view = Settings{}.field_of_view;
-    Get().viewmodel_field_of_view = Settings{}.viewmodel_field_of_view;
-    Get().show_blood = Settings{}.show_blood;
-    Get().enable_console = Settings{}.enable_console;
-    Get().achievement_notification = Settings{}.achievement_notification;
-    Get().skip_intros = Settings{}.skip_intros;
-    Get().sprint = Settings{}.sprint;
     s.pause_on_focus_loss = def.pause_on_focus_loss;
     s.language = def.language;
     s.audio_output = def.audio_output;
     audio::SetOutputMode(s.audio_output);
-    Get().music_volume = Settings{}.music_volume;
     std::copy(std::begin(def.players), std::end(def.players), s.players);
     s.custom_textures = def.custom_textures;
     s.dump_textures = def.dump_textures;
     s.texture_dump_format = def.texture_dump_format;
+    // the other pages' settings stay
+    Settings g;
+    const Settings& now = Get();
+    g.vibration_strength = now.vibration_strength;
+    g.gyro = now.gyro;
+    g.invert_mouse = now.invert_mouse;
+    g.free_look = now.free_look;
+    g.smooth_mouse = now.smooth_mouse;
+    g.mouse_sensitivity = now.mouse_sensitivity;
+    g.invincibility = now.invincibility;
+    g.infinite_ammo = now.infinite_ammo;
+    Get() = g;
     Changed(true);
 }
 
@@ -1014,12 +823,15 @@ bool LevelRow(const char* label) {
     return picked;
 }
 
-// without LANGUAGE on a release that ships one
+// this image's, without LANGUAGE on a release that ships one
 std::span<const Row> SettingsRows() {
     static const std::vector<Row> rows = [] {
-        std::span<const Row> all = kMultiplayer ? std::span<const Row>(kMultiplayerRows) : kSettingsRows;
-        std::vector<Row> out(all.begin(), all.end());
-        if (app::Languages().size() < 2) std::erase_if(out, [](const Row& r) { return r.id == kLanguage; });
+        std::vector<Row> out;
+        for (const Row& r : kSettingsRows) {
+            bool other_image = r.image == (kMultiplayer ? Image::Single : Image::Multi);
+            bool lone_language = r.id == kLanguage && app::Languages().size() < 2;
+            if (!other_image && !lone_language) out.push_back(r);
+        }
         return out;
     }();
     return rows;

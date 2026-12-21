@@ -1,11 +1,9 @@
 #include "common/prompts.h"
 
 #include <cstring>
-#include <iterator>
 #include <regex>
 #include <span>
 #include <string_view>
-#include <utility>
 #include <vector>
 
 #include "common/keys.h"
@@ -16,43 +14,47 @@ namespace cod3 {
 
 namespace {
 
+// the first with a key is shown
+struct Actions {
+    keys::Action list[3];
+    constexpr Actions(keys::Action a) : list{a, a, a} {}
+    constexpr Actions(keys::Action a, keys::Action b) : list{a, b, b} {}
+    constexpr Actions(keys::Action a, keys::Action b, keys::Action c) : list{a, b, c} {}
+};
+
 struct Command {
     const char* name;
-    keys::Action actions[3];  // the first with a key is shown, the last repeats
-    bool held = false;        // HOLD_ stays a hold on the keyboard
+    Actions actions;
+    bool held = false;  // HOLD_ stays a hold on the keyboard
 };
 constexpr Command kCommands[] = {
-    {"USE", {keys::kUse, keys::kUse, keys::kUse}},
-    {"ACTIVATE", {keys::kUse, keys::kUse, keys::kUse}},
-    {"AIM", {keys::kToggleAim, keys::kAim, keys::kAim}},
-    {"TOGGLE_AIM", {keys::kToggleAim, keys::kAim, keys::kAim}},
-    {"RELOAD", {keys::kReload, keys::kReload, keys::kReload}},
-    {"ATTACK", {keys::kAttack, keys::kAttack, keys::kAttack}},
-    {"MELEE", {keys::kMeleeBreath, keys::kMelee, keys::kMelee}},
-    {"GRENADE", {keys::kFrag, keys::kFrag, keys::kFrag}},
-    {"SMOKEGRENADE", {keys::kSmoke, keys::kSmoke, keys::kSmoke}},
-    {"BINOCS", {keys::kBinoculars, keys::kBinoculars, keys::kBinoculars}},
+    {"USE", keys::kUse},
+    {"ACTIVATE", keys::kUse},
+    {"AIM", {keys::kToggleAim, keys::kAim}},
+    {"TOGGLE_AIM", {keys::kToggleAim, keys::kAim}},
+    {"RELOAD", keys::kReload},
+    {"ATTACK", keys::kAttack},
+    {"MELEE", {keys::kMeleeBreath, keys::kMelee}},
+    {"GRENADE", keys::kFrag},
+    {"SMOKEGRENADE", keys::kSmoke},
+    {"BINOCS", keys::kBinoculars},
     {"STANCE_UP", {keys::kStandJump, keys::kJumpStanceUp, keys::kStanceUp}},
     {"STANCE_DOWN", {keys::kGoToCrouch, keys::kToggleCrouch, keys::kCrouch}},
     {"HOLD_STANCE_DOWN", {keys::kGoToProne, keys::kToggleProne, keys::kProne}},
-    {"WEAPON_SWAP", {keys::kSwitchWeapon, keys::kSwitchWeapon, keys::kSwitchWeapon}},
-    {"LEAN_LEFT", {keys::kLeanLeft, keys::kLeanLeft, keys::kLeanLeft}},
-    {"LEAN_RIGHT", {keys::kLeanRight, keys::kLeanRight, keys::kLeanRight}},
-    {"SELECT", {keys::kScores, keys::kScores, keys::kScores}, true},
-    {"COAXIAL", {keys::kSmoke, keys::kSmoke, keys::kSmoke}, true},
-    {"ALIGNTURRET", {keys::kToggleAim, keys::kAim, keys::kAim}, true},
-    {"GAS", {keys::kForward, keys::kForward, keys::kForward}},
-    {"HANDBRAKE", {keys::kStandJump, keys::kStandJump, keys::kStandJump}},
-    {"REVERSE", {keys::kBackpedal, keys::kBackpedal, keys::kBackpedal}},
-    {"MOVE_LEFT", {keys::kMoveLeft, keys::kMoveLeft, keys::kMoveLeft}},
-    {"MOVE_RIGHT", {keys::kMoveRight, keys::kMoveRight, keys::kMoveRight}},
+    {"WEAPON_SWAP", keys::kSwitchWeapon},
+    {"LEAN_LEFT", keys::kLeanLeft},
+    {"LEAN_RIGHT", keys::kLeanRight},
+    {"SELECT", keys::kScores, true},
+    {"COAXIAL", keys::kSmoke, true},
+    {"ALIGNTURRET", {keys::kToggleAim, keys::kAim}, true},
+    {"GAS", keys::kForward},
+    {"HANDBRAKE", keys::kStandJump},
+    {"REVERSE", keys::kBackpedal},
+    {"MOVE_LEFT", keys::kMoveLeft},
+    {"MOVE_RIGHT", keys::kMoveRight},
 };
 
 // the game's wording and Call of Duty 2's, in this order
-struct Phrase {
-    const char* from;
-    const char* to;
-};
 constexpr Phrase kPhrases[] = {
     {"[USE_LEFT_STICK] to move.", "[USE_LEFT_STICK] together to move around."},
     {"[USE_RIGHT_STICK] to look around.", "[USE_RIGHT_STICK] to turn and look around."},
@@ -181,18 +183,10 @@ constexpr Phrase kItalianLeads[] = {
 };
 constexpr std::span<const Phrase> kLeadsByLanguage[] = {{}, kFrenchLeads, kSpanishLeads, kItalianLeads};
 
-using TextPair = std::pair<std::string, std::string>;
-
-std::vector<TextPair> Latin1Phrases(std::span<const Phrase> phrases) {
-    std::vector<TextPair> out;
-    for (const Phrase& p : phrases) out.emplace_back(Latin1(p.from), Latin1(p.to));
-    return out;
-}
-
 // the game's language's words, in its texts' Latin-1
 struct TextWords {
     std::string press, hold, use, either, unbound, use_keys, and_mouse, use_mouse;
-    std::vector<TextPair> sticks, leads;
+    std::vector<Latin1Phrase> sticks, leads;
 };
 
 const TextWords& LanguageWords() {
@@ -209,25 +203,25 @@ const TextWords& LanguageWords() {
 // what a controller picture is on the keyboard
 struct Icon {
     const char* name;
-    const char* menu;        // keys that work the menus (key_pad.cpp), null where only battle has one
-    keys::Action battle[3];  // actions that press the button there; the first with a key is shown, the last repeats
+    const char* menu;  // keys that work the menus (key_pad.cpp), null where only battle has one
+    Actions battle;    // that press the button there
 };
 constexpr Icon kIcons[] = {
-    {"cross", "[Enter]", {keys::kStandJump, keys::kJumpStanceUp, keys::kJumpStanceUp}},
+    {"cross", "[Enter]", {keys::kStandJump, keys::kJumpStanceUp}},
     {"circle", "[Escape]", {keys::kGoToCrouch, keys::kToggleCrouch, keys::kCrouch}},
-    {"square", "[Del]", {keys::kUse, keys::kReload, keys::kReload}},
-    {"triangle", "[Tab]", {keys::kSwitchWeapon, keys::kSwitchWeapon, keys::kSwitchWeapon}},
-    {"r1", nullptr, {keys::kAttack, keys::kAttack, keys::kAttack}},
-    {"l1", nullptr, {keys::kToggleAim, keys::kAim, keys::kAim}},
-    {"r2", nullptr, {keys::kFrag, keys::kFrag, keys::kFrag}},
-    {"l2", nullptr, {keys::kSmoke, keys::kSmoke, keys::kSmoke}},
-    {"r3", nullptr, {keys::kMeleeBreath, keys::kMelee, keys::kMelee}},
-    {"l3", nullptr, {keys::kBinoculars, keys::kBinoculars, keys::kBinoculars}},
-    {"forward", "[Up Arrow]", {keys::kForward, keys::kForward, keys::kForward}},
-    {"back", "[Down Arrow]", {keys::kBackpedal, keys::kBackpedal, keys::kBackpedal}},
-    {"left", "[Left Arrow]", {keys::kMoveLeft, keys::kMoveLeft, keys::kMoveLeft}},
-    {"right", "[Right Arrow]", {keys::kMoveRight, keys::kMoveRight, keys::kMoveRight}},
-    {"select", nullptr, {keys::kScores, keys::kScores, keys::kScores}},
+    {"square", "[Del]", {keys::kUse, keys::kReload}},
+    {"triangle", "[Tab]", keys::kSwitchWeapon},
+    {"r1", nullptr, keys::kAttack},
+    {"l1", nullptr, {keys::kToggleAim, keys::kAim}},
+    {"r2", nullptr, keys::kFrag},
+    {"l2", nullptr, keys::kSmoke},
+    {"r3", nullptr, {keys::kMeleeBreath, keys::kMelee}},
+    {"l3", nullptr, keys::kBinoculars},
+    {"forward", "[Up Arrow]", keys::kForward},
+    {"back", "[Down Arrow]", keys::kBackpedal},
+    {"left", "[Left Arrow]", keys::kMoveLeft},
+    {"right", "[Right Arrow]", keys::kMoveRight},
+    {"select", nullptr, keys::kScores},
 };
 constexpr Phrase kMenuIcons[] = {
     {"start", "[Space]"},
@@ -251,10 +245,10 @@ std::string Keys(keys::Action action) {
     return second.empty() ? "[" + first + "]" : "[" + first + LanguageWords().either + second + "]";
 }
 
-std::string Keys(const keys::Action (&actions)[3]) {
-    for (keys::Action action : actions)
+std::string Keys(const Actions& actions) {
+    for (keys::Action action : actions.list)
         if (Bound(action)) return Keys(action);
-    return Keys(actions[0]);
+    return Keys(actions.list[0]);
 }
 
 std::string MoveKeys() {
@@ -285,10 +279,10 @@ std::string KeyCommand(std::string_view name) {
     for (const Command& c : kCommands) {
         if (name != c.name) continue;
         // aim is a hold only without a toggle
-        bool aim_held = c.actions[0] == keys::kToggleAim && !Bound(keys::kToggleAim);
+        bool aim_held = c.actions.list[0] == keys::kToggleAim && !Bound(keys::kToggleAim);
         std::string out;
         if (verb) out = (hold && c.held) || aim_held ? words.hold : words.press;
-        if (verb && c.actions[0] == keys::kUse) out += words.use;
+        if (verb && c.actions.list[0] == keys::kUse) out += words.use;
         return out + Keys(c.actions);
     }
     return {};

@@ -17,6 +17,17 @@ uint32_t FindPanelPicture(PPCContext& ctx, uint32_t panel, const char* name);
 
 bool OnPanel(uint32_t panel, uint32_t picture);
 
+double TextY(PPCContext& ctx, uint32_t text);
+
+// a panel picture's quads
+inline constexpr uint32_t kVertexColour = 16;
+uint32_t QuadCount(uint32_t picture);
+uint32_t QuadVertex(uint32_t picture, uint32_t quad, uint32_t vertex);  // of four, its x, y, u, v and colour
+struct Bounds {
+    float left, top, right, bottom;
+};
+Bounds QuadBounds(uint32_t picture, uint32_t quad);
+
 // a copy of a panel's picture in the same place, drawn after the panel's own; 0 when it can't be made
 uint32_t CopyPanelPicture(PPCContext& ctx, uint32_t panel, uint32_t from);
 

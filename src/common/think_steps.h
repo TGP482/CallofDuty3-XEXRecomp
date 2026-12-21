@@ -9,6 +9,7 @@
 #include <unordered_map>
 #include <vector>
 
+#include "common/guest_float.h"
 #include "common/image.h"
 #include "xdk/hle.h"
 
@@ -23,6 +24,12 @@ inline constexpr uint32_t kNextThink = 0x2F8;
 inline constexpr uint32_t kThink = 0x2FC;  // index into the think table
 inline constexpr uint32_t kDObj = ByImage(0x1FC, 0x1EC);
 inline constexpr uint32_t kHandle = ByImage(0x1F4, 0x1E4);  // zeroed when freed, new on every spawn
+inline constexpr uint32_t kTrajectories = 0x14;  // position then angle, which the snapshot and the think read
+inline constexpr uint32_t kTrajectoryWords = 19;
+inline constexpr uint32_t kOldOrigin = 0x20;  // where the frame started, drawn from
+inline constexpr uint32_t kOldAngles = 0x48;
+inline constexpr uint32_t kOrigin = 0x150;
+inline constexpr uint32_t kAngles = 0x160;
 
 struct Pose {
     float origin[3];
@@ -82,8 +89,6 @@ void DropFreed(Map& map) {
     std::erase_if(map, [](const auto& e) { return HandleOf(e.first) != e.second.handle; });
 }
 
-inline void StoreFloat(uint32_t at, float v) { kernel::W32(at, std::bit_cast<uint32_t>(v)); }
-
 inline Pose ReadPose(uint32_t origin, uint32_t angles) {
     Pose p;
     for (uint32_t i = 0; i < 3; i++) {
@@ -98,6 +103,26 @@ inline void WritePose(uint32_t origin, uint32_t angles, const Pose& p) {
         StoreFloat(origin + i * 4, p.origin[i]);
         StoreFloat(angles + i * 4, p.angles[i]);
     }
+}
+
+inline Pose EntityPose(uint32_t entity) { return ReadPose(entity + kOrigin, entity + kAngles); }
+
+// an entity as the game frame left it
+struct RealState {
+    uint32_t trajectories[kTrajectoryWords];
+    Pose pose;
+};
+
+inline void SaveReal(uint32_t entity, RealState& real) {
+    for (uint32_t i = 0; i < kTrajectoryWords; i++) real.trajectories[i] = kernel::R32(entity + kTrajectories + i * 4);
+    real.pose = EntityPose(entity);
+}
+
+inline void LoadReal(uint32_t entity, const RealState& real) {
+    for (uint32_t i = 0; i < kTrajectoryWords; i++) {
+        kernel::W32(entity + kTrajectories + i * 4, real.trajectories[i]);
+    }
+    WritePose(entity + kOrigin, entity + kAngles, real.pose);
 }
 
 inline bool SamePose(const Pose& a, const Pose& b) {

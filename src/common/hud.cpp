@@ -1,12 +1,12 @@
 // The HUD scale option's PC layout: places and sizes from Call of Duty 2's ui/hud.menu on PC.
 #include <algorithm>
-#include <bit>
 #include <cmath>
 #include <cstring>
 #include <string>
 #include <unordered_map>
 
 #include "common/aspect.h"
+#include "common/guest_float.h"
 #include "common/hud_text.h"
 #include "common/image.h"
 #include "common/language.h"
@@ -22,7 +22,6 @@ using cod3::Narrow;
 using kernel::CallGuest;
 using kernel::R32;
 using kernel::R8;
-using kernel::W32;
 
 PPC_EXTERN_FUNC(GUEST_ORIG(Game_QuadCorner));
 PPC_EXTERN_FUNC(GUEST_ORIG(Game_AddString));
@@ -39,6 +38,7 @@ PPC_EXTERN_FUNC(GUEST_ORIG(Game_Subtitles));
 namespace {
 
 using cod3::ByImage;
+using cod3::StoreFloat;
 
 constexpr uint32_t kCheckpointReached = 0x8207714C;  // its name, INGAME_CHECKPOINT_REACHED
 
@@ -183,8 +183,8 @@ bool UpdateScale(uint32_t text, HudText& scales) {
     if (!SameScale(now, scales.set)) scales.own = now;  // the game set its own again
     scales.set = WantedScale(scales.own);
     if (SameScale(now, scales.set)) return false;
-    W32(text + kTextScaleX, std::bit_cast<uint32_t>(scales.set.x));
-    W32(text + kTextScaleY, std::bit_cast<uint32_t>(scales.set.y));
+    StoreFloat(text + kTextScaleX, scales.set.x);
+    StoreFloat(text + kTextScaleY, scales.set.y);
     return true;
 }
 
@@ -272,8 +272,8 @@ PPC_EXTERN_FUNC(GUEST_ORIG(Game_HudWatch));
 PPC_FUNC(GUEST(Game_HudWatch)) {
     if (cod3::Get().pc_hud) {
         uint32_t place = uint32_t(ctx.r[4]);
-        W32(place, std::bit_cast<uint32_t>(float(FromLeft(kWatchX))));
-        W32(place + 4, std::bit_cast<uint32_t>(float(kWatchY)));
+        StoreFloat(place, float(FromLeft(kWatchX)));
+        StoreFloat(place + 4, float(kWatchY));
     }
     GUEST_ORIG(Game_HudWatch)(ctx, base);
 }

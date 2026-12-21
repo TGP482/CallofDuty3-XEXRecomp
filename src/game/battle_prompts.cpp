@@ -1,6 +1,7 @@
 // The battle actions' prompts in the middle of the screen, such as planting a bomb. The game places each half a
 // controller picture left of where it shows, as a lone picture has no width in its layout. The keyboard's words do.
 #include "common/keys.h"
+#include "common/menu_parts.h"
 #include "kernel/kernel.h"
 #include "xdk/hle.h"
 
@@ -39,7 +40,7 @@ constexpr uint32_t kMiddle = uint32_t(-1);
 void MoveText(PPCContext& ctx, uint32_t text, float x) {
     ctx.f[1] = x;
     ctx.f[2] = GF(text + kTextY);
-    CallGuest(ctx, R32(R32(text) + kSetPosition), {text});
+    cod3::CallSlot(ctx, text, kSetPosition);
 }
 
 uint32_t Centred(uint32_t x) {

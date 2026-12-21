@@ -25,12 +25,8 @@ PPC_EXTERN_FUNC(GUEST_ORIG(Game_VehicleThink));
 
 namespace {
 
-// (entity, origin, angles, velocity): moves it and what rides on it
-// (entity): turret, barrel and wheel bones from the aim below
 constexpr uint32_t kRandSeed = ByImage(0x825F2E94, 0x825FC694);  // the aim bones shake a firing barrel with it
-// (entity): on its parent's tag, as the link pass does
-// (player): the same for the driver's seat; multiplayer's for any seat
-constexpr uint32_t kPlacePassenger = 0x8254D3C8;  // (player): the same, turning the view with the parent
+constexpr uint32_t kPlacePassenger = 0x8254D3C8;  // (player): on its seat, turning the view with the parent
 // set while the client frame runs the player's vehicle think
 constexpr uint32_t kInClientFrame = ByImage(0x82A2A0DC, 0x82BCBDB0);
 constexpr uint32_t kEntities = 0x82A35CD4;  // pointers, 0 where one was deleted
@@ -40,12 +36,6 @@ constexpr uint32_t kLevelEntities = 0x82C28264;
 constexpr uint32_t kVehicleDefs = ByImage(0x829B1950, 0x82B2DC90);  // pointers by vehicle def index
 
 // gentity
-constexpr uint32_t kTrajectories = 0x14;  // position then angle trajectory, which the snapshot and the push read
-constexpr uint32_t kTrajectoryWords = 19;
-constexpr uint32_t kOldOrigin = 0x20;  // drawn from
-constexpr uint32_t kOldAngles = 0x48;
-constexpr uint32_t kOrigin = 0x150;
-constexpr uint32_t kAngles = 0x160;
 constexpr uint32_t kClient = ByImage(0x210, 0x200);
 constexpr uint32_t kVehicle = ByImage(0x21C, 0x20C);
 constexpr uint32_t kDriveMode = ByImage(0x26B, 0x25B);  // byte
@@ -80,12 +70,6 @@ constexpr uint32_t kTreadScroll = ByImage(0x53C, 0x51C);
 
 using Aim = std::array<float, std::size(kMultiplayerAim)>;
 using Treads = std::array<float, 2>;
-
-// the entity as the game frame left it
-struct RealState {
-    uint32_t trajectories[kTrajectoryWords];
-    Pose pose;
-};
 
 // all its bones as the game frame left them and as drawn
 struct FrameBones {
@@ -128,8 +112,6 @@ void SetVehiclePose(uint32_t vehicle, const Pose& p) {
     WritePose(vehicle + kVehicleOrigin, vehicle + kVehicleAngles, p);
 }
 
-Pose EntityPose(uint32_t entity) { return ReadPose(entity + kOrigin, entity + kAngles); }
-
 void Place(PPCContext& ctx, uint32_t entity, uint32_t vehicle) {
     uint32_t origin = vehicle + kVehicleOrigin;
     CallGuest(ctx, SYM(Game_PlaceVehicle), {entity, origin, vehicle + kVehicleAngles, vehicle + kVehicleVelocity});
@@ -155,16 +137,6 @@ Treads ReadTreads(uint32_t vehicle) { return {GF(vehicle + kTreadScroll), GF(veh
 
 void WriteTreads(uint32_t vehicle, const Treads& treads) {
     for (uint32_t i = 0; i < 2; i++) StoreFloat(vehicle + kTreadScroll + i * 4, treads[i]);
-}
-
-void SaveReal(uint32_t entity, RealState& real) {
-    for (uint32_t i = 0; i < kTrajectoryWords; i++) real.trajectories[i] = R32(entity + kTrajectories + i * 4);
-    real.pose = EntityPose(entity);
-}
-
-void LoadReal(uint32_t entity, const RealState& real) {
-    for (uint32_t i = 0; i < kTrajectoryWords; i++) W32(entity + kTrajectories + i * 4, real.trajectories[i]);
-    WritePose(entity + kOrigin, entity + kAngles, real.pose);
 }
 
 // placed by its body as a physics object, which physics_steps.cpp draws between steps
@@ -198,7 +170,6 @@ void LoadBones(uint32_t entity, const FrameBones& f) {
     uint8_t* bones = Host(span.at);
     if (std::memcmp(bones, f.shown.data(), span.bytes) == 0) std::memcpy(bones, f.real.data(), span.bytes);
 }
-
 
 void Show(uint32_t entity, VehicleSteps& s, PPCContext& ctx) {
     SaveReal(entity, s.real);

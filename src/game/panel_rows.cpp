@@ -1,11 +1,10 @@
 // Rows for the options and pause menus, copied from their panels' last rows: text, background pictures and place.
 #include "common/panel_rows.h"
 
+#include <algorithm>
 #include <cstring>
-#include <string_view>
 
-#include "kernel/memory.h"
-#include "xdk/hle.h"
+#include "common/menu_parts.h"
 
 using kernel::CallGuest;
 using kernel::R32;
@@ -14,10 +13,9 @@ using kernel::W32;
 
 namespace {
 
-// a menu
-constexpr uint32_t kRows = 0x04;
-constexpr uint32_t kRowCount = 0x26;
-constexpr uint32_t kAddRow = 0x10;  // vtable slot, (index, text, delete the text with the row)
+using namespace cod3;
+
+constexpr uint32_t kAddRow = 0x10;  // a menu's vtable slot, (index, text, delete the text with the row)
 
 constexpr uint32_t kSetRowText = 0x30;  // a row's, (name, or the text itself)
 
@@ -37,29 +35,15 @@ constexpr uint32_t kAlloc = 0x820CC1D0;
 constexpr uint32_t kFree = 0x820CC468;
 constexpr uint32_t kNewPicture = 0x824C8498;  // (memory)
 constexpr uint32_t kPictureBytes = 80;
+constexpr uint32_t kQuads = 0x20;  // a picture's
+constexpr uint32_t kQuadCount = 0x28;
+constexpr uint32_t kVertices = 0x10;
+constexpr uint32_t kVertexBytes = 20;
 constexpr uint32_t kPushBack = 0x820AF568;  // (vector, item pointer)
 // vectors of the panel's parts, which it draws and deletes
 constexpr uint32_t kPanelPictures = 0x0;
 constexpr uint32_t kPanelPictureCount = 0x8;
 constexpr uint32_t kPanelTexts = 0xC;
-
-uint64_t CallSlot(PPCContext& ctx, uint32_t object, uint32_t slot, uint32_t a = 0, uint32_t b = 0, uint32_t c = 0) {
-    return CallGuest(ctx, R32(R32(object) + slot), {object, a, b, c});
-}
-
-// good until the next one
-uint32_t GuestText(std::string_view text) {
-    constexpr size_t kBytes = 64;
-    static const uint32_t at = mem::AllocSystem(kBytes);
-    char* out = reinterpret_cast<char*>(kernel::HostPtr(at));
-    out[text.copy(out, kBytes - 1)] = 0;
-    return at;
-}
-
-double TextY(PPCContext& ctx, uint32_t text) {
-    CallSlot(ctx, text, kTextY);
-    return ctx.f[1];
-}
 
 double PictureY(PPCContext& ctx, uint32_t picture) {
     CallSlot(ctx, picture, kPictureY);
@@ -73,7 +57,7 @@ void AddToPanel(PPCContext& ctx, uint32_t vector, uint32_t part) {
 }
 
 uint32_t CopyPictureBelow(PPCContext& ctx, uint32_t panel, uint32_t from, uint32_t above) {
-    uint32_t picture = cod3::CopyPanelPicture(ctx, panel, from);
+    uint32_t picture = CopyPanelPicture(ctx, panel, from);
     if (!picture) return 0;
     double y = PictureY(ctx, from) * 2 - PictureY(ctx, above);
     CallSlot(ctx, from, kPictureX);
@@ -101,6 +85,30 @@ uint32_t cod3::CopyPanelPicture(PPCContext& ctx, uint32_t panel, uint32_t from) 
     return picture;
 }
 
+double cod3::TextY(PPCContext& ctx, uint32_t text) {
+    CallSlot(ctx, text, kTextY);
+    return ctx.f[1];
+}
+
+uint32_t cod3::QuadCount(uint32_t picture) { return R32(picture + kQuadCount); }
+
+uint32_t cod3::QuadVertex(uint32_t picture, uint32_t quad, uint32_t vertex) {
+    return R32(R32(picture + kQuads) + quad * 4) + kVertices + vertex * kVertexBytes;
+}
+
+cod3::Bounds cod3::QuadBounds(uint32_t picture, uint32_t quad) {
+    uint32_t first = QuadVertex(picture, quad, 0);
+    Bounds out{GF(first), GF(first + 4), GF(first), GF(first + 4)};
+    for (uint32_t v = 1; v < 4; v++) {
+        uint32_t at = QuadVertex(picture, quad, v);
+        out.left = std::min(out.left, GF(at));
+        out.top = std::min(out.top, GF(at + 4));
+        out.right = std::max(out.right, GF(at));
+        out.bottom = std::max(out.bottom, GF(at + 4));
+    }
+    return out;
+}
+
 uint32_t cod3::FindPanelText(PPCContext& ctx, uint32_t panel, const char* name) {
     return uint32_t(CallGuest(ctx, kFindText, {panel, GuestText(name)}));
 }
@@ -126,7 +134,7 @@ cod3::PanelRow cod3::AddRowBelow(PPCContext& ctx, uint32_t menu, uint32_t panel,
     CallSlot(ctx, out.text, kSetTextY);
     AddToPanel(ctx, panel + kPanelTexts, out.text);  // as the game's rows, a menu's own text is placed by the menu
     CallSlot(ctx, menu, kAddRow, index, out.text, 0);
-    CallSlot(ctx, R32(R32(menu + kRows) + index * 4), kSetRowText, GuestText(label));
+    CallSlot(ctx, RowAt(menu, int(index)), kSetRowText, GuestText(label));
     for (int i = 0; i < 2; i++) {
         if (last.pictures[i]) out.pictures[i] = CopyPictureBelow(ctx, panel, last.pictures[i], above.pictures[i]);
     }

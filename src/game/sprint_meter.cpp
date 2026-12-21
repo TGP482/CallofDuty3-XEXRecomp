@@ -1,7 +1,7 @@
 // SPRINT's meter, as in multiplayer: the stance figure is drawn faint, the sprint left filled in solid from its feet.
 #include <algorithm>
-#include <bit>
 
+#include "common/guest_float.h"
 #include "common/play.h"
 #include "common/settings.h"
 #include "common/sprint_meter.h"
@@ -10,7 +10,6 @@
 using kernel::CallGuest;
 using kernel::R32;
 using kernel::R8;
-using kernel::W32;
 using kernel::W8;
 
 PPC_EXTERN_FUNC(__imp__sub_824C2088);
@@ -43,8 +42,6 @@ constexpr uint32_t kSprintLeft = 0x470;  // 1 is full, run down and recharged by
 constexpr float kFaint = 0.5f;
 
 float g_fill = 1;  // the share of a quad drawn, from its bottom
-
-void StoreFloat(uint32_t at, float v) { W32(at, std::bit_cast<uint32_t>(v)); }
 
 void DrawFigure(PPCContext& ctx, uint32_t figure, float alpha, float fill) {
     uint32_t vtable = R32(figure);
@@ -93,7 +90,7 @@ void cod3::ClipQuad(uint32_t quad) {
         uint32_t corner = quad + i * kCornerBytes;
         float y = GF(corner + kY);
         if (y >= bottom) continue;
-        StoreFloat(corner + kY, bottom - (bottom - y) * g_fill);
-        StoreFloat(corner + kV, bottom_v + (GF(corner + kV) - bottom_v) * g_fill);
+        cod3::StoreFloat(corner + kY, bottom - (bottom - y) * g_fill);
+        cod3::StoreFloat(corner + kV, bottom_v + (GF(corner + kV) - bottom_v) * g_fill);
     }
 }

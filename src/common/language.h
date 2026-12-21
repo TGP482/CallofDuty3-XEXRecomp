@@ -1,8 +1,10 @@
 // the language the game runs in, and its texts' Latin-1 written here as UTF-8
 #pragma once
 #include <cstddef>
+#include <span>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace cod3 {
 
@@ -18,6 +20,17 @@ const T& ForLanguage(const T (&by)[size_t(Language::Count)]) {
 }
 
 std::string Latin1(std::string_view utf8);
+
+// a wording and what replaces it
+struct Phrase {
+    const char* from;
+    const char* to;
+};
+struct Latin1Phrase {
+    std::string from;
+    std::string to;
+};
+std::vector<Latin1Phrase> Latin1Phrases(std::span<const Phrase> phrases);
 
 // as Latin-1 counts it: UTF-8 continuation bytes are part of the letter before
 constexpr size_t Latin1Length(std::string_view utf8) {

@@ -1,15 +1,8 @@
 // Skips the movies before the title screen: the legal screen, the logos and the attract movie, which still plays when
 // the title screen is left alone. Any movie can be skipped with Escape or Start.
-#ifndef WIN32_LEAN_AND_MEAN
-#define WIN32_LEAN_AND_MEAN
-#endif
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-#include <windows.h>
-
 #include "common/keys.h"
 #include "common/settings.h"
+#include "common/win32.h"
 #include "core/input.h"
 #include "xdk/hle.h"
 

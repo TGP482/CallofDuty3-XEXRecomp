@@ -3,10 +3,10 @@
 // field's focus reads the texture itself.
 #include <algorithm>
 #include <array>
-#include <bit>
 #include <cfloat>
 #include <mutex>
 
+#include "common/guest_float.h"
 #include "common/image.h"
 #include "kernel/memory.h"
 #include "xdk/hle.h"
@@ -22,6 +22,7 @@ PPC_EXTERN_FUNC(GUEST_ORIG(Game_DrawFlares));
 namespace {
 
 using cod3::ByImage;
+using cod3::StoreFloat;
 
 constexpr uint32_t kCreateQuery = ByImage(0x822ED158, 0x822BBE78);  // (device, type, count)
 constexpr uint32_t kIssueQuery = ByImage(0x822ED390, 0x822BC0B0);   // (query, 2 begins, 1 ends)
@@ -93,9 +94,9 @@ void DrawMark(PPCContext& ctx, uint32_t vertices, const Flare& f) {
         float x = f.x + (i & 1 ? 1 : -1);
         float y = f.y + (i & 2 ? 1 : -1);
         uint32_t v = vertices + i * kVertexDwords * 4;
-        W32(v, std::bit_cast<uint32_t>(x / (kWidth / 2) - 1));
-        W32(v + 4, std::bit_cast<uint32_t>(1 - y / (kHeight / 2)));
-        W32(v + 8, std::bit_cast<uint32_t>(f.depth));
+        StoreFloat(v, x / (kWidth / 2) - 1);
+        StoreFloat(v + 4, 1 - y / (kHeight / 2));
+        StoreFloat(v + 8, f.depth);
     }
     CallGuest(ctx, kDrawVertices, {kTriangleStrip, 4, vertices, kVertexFormat});
 }

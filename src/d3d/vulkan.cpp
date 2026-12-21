@@ -25,6 +25,7 @@
 #include <filesystem>
 #include <fstream>
 #include <functional>
+#include <initializer_list>
 #include <map>
 #include <mutex>
 #include <shared_mutex>
@@ -1020,6 +1021,8 @@ private:
     bool EnsurePassImage(Image& img, VkFormat format, uint32_t w, uint32_t h);
     bool Jittered(const State& s, const Bound& b) const;
     void BindMotion(const MotionHistory::Draw* last);
+    void DrawPass(VkPipeline pipeline, uint32_t w, uint32_t h, const VkDescriptorBufferInfo& constants,
+                  std::initializer_list<VkImageView> views);
     bool TaaPass(Pass pass, Image& out, VkImageView view, VkFormat format, const VkImageView src[3], const float* p,
                  uint32_t floats);
     bool CompleteMotion(Target& depth, const DrawConstants& d);
@@ -2964,7 +2967,7 @@ VkPipeline VulkanBackend::EnsurePass(Pass p, VkFormat format, uint32_t samples, 
     if (p >= Pass::SsaoOcclusion) body = SsaoSource(ms_depth, false);
     if (p == Pass::Motion) body = kMotionHlsl;
     if (p == Pass::Taa) body = kTaaHlsl;
-    if (p == Pass::Cas) body = CasSource();
+    if (p == Pass::Cas) body = kCasHlsl;
     auto module = [&](const std::string& src, const wchar_t* profile) {
         uint64_t hash = Hash64(src.data(), src.size(), uint64_t(profile[0]));
         VkShaderModule& m = pass_modules_[hash];
@@ -4686,7 +4689,6 @@ void VulkanBackend::Ssao(Target& rt, Target& ds) {
     std::memcpy(cb.cpu, p, sizeof(p));
     bool ms = ds.samples > 1;
     VkDescriptorBufferInfo buffer{cb.buffer, cb.offset, sizeof(p)};
-    VkRect2D sc{{0, 0}, {w, h}};
     Image* targets[3] = {&ao_[0], &ao_[1], &rt.img};
     Pass raw = cod3::Get().ambient_occlusion == 2 ? Pass::SsaoGtao : Pass::SsaoOcclusion;
     const Pass passes[3] = {raw, Pass::SsaoBlurX, Pass::SsaoBlurY};
@@ -4699,24 +4701,7 @@ void VulkanBackend::Ssao(Target& rt, Target& ds) {
         Transition(ds.img, kReadOnly);
         Transition(occlusion, kReadOnly);
         BeginRendering(dst, dst.attach);
-        vkCmdBindPipeline(Cmd(), VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
-        SetViewport(0, 0, float(w), float(h));
-        vkCmdSetScissor(Cmd(), 0, 1, &sc);
-        VkDescriptorImageInfo views[2] = {{VK_NULL_HANDLE, ds.img.view, kReadOnly},
-                                          {VK_NULL_HANDLE, occlusion.view, kReadOnly}};
-        VkWriteDescriptorSet wr[2] = {};
-        for (VkWriteDescriptorSet& x : wr) x.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-        wr[0].dstBinding = 1;
-        wr[0].descriptorCount = 1;
-        wr[0].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
-        wr[0].pBufferInfo = &buffer;
-        wr[1].dstBinding = kSpirvPassTexture;
-        wr[1].descriptorCount = 2;
-        wr[1].descriptorType = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE;
-        wr[1].pImageInfo = views;
-        vkCmdPushDescriptorSetKHR(Cmd(), VK_PIPELINE_BIND_POINT_GRAPHICS, pass_layout_, 0, 2, wr);
-        vkCmdDraw(Cmd(), 4, 1, 0, 0);
-        Unbind();
+        DrawPass(pipeline, w, h, buffer, {ds.img.view, occlusion.view});
     }
 }
 
@@ -4807,6 +4792,37 @@ void VulkanBackend::BindMotion(const MotionHistory::Draw* last) {
     BindBuffer(kCbMotion, &motion_.consts[last ? 1 : 0], sizeof(MotionConstants));
 }
 
+// over the whole w x h of the open target: constants at b1, up to three views from t0, s0 linear and s1 point
+void VulkanBackend::DrawPass(VkPipeline pipeline, uint32_t w, uint32_t h, const VkDescriptorBufferInfo& constants,
+                             std::initializer_list<VkImageView> views) {
+    vkCmdBindPipeline(Cmd(), VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
+    SetViewport(0, 0, float(w), float(h));
+    VkRect2D sc{{0, 0}, {w, h}};
+    vkCmdSetScissor(Cmd(), 0, 1, &sc);
+    VkDescriptorImageInfo images[3];
+    uint32_t count = 0;
+    for (VkImageView v : views) images[count++] = {VK_NULL_HANDLE, v, kReadOnly};
+    VkDescriptorImageInfo samplers[2] = {{linear_, VK_NULL_HANDLE, VK_IMAGE_LAYOUT_UNDEFINED},
+                                         {point_, VK_NULL_HANDLE, VK_IMAGE_LAYOUT_UNDEFINED}};
+    VkWriteDescriptorSet writes[3] = {};
+    for (VkWriteDescriptorSet& x : writes) x.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+    writes[0].dstBinding = 1;
+    writes[0].descriptorCount = 1;
+    writes[0].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+    writes[0].pBufferInfo = &constants;
+    writes[1].dstBinding = kSpirvPassTexture;
+    writes[1].descriptorCount = count;
+    writes[1].descriptorType = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE;
+    writes[1].pImageInfo = images;
+    writes[2].dstBinding = kSpirvPassSampler;
+    writes[2].descriptorCount = 2;
+    writes[2].descriptorType = VK_DESCRIPTOR_TYPE_SAMPLER;
+    writes[2].pImageInfo = samplers;
+    vkCmdPushDescriptorSetKHR(Cmd(), VK_PIPELINE_BIND_POINT_GRAPHICS, pass_layout_, 0, 3, writes);
+    vkCmdDraw(Cmd(), 4, 1, 0, 0);
+    Unbind();
+}
+
 // a pass over the whole of out by its view of format: p at b1, src from t0, s0 linear
 bool VulkanBackend::TaaPass(Pass pass, Image& out, VkImageView view, VkFormat format, const VkImageView src[3],
                             const float* p, uint32_t floats) {
@@ -4816,32 +4832,8 @@ bool VulkanBackend::TaaPass(Pass pass, Image& out, VkImageView view, VkFormat fo
     if (!pipeline || !cb.cpu) return false;
     std::memcpy(cb.cpu, p, size);
     VkDescriptorBufferInfo buffer{cb.buffer, cb.offset, size};
-    VkDescriptorImageInfo views[3];
-    for (int i = 0; i < 3; i++) views[i] = {VK_NULL_HANDLE, src[i], kReadOnly};
-    VkDescriptorImageInfo samplers[2] = {{linear_, VK_NULL_HANDLE, VK_IMAGE_LAYOUT_UNDEFINED},
-                                         {point_, VK_NULL_HANDLE, VK_IMAGE_LAYOUT_UNDEFINED}};
-    VkRect2D sc{{0, 0}, {out.w, out.h}};
     BeginRendering(out, view);
-    vkCmdBindPipeline(Cmd(), VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
-    SetViewport(0, 0, float(out.w), float(out.h));
-    vkCmdSetScissor(Cmd(), 0, 1, &sc);
-    VkWriteDescriptorSet w[3] = {};
-    for (VkWriteDescriptorSet& x : w) x.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-    w[0].dstBinding = 1;
-    w[0].descriptorCount = 1;
-    w[0].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
-    w[0].pBufferInfo = &buffer;
-    w[1].dstBinding = kSpirvPassTexture;
-    w[1].descriptorCount = 3;
-    w[1].descriptorType = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE;
-    w[1].pImageInfo = views;
-    w[2].dstBinding = kSpirvPassSampler;
-    w[2].descriptorCount = 2;
-    w[2].descriptorType = VK_DESCRIPTOR_TYPE_SAMPLER;
-    w[2].pImageInfo = samplers;
-    vkCmdPushDescriptorSetKHR(Cmd(), VK_PIPELINE_BIND_POINT_GRAPHICS, pass_layout_, 0, 3, w);
-    vkCmdDraw(Cmd(), 4, 1, 0, 0);
-    Unbind();
+    DrawPass(pipeline, out.w, out.h, buffer, {src[0], src[1], src[2]});
     return true;
 }
 
@@ -5011,9 +5003,6 @@ VkImageView VulkanBackend::Smaa(Image& src) {
                                       {smaa_[0].view, smaa_lut_[0].view, smaa_lut_[1].view},
                                       {source, smaa_[1].view, source}};
     VkDescriptorBufferInfo buffer{cb.buffer, cb.offset, sizeof(p)};
-    VkDescriptorImageInfo samplers[2] = {{linear_, VK_NULL_HANDLE, VK_IMAGE_LAYOUT_UNDEFINED},
-                                         {point_, VK_NULL_HANDLE, VK_IMAGE_LAYOUT_UNDEFINED}};
-    VkRect2D sc{{0, 0}, {src.w, src.h}};
     for (uint32_t i = 0; i < kSmaaTargets; i++) {
         VkPipeline pipeline = EnsurePass(Pass(uint32_t(Pass::SmaaEdges) + i), kSmaaFormats[i]);
         if (!pipeline) return VK_NULL_HANDLE;
@@ -5021,28 +5010,7 @@ VkImageView VulkanBackend::Smaa(Image& src) {
         // edge detection discards where it finds none
         smaa_[i].layout = VK_IMAGE_LAYOUT_UNDEFINED;
         ClearSwapImage(smaa_[i], 0);
-        vkCmdBindPipeline(Cmd(), VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
-        SetViewport(0, 0, float(src.w), float(src.h));
-        vkCmdSetScissor(Cmd(), 0, 1, &sc);
-        VkDescriptorImageInfo views[3];
-        for (int k = 0; k < 3; k++) views[k] = {VK_NULL_HANDLE, inputs[i][k], kReadOnly};
-        VkWriteDescriptorSet w[3] = {};
-        for (VkWriteDescriptorSet& x : w) x.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-        w[0].dstBinding = 1;
-        w[0].descriptorCount = 1;
-        w[0].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
-        w[0].pBufferInfo = &buffer;
-        w[1].dstBinding = kSpirvPassTexture;
-        w[1].descriptorCount = 3;
-        w[1].descriptorType = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE;
-        w[1].pImageInfo = views;
-        w[2].dstBinding = kSpirvPassSampler;
-        w[2].descriptorCount = 2;
-        w[2].descriptorType = VK_DESCRIPTOR_TYPE_SAMPLER;
-        w[2].pImageInfo = samplers;
-        vkCmdPushDescriptorSetKHR(Cmd(), VK_PIPELINE_BIND_POINT_GRAPHICS, pass_layout_, 0, 3, w);
-        vkCmdDraw(Cmd(), 4, 1, 0, 0);
-        Unbind();
+        DrawPass(pipeline, src.w, src.h, buffer, {inputs[i][0], inputs[i][1], inputs[i][2]});
     }
     Transition(smaa_[2], kReadOnly);
     return smaa_[2].view;

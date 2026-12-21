@@ -1,8 +1,8 @@
 // Smoke and dust are drawn into a buffer of their own and laid over the frame through a filter made for the
 // console's pixels: it blurs the buffer and only spares what stands in front on every other pixel. At a higher
 // resolution that leaves a rim around characters, so the buffer is laid over as it was drawn.
-#include <bit>
 
+#include "common/guest_float.h"
 #include "kernel/memory.h"
 #include "xdk/hle.h"
 
@@ -39,6 +39,6 @@ PPC_FUNC(sub_820CFBC8) {
 // (device, first, values, count): pixel shader constants; the pass sets 0 and 1
 PPC_FUNC(sub_822E6040) {
     bool both = uint32_t(ctx.r[4]) == 0 && uint32_t(ctx.r[6]) >= 2;
-    if (t_laying && both) W32(uint32_t(ctx.r[5]) + kConstantBytes, std::bit_cast<uint32_t>(kCopyScale));
+    if (t_laying && both) cod3::StoreFloat(uint32_t(ctx.r[5]) + kConstantBytes, kCopyScale);
     __imp__sub_822E6040(ctx, base);
 }

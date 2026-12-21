@@ -1,13 +1,5 @@
 #include "common/console.h"
 
-#ifndef WIN32_LEAN_AND_MEAN
-#define WIN32_LEAN_AND_MEAN
-#endif
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-#include <windows.h>
-
 #include <algorithm>
 #include <atomic>
 #include <cctype>
@@ -23,6 +15,7 @@
 #include "common/menu.h"
 #include "common/panel_colors.h"
 #include "common/settings.h"
+#include "common/win32.h"
 
 namespace cod3::console {
 

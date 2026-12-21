@@ -2,14 +2,6 @@
 // The game's bars take no mouse, this one is dragged.
 #include "common/menu_slider.h"
 
-#ifndef WIN32_LEAN_AND_MEAN
-#define WIN32_LEAN_AND_MEAN
-#endif
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-#include <windows.h>
-
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -19,16 +11,18 @@
 
 #include "common/aspect.h"
 #include "common/menu.h"
+#include "common/menu_parts.h"
 #include "common/mouse.h"
 #include "common/panel_rows.h"
-#include "kernel/memory.h"
-#include "xdk/hle.h"
+#include "common/win32.h"
 
 using kernel::CallGuest;
 using kernel::R32;
 using kernel::W32;
 
 namespace {
+
+using cod3::CallSlot;
 
 constexpr uint32_t kFillBar = 0x824CCCA8;  // (page, picture, value) f1 the most
 constexpr double kFull = 100;
@@ -39,50 +33,20 @@ constexpr float kGrabMargin = 4;
 constexpr uint32_t kShow = 0x3C;
 constexpr uint32_t kMoveBy = 0xC8;  // (x, y)
 
-// its quads: four vertices of x, y, u, v and colour
-constexpr uint32_t kQuads = 0x20;
-constexpr uint32_t kQuadCount = 0x28;
-constexpr uint32_t kVertices = 0x10;
-constexpr uint32_t kVertexBytes = 20;
-
 using Pictures = std::array<uint32_t, 3>;  // edge, track, fill
 std::unordered_map<uint32_t, Pictures> g_sliders;  // by panel
 uint32_t g_shown = 0;  // the panel showing one
 bool g_button = false;  // the mouse's, last frame
 bool g_dragging = false;
 
-struct Rect {
-    float left, top, right, bottom;
-};
-
-void CallSlot(PPCContext& ctx, uint32_t object, uint32_t slot, uint32_t value = 0) {
-    CallGuest(ctx, R32(R32(object) + slot), {object, value});
-}
-
-uint32_t Vertex(uint32_t picture, uint32_t quad, uint32_t vertex) {
-    return R32(R32(picture + kQuads) + quad * 4) + kVertices + vertex * kVertexBytes;
-}
-
-Rect Bounds(uint32_t picture) {
-    uint32_t first = Vertex(picture, 0, 0);
-    Rect out{GF(first), GF(first + 4), GF(first), GF(first + 4)};
-    for (uint32_t v = 1; v < 4; v++) {
-        uint32_t at = Vertex(picture, 0, v);
-        out.left = std::min(out.left, GF(at));
-        out.top = std::min(out.top, GF(at + 4));
-        out.right = std::max(out.right, GF(at));
-        out.bottom = std::max(out.bottom, GF(at + 4));
-    }
-    return out;
-}
-
 // the pause menu's three tracks are one picture, the other two shrink to nothing
 void KeepFirstQuad(uint32_t picture) {
-    for (uint32_t q = 1; q < R32(picture + kQuadCount); q++) {
-        uint32_t first = Vertex(picture, q, 0);
+    for (uint32_t q = 1; q < cod3::QuadCount(picture); q++) {
+        uint32_t first = cod3::QuadVertex(picture, q, 0);
         for (uint32_t v = 1; v < 4; v++) {
-            W32(Vertex(picture, q, v), R32(first));
-            W32(Vertex(picture, q, v) + 4, R32(first + 4));
+            uint32_t at = cod3::QuadVertex(picture, q, v);
+            W32(at, R32(first));
+            W32(at + 4, R32(first + 4));
         }
     }
 }
@@ -111,7 +75,7 @@ void cod3::PlaceSlider(PPCContext& ctx, uint32_t panel, const SliderParts& parts
     const Pictures& pictures = Ensure(ctx, panel, parts);
     for (uint32_t picture : pictures) {
         if (!picture) return;
-        Rect at = Bounds(picture);
+        Bounds at = QuadBounds(picture, 0);
         ctx.f[1] = 0;
         ctx.f[2] = y - (at.top + at.bottom) / 2;
         CallSlot(ctx, picture, kMoveBy);
@@ -141,7 +105,7 @@ int cod3::DraggedSlider(uint32_t panel) {
     if (!at || !pictures) return -1;
     // the panel's own place, before aspect.cpp fits it to the frame
     float x = kScreenCentre + (at->x - kScreenCentre) / float(FitScale());
-    Rect bar = Bounds((*pictures)[1]);
+    Bounds bar = QuadBounds((*pictures)[1], 0);
     if (pressed) {
         bool across = x >= bar.left - kGrabMargin && x <= bar.right + kGrabMargin;
         g_dragging = across && at->y >= bar.top - kGrabMargin && at->y <= bar.bottom + kGrabMargin;

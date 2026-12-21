@@ -1,13 +1,13 @@
 #include "common/achievement_popup.h"
 
 #include <algorithm>
-#include <bit>
 #include <chrono>
 #include <deque>
 #include <string>
 
 #include "common/achievement_icons.h"
 #include "common/game_text.h"
+#include "common/guest_float.h"
 #include "common/image.h"
 #include "common/settings.h"
 #include "common/translations.h"
@@ -121,11 +121,11 @@ void AddQuad(PPCContext& ctx, const Box& box, uint32_t colour, double z, uint32_
     double ys[] = {box.y, box.y, box.y + box.height, box.y + box.height};
     for (uint32_t i = 0; i < 4; i++) {
         uint32_t corner = quad + i * kCornerBytes;
-        W32(corner, std::bit_cast<uint32_t>(float(xs[i])));
-        W32(corner + 4, std::bit_cast<uint32_t>(float(ys[i])));
+        cod3::StoreFloat(corner, float(xs[i]));
+        cod3::StoreFloat(corner + 4, float(ys[i]));
         W32(corner + kCornerColour, colour);
     }
-    W32(quad + kQuadZ, std::bit_cast<uint32_t>(float(z)));
+    cod3::StoreFloat(quad + kQuadZ, float(z));
     W32(quad + kQuadTexture, texture);
     CallGuest(ctx, kAddQuad, {quad});
 }

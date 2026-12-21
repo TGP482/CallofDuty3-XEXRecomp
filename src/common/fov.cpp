@@ -1,9 +1,9 @@
 // The player's field of view in place of cg_fov's 65, and one of its own for the view weapon.
 #include <algorithm>
-#include <bit>
 #include <cmath>
 
 #include "common/aspect.h"
+#include "common/guest_float.h"
 #include "common/image.h"
 #include "common/play.h"
 #include "common/settings.h"
@@ -11,7 +11,6 @@
 #include "xdk/hle.h"
 
 using kernel::R32;
-using kernel::W32;
 
 PPC_EXTERN_FUNC(GUEST_ORIG(Game_ViewFov));
 PPC_EXTERN_FUNC(GUEST_ORIG(Game_FrameView));
@@ -50,8 +49,6 @@ constexpr uint32_t kModelEntity = 0xB0;  // null for the view weapon's
 bool g_fov_set = false;    // cg_fov holds the player's
 float g_cutscene = 0.0f;   // 0 in play, 1 in a cutscene, between the two while one turns into the other
 float g_gun_scale = 1.0f;  // how much larger the view weapon is drawn than the world's fov would
-
-void StoreFloat(uint32_t at, float v) { W32(at, std::bit_cast<uint32_t>(v)); }
 
 // a struggle frames its shot as a cutscene does; the grenade throw back looks as in play
 bool ConsoleView() { return InCutscene() || (InBattleAction() && !ReturningGrenade()); }

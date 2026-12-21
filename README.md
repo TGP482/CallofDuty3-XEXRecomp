@@ -1,6 +1,6 @@
 # Call of Duty 3 - XEX Recomp
 
-An unofficial native PC port of the Xbox 360 version of Call of Duty 3, with extended graphics options and other enhancements.
+An unofficial native PC port of the Xbox 360 version of Call of Duty 3, with extended graphics options, keyboard and mouse support, and other enhancements.
 
 This port was created using the [Xbox 360 XEX Recomp](https://github.com/TGP482/Xbox360XEX-Recomp) tool.
 
@@ -10,7 +10,7 @@ This port was created using the [Xbox 360 XEX Recomp](https://github.com/TGP482/
 ## Installation
 
 - Place your game files in the `assets` folder. This can be an ISO, or the extracted data files. The USA and Europe releases are supported.
-- Run `CoD3.exe`. The first start compiles the game's code for your PC, this only happens once.
+- Run `CoD3.exe`, or `CoD3mp.exe` for multiplayer, which can also be started from the main menu. The first start compiles the game's code for your PC, this only happens once.
 - Recomp settings can be adjusted in the in-game options menu while the game is running, or through the Settings overlay, which is opened with F10 by default.
 <img width="1920" height="1080" alt="{48C78169-0DBD-4450-A153-6131CB2A75D0}" src="https://github.com/user-attachments/assets/bd59b19c-12f5-42a5-a045-0efbf6ebd1c9" />
 
@@ -34,8 +34,8 @@ This port was created using the [Xbox 360 XEX Recomp](https://github.com/TGP482/
       <td width="50%"><img style="width:100%" src="https://github.com/user-attachments/assets/758d0417-6f6f-4a2c-a58f-a8462b9193b6"></td>
     </tr>
     <tr>
-      <td align="center">PC</td>
       <td align="center">Console</td>
+      <td align="center">PC</td>
     </tr>
   </table>
 </div>
@@ -45,22 +45,22 @@ This port was created using the [Xbox 360 XEX Recomp](https://github.com/TGP482/
 ### Graphics
 - **Renderer** - Choose between DirectX 12, DirectX 11 and Vulkan, which can be switched while the game is running.
 - **Shader Compilation** - Compiles the shaders and pipelines on the loading screens so gameplay never stutters, or asynchronously in the background.
-- **Anti Aliasing** - Enables 2x, 4x or 8x MSAA to smooth jagged edges while preserving a sharp image, or TAA or AMD FSR 3 in single player.
+- **Anti Aliasing** - Enables 2x, 4x or 8x MSAA to smooth jagged edges while preserving a sharp image, TAA or AMD FSR 3. TAA and AMD FSR 3 are only available in single player.
 - **Subpixel Morphological Antialiasing (SMAA)** - Enables SMAA to smooth jagged edges across the whole frame with a softer image. SMAA also smooths alpha-tested edges such as fences and foliage, and can be combined with MSAA.
 - **Anisotropic Filtering** - Forces the selected anisotropic filtering level on all textures.
-- **Ambient Occlusion** - Added screen space ambient occlusion support, soft contact shadows where surfaces meet.
+- **Ambient Occlusion** - Adds screen space ambient occlusion, creating soft contact shadows where surfaces meet. Choose between SSAO and GTAO.
 - **Draw Distance** - Keeps the world, characters, props, trees and grass at full detail and in view from further away, by up to 8x.
 - **Objective Glow** - Shows the pulsing gold glow on objectives such as weapons, explosives and radios.
-- **Shadows** - Toggles the shadows cast by characters and objects.
+- **Shadows** - Enables or disables the shadows cast by characters and objects.
 - **Number of Dynamic Lights** - Limits how many muzzle flashes, explosions and fires can light up the scene at once.
 - **Soften Smoke Edges** - Smooths out the hard lines where smoke meets walls, characters and weapons.
 - **Number of Corpses** - Sets how many bodies stay on the ground, from 3 up to 64.
-- **Grass** - Toggles the fields of grass.
-- **Depth of Field** - Toggles the background blur while aiming down the sights and in cutscenes.
+- **Grass** - Enables or disables the fields of grass.
+- **Depth of Field** - Enables or disables the depth of field effect while aiming down the sights and in cutscenes.
 
 ### Field of View
-- **Field of View** - Adjusts the base gameplay field of view.
-- **Viewmodel Field of View** - Adjusts the first-person viewmodel field of view without affecting the gameplay one.
+- **Field of View** - Sets the horizontal field of view during gameplay from 1 to 160 degrees, with 65 being the game's default. Cutscenes keep the original.
+- **Viewmodel Field of View** - Adjusts the first-person weapon and arms field of view.
 <div align="center">
   <table>
     <tr>
@@ -75,18 +75,18 @@ This port was created using the [Xbox 360 XEX Recomp](https://github.com/TGP482/
 </div>
 
 ### Input
-- **Mouse and Keyboard** - Full keyboard and mouse support with raw input.
-- **Controller** - Supports Xbox, PlayStation and Switch controllers, with hot plugging and rumble.
+- **Mouse and Keyboard** - Full keyboard and mouse support with raw input, adjustable sensitivity, inverted look and rebindable controls.
+- **Controller** - Controller with SDL3 support.
 - **Vibration Strength** - Scales the controller's vibration from 10% to 200%.
 - **Gyro Aiming** - Adds gyro aiming for controllers with motion sensors, such as the DualSense, DualShock 4 and Switch Pro Controller. Works together with the right stick.
 
 ### General
 - **Show Blood** - Shows blood when someone gets hit.
 - **Enable Console** - Restores the console and its commands, opened with the tilde key by default.
-- **Achievement Notification** - Enables or disables the popup shown when an achievement is unlocked.
+- **Achievement Notification** - Enables or disables the popup shown when an achievement is unlocked. Achievements are listed in Recomp Settings and can be reset from there.
 - **Skip Intros** - Skips the legal screen, the logos and the intro movie.
 - **Sprint** - Restores the sprint cut from single player, bound to Alt by default.
-- **Screenshots** - Saves the picture as a JPEG in the screenshots folder beside the exe.
+- **Screenshots** - Saves a screenshot into the `screenshots` folder beside the exe, bound to F12 by default.
 - **Pause On Focus Loss** - Pauses the game and its sound while the window is in the background or minimized.
 - **Language** - On the European release, choose between Automatic, which follows the Windows display language, French, Spanish and Italian.
 - **Audio Output** - Choose between Automatic, which follows the speakers set up in Windows, Mono, 2.0 Stereo and 5.1 Surround.
@@ -124,7 +124,13 @@ As the host, you must port forward the following ports on your router so other p
 ### Minimum
 - **OS**
   - Windows 10 64-bit
+- **CPU** with support for SSE4.2 and POPCNT
+  - Intel Nehalem (Intel Core 1st Generation)
+  - AMD Bulldozer (AMD FX series)
 - **GPU** with support for Direct3D 11, Direct3D 12 or Vulkan 1.3
+  - NVIDIA GeForce GT 630 (Kepler)
+  - AMD Radeon HD 7750
+  - Intel HD Graphics 510 (Skylake)
 
 ## Building
 
@@ -143,5 +149,3 @@ Run `build.bat`. The first build recompiles the game and takes a while. The exe 
 ## Credits
 
 - AMD FSR 3, built from the open source [AMD FSR SDK](https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK) under the MIT license. AMD, FSR and FidelityFX are trademarks of Advanced Micro Devices, Inc.
-- [Xbox 360 XEX Recomp](https://github.com/TGP482/Xbox360XEX-Recomp), the recompiler and runtime this is built on.
-- [toml++](https://github.com/marzer/tomlplusplus) for the configs, [Dear ImGui](https://github.com/ocornut/imgui) for the settings overlay and [SDL](https://github.com/libsdl-org/SDL) for the window, input and controllers.

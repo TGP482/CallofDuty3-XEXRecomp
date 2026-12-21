@@ -1,13 +1,5 @@
 #include "common/key_pad.h"
 
-#ifndef WIN32_LEAN_AND_MEAN
-#define WIN32_LEAN_AND_MEAN
-#endif
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-#include <windows.h>
-
 #include <algorithm>
 #include <atomic>
 #include <cmath>
@@ -22,6 +14,7 @@
 #include "common/mouse.h"
 #include "common/play.h"
 #include "common/settings.h"
+#include "common/win32.h"
 #include "core/input.h"
 #include "core/log.h"
 

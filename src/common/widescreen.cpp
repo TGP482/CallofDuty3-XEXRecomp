@@ -1,7 +1,7 @@
 // Keeps the crosshair's and the text's proportions on a wide screen. hud.cpp narrows the text as it is drawn.
-#include <bit>
 
 #include "common/aspect.h"
+#include "common/guest_float.h"
 #include "common/image.h"
 #include "common/settings.h"
 #include "common/sprint_meter.h"
@@ -74,7 +74,7 @@ void NarrowPicture(uint32_t quad) {
     }
     for (uint32_t i = 0; i < 4; i++) {
         uint32_t x = quad + i * kCornerBytes;
-        W32(x, std::bit_cast<uint32_t>(centre + (GF(x) - centre) * g_narrow));
+        StoreFloat(x, centre + (GF(x) - centre) * g_narrow);
     }
 }
 
@@ -84,8 +84,8 @@ void PastEdges(uint32_t quad) {
     for (uint32_t i = 0; i < 4; i++) {
         uint32_t x = quad + i * kCornerBytes;
         uint32_t y = x + 4;
-        if (GF(x) == 0.0f) W32(x, std::bit_cast<uint32_t>(-1.0f));
-        if (GF(y) == 0.0f) W32(y, std::bit_cast<uint32_t>(-1.0f));
+        if (GF(x) == 0.0f) StoreFloat(x, -1.0f);
+        if (GF(y) == 0.0f) StoreFloat(y, -1.0f);
     }
 }
 
