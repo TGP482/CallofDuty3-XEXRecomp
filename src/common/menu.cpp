@@ -28,6 +28,7 @@
 #include "common/settings.h"
 #include "common/translations.h"
 #include "common/win32.h"
+#include "core/diag.h"
 #include "core/input.h"
 #include "d3d/fsr.h"
 #include "gpu/backend.h"
@@ -304,8 +305,8 @@ constexpr int kControlsPage = 1;
 constexpr int kExtendedPage = 2;
 constexpr int kDebugPage = 3;
 
-// the debug page is single player's
-int PageCount() { return kMultiplayer ? kDebugPage : int(std::size(kPages)); }
+// the debug page is for debug builds, and single player's
+int PageCount() { return diag::kDebug && !kMultiplayer ? int(std::size(kPages)) : kDebugPage; }
 
 bool DisplayRow(int id) { return id == kMonitor || id == kDisplayMode || id == kResolution; }
 

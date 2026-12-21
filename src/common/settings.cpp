@@ -7,6 +7,7 @@
 #include <toml++/toml.hpp>
 
 #include "common/keys.h"
+#include "core/diag.h"
 
 namespace cod3 {
 
@@ -58,8 +59,11 @@ void LoadSettings(const void* table) {
     s.smooth_mouse = t["smooth_mouse"].value_or(s.smooth_mouse);
     float sensitivity = t["mouse_sensitivity"].value_or(s.mouse_sensitivity);
     s.mouse_sensitivity = std::clamp(sensitivity, kMinSensitivity, kMaxSensitivity);
-    s.invincibility = t["invincibility"].value_or(s.invincibility);
-    s.infinite_ammo = t["infinite_ammo"].value_or(s.infinite_ammo);
+    // no page turns them off in a release build
+    if (diag::kDebug) {
+        s.invincibility = t["invincibility"].value_or(s.invincibility);
+        s.infinite_ammo = t["infinite_ammo"].value_or(s.infinite_ammo);
+    }
     keys::Load(table);
 }
 

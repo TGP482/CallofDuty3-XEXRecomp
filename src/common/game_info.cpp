@@ -6,6 +6,8 @@
 #include "common/menu.h"
 #include "common/mouse.h"
 #include "common/settings.h"
+#include "common/win32.h"
+#include "core/diag.h"
 #include "core/input.h"
 
 const app::GameInfo app::kGame = {
@@ -29,6 +31,11 @@ const app::GameInfo app::kGame = {
     .loaded = nullptr,
     .window = cod3::MouseWindow,
     .message = [](void* hwnd, uint32_t msg, uintptr_t wp, intptr_t lp, intptr_t* result) {
+        // F3's frame capture and thread dump are for debug builds
+        if (!diag::kDebug && msg == WM_KEYDOWN && wp == VK_F3) {
+            *result = 0;
+            return true;
+        }
         return cod3::MenuMessage(hwnd, msg, wp, lp, result) || cod3::MouseMessage(hwnd, msg, wp, lp, result);
     },
     .ui = cod3::DrawUi,
