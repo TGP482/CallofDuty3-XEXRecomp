@@ -217,6 +217,8 @@ Game_PlaceRider                      = 0x825792F0  # (entity) on its parent's ta
 Game_PlaceVehicle                    = 0x82561B20  # (entity, origin, angles, velocity)
 Game_ShowAnswer                      = 0x824D50C8  # (box, answer) lights it
 Game_SoundNameHash                   = 0x8212A0E8  # (sound id)
+# lookups by name on job threads, in src/common: pack_stack.cpp
+Game_PackStack                       = 0x8246F0F8  # (packs)
 # the level scripts' threads, in src/common: script_threads.cpp
 Game_RunScript                       = 0x823911E8  # (script) its first turn, on its own part of the stack
 
