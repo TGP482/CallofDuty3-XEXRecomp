@@ -235,11 +235,13 @@ Game_PlaceRider                      = 0x8254ED68  # (entity) on its parent's ta
 Game_PlaceVehicle                    = 0x82541DE8  # (entity, origin, angles, velocity)
 Game_ShowAnswer                      = 0  # (box, answer) lights it
 Game_SoundNameHash                   = 0x82118560  # (sound id)
+# the level scripts' threads, in src/common: script_threads.cpp
+Game_RunScript                       = 0x823C0B98  # (script) its first turn, on its own part of the stack
 
 [data]
 
-# the level scripts' threads, in src/game/script_threads.cpp: the runner's jump into a waiting script, then the longjmp
-# that ends every wait
+# the level scripts' threads, in src/common/script_threads.cpp: the runner's jump into a waiting script, then the
+# longjmp that ends every wait
 [[hook]]
 at = 0x824A6480
 call = "ResumeScript"
