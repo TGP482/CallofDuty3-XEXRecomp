@@ -41,6 +41,7 @@ This port was created using the [Xbox 360 XEX Recomp](https://github.com/TGP482/
 </div>
 
 - **Hit Indicator** - Shows the red marker pointing at whoever hit you.
+- **Letterbox** - Shows the black bars during cutscenes.
 
 ### Graphics
 - **Renderer** - Choose between DirectX 12, DirectX 11 and Vulkan, which can be switched while the game is running.
@@ -78,6 +79,7 @@ This port was created using the [Xbox 360 XEX Recomp](https://github.com/TGP482/
 - **Mouse and Keyboard** - Full keyboard and mouse support with raw input, adjustable sensitivity, inverted look and rebindable controls.
 - **Controller** - Controller with SDL3 support.
 - **Vibration Strength** - Scales the controller's vibration from 10% to 200%.
+- **Look Acceleration** - Speeds up the turn while the right stick is held at full tilt, and eases it in while aiming down the sights.
 - **Gyro Aiming** - Adds gyro aiming for controllers with motion sensors, such as the DualSense, DualShock 4 and Switch Pro Controller. Works together with the right stick.
 
 ### General

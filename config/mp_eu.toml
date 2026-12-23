@@ -278,6 +278,12 @@ call = "FullVerticalTurn"
 after = true
 regs = ["f30"]
 
+# its acceleration, in the same file
+[[hook]]
+at = 0x8252B880
+call = "SkipLookAcceleration"
+on_true = 0x8252BA00
+
 # the music's share of the mix, in src/common/music_volume.cpp
 [[hook]]
 at = 0x821289E4

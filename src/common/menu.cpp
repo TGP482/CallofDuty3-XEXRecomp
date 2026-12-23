@@ -151,6 +151,7 @@ enum RowId {
     kColourBlind,
     kHudScale,
     kHitIndicator,
+    kLetterbox,
     kRenderer,
     kShaderCompilation,
     kAntiAliasing,
@@ -181,6 +182,7 @@ enum RowId {
     kPlayer3,
     kPlayer4,
     kVibration,
+    kLookAcceleration,
     kGyroAiming,
     kGyroSensitivity,
     kGyroAxis,
@@ -212,6 +214,7 @@ constexpr Row kSettingsRows[] = {
     {Kind::Value, kColourBlind, "COLOUR BLIND MODE"},
     {Kind::Value, kHudScale, "HUD SCALE"},
     {Kind::Value, kHitIndicator, "HIT INDICATOR"},
+    {Kind::Value, kLetterbox, "LETTERBOX", Image::Single},
     {Kind::Heading, -1, "GRAPHICS"},
     {Kind::Value, kRenderer, "RENDERER"},
     {Kind::Value, kShaderCompilation, "SHADER COMPILATION", Image::Single},
@@ -256,6 +259,7 @@ constexpr Row kSettingsRows[] = {
 constexpr Row kExtendedRows[] = {
     {Kind::Heading, -1, "GENERAL"},
     {Kind::Value, kVibration, "VIBRATION STRENGTH"},
+    {Kind::Value, kLookAcceleration, "LOOK ACCELERATION"},
     {Kind::Heading, -1, "GYRO"},
     {Kind::Value, kGyroAiming, "GYRO AIMING"},
     {Kind::Value, kGyroSensitivity, "GYRO SENSITIVITY"},
@@ -595,6 +599,7 @@ void StepRow(int id, int step, app::Settings& s, char (&text)[64]) {
         case kColourBlind: return StepName(g.colour_blind, kColourBlindNames, step, text);
         case kHudScale: return StepToggle(g.pc_hud, step, text, "PC", "CONSOLE");
         case kHitIndicator: return StepToggle(g.hit_indicator, step, text);
+        case kLetterbox: return StepToggle(g.letterbox, step, text);
         case kRenderer: return StepRenderer(s, step, text);
         case kShaderCompilation: return StepToggle(g.loading_shaders, step, text, "LOADING SCREENS", "ASYNC");
         case kAntiAliasing: return StepAntiAliasing(s, step, text);
@@ -626,6 +631,7 @@ void StepRow(int id, int step, app::Settings& s, char (&text)[64]) {
         case kPlayer3:
         case kPlayer4: return StepPlayer(s, id - kPlayer1, step, text);
         case kVibration: return StepVibration(step, text);
+        case kLookAcceleration: return StepToggle(g.look_acceleration, step, text);
         case kGyroAiming: return StepToggle(g.gyro.enabled, step, text);
         case kGyroSensitivity: return StepGyroSensitivity(step, text);
         case kGyroAxis: return StepName(g.gyro.axis, gyro::kAxisNames, step, text);
@@ -682,6 +688,7 @@ void RestoreDefaults() {
     Settings g;
     const Settings& now = Get();
     g.vibration_strength = now.vibration_strength;
+    g.look_acceleration = now.look_acceleration;
     g.gyro = now.gyro;
     g.invert_mouse = now.invert_mouse;
     g.free_look = now.free_look;
@@ -706,6 +713,7 @@ void SetDefaultControls() {
 void SetDefaultExtended() {
     const Settings def;
     Get().vibration_strength = def.vibration_strength;
+    Get().look_acceleration = def.look_acceleration;
     Get().gyro = def.gyro;
     Changed(false);
 }

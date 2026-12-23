@@ -25,6 +25,7 @@ struct Settings {
     uint32_t colour_blind = 0;  // off, protanopia, deuteranopia, tritanopia
     bool pc_hud = true;  // Call of Duty 2's PC layout
     bool hit_indicator = true;
+    bool letterbox = true;  // the black bars over cutscenes
     bool taa = false;  // in place of MSAA, sharpened by AMD CAS
     bool fsr = false;  // AMD FSR 3 in place of MSAA, the render resolution its input
     bool smaa = false;
@@ -47,6 +48,7 @@ struct Settings {
     bool sprint = false;
     uint32_t music_volume = kMaxMusicVolume;  // percent
     uint32_t vibration_strength = 100;  // percent of the game's rumble
+    bool look_acceleration = true;  // the right stick's
     gyro::Settings gyro;  // the controller's gyro turns the view, beside the right stick
     // Call of Duty 2's mouse options and their defaults
     bool invert_mouse = false;

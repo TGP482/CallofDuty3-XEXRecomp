@@ -24,6 +24,7 @@ void LoadSettings(const void* table) {
     s.colour_blind = std::min(t["colour_blind"].value_or(s.colour_blind), kColourBlindModes - 1);
     s.pc_hud = t["pc_hud"].value_or(s.pc_hud);
     s.hit_indicator = t["hit_indicator"].value_or(s.hit_indicator);
+    s.letterbox = t["letterbox"].value_or(s.letterbox);
     s.taa = t["taa"].value_or(s.taa);
     s.fsr = t["fsr"].value_or(s.fsr);
     s.smaa = t["smaa"].value_or(s.smaa);
@@ -48,6 +49,7 @@ void LoadSettings(const void* table) {
     s.music_volume = std::min(t["music_volume"].value_or(s.music_volume), kMaxMusicVolume);
     uint32_t vibration = t["vibration_strength"].value_or(s.vibration_strength);
     s.vibration_strength = std::clamp(vibration, kMinVibration, kMaxVibration);
+    s.look_acceleration = t["look_acceleration"].value_or(s.look_acceleration);
     uint32_t last_button = uint32_t(std::size(gyro::kButtonNames) - 1);
     s.gyro.enabled = t["gyro_aiming"].value_or(s.gyro.enabled);
     s.gyro.sensitivity = std::clamp(t["gyro_sensitivity"].value_or(s.gyro.sensitivity), 0.1f, 5.0f);
@@ -75,6 +77,7 @@ void SaveSettings(void* table) {
     t.insert_or_assign("colour_blind", s.colour_blind);
     t.insert_or_assign("pc_hud", s.pc_hud);
     t.insert_or_assign("hit_indicator", s.hit_indicator);
+    t.insert_or_assign("letterbox", s.letterbox);
     t.insert_or_assign("taa", s.taa);
     t.insert_or_assign("fsr", s.fsr);
     t.insert_or_assign("smaa", s.smaa);
@@ -97,6 +100,7 @@ void SaveSettings(void* table) {
     t.insert_or_assign("sprint", s.sprint);
     t.insert_or_assign("music_volume", int64_t(s.music_volume));
     t.insert_or_assign("vibration_strength", int64_t(s.vibration_strength));
+    t.insert_or_assign("look_acceleration", s.look_acceleration);
     t.insert_or_assign("gyro_aiming", s.gyro.enabled);
     t.insert_or_assign("gyro_sensitivity", std::round(s.gyro.sensitivity * 10.0) / 10.0);
     t.insert_or_assign("gyro_axis", int64_t(s.gyro.axis));
