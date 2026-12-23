@@ -27,6 +27,7 @@ constexpr int kPadStick = 16000;
 constexpr float kFullStick = 32767.0f;
 constexpr uint64_t kWheelTapMs = 50;  // a notch holds the d-pad this long, then lets go as long
 constexpr float kStickCounts = 200.0f;  // mouse counts from the virtual stick's centre to its edge
+constexpr float kSwingCounts = 40.0f;  // the same while swinging it, so a short shake counts
 constexpr float kRowSpringMs = 100.0f;  // rowing: the stick springs back, so it points where the mouse swings
 constexpr float kMortarTurnsPerMs = 3.0f / 1000;  // the mortar: A or D held spins the left stick round this fast
 
@@ -168,8 +169,9 @@ void BattleSticks(input::Pad& pad) {
         mouse_x *= keep;
         mouse_y *= keep;
     }
-    mouse_x += m.x / kStickCounts;
-    mouse_y -= m.y / kStickCounts;
+    float counts = SwingingStick() ? kSwingCounts : kStickCounts;
+    mouse_x += m.x / counts;
+    mouse_y -= m.y / counts;
     float reach = std::max(std::hypot(mouse_x, mouse_y), 1.0f);
     mouse_x /= reach;
     mouse_y /= reach;

@@ -60,6 +60,8 @@ constexpr uint32_t kSingleButton = 1;
 constexpr uint32_t kButtonIndex = 0x5C;
 constexpr uint32_t kButtonNames = 0x825D1268;
 constexpr uint32_t kButtonsInTurn = 0x8206C9B8;  // vtable
+constexpr uint32_t kStickUpAndDown = 0x8206CA0C;  // vtable
+constexpr uint32_t kStickLeftAndRight = 0x8206CA28;  // vtable
 constexpr uint32_t kButtonScript = 0x10;
 constexpr uint32_t kScriptFirst = 1004;
 constexpr uint32_t kScriptSecond = 1008;
@@ -165,6 +167,11 @@ bool Rowing() {
 bool AimingMortar() {
     uint32_t state = ActionState();
     return state && R32(state) == kMortarState;
+}
+
+bool SwingingStick() {
+    uint32_t button = ActionButton();
+    return button && (R32(button) == kStickUpAndDown || R32(button) == kStickLeftAndRight);
 }
 
 bool InCutscene() { return R8(kSceneCamera) && !InBattleAction(); }
