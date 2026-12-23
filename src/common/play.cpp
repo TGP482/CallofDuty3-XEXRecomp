@@ -37,12 +37,13 @@ constexpr uint32_t kSceneCamera = ByImage(0x829C91A3, 0x82B5544A);  // a byte, a
 
 // FEMenuSystem
 constexpr uint32_t kFrontEnd = ByImage(0x82A8DF48, 0x82C6B218);
-constexpr uint32_t kInGameMenus = kFrontEnd + 4;
+constexpr uint32_t kInGameMenus = ByImage(0x82A8DF4C, 0x82C6B2CC);  // multiplayer has one for each client
+constexpr uint32_t kAfterMatchMenus = 0x82C6B2DC;  // multiplayer's
 constexpr uint32_t kMenuList = 0x04;
-constexpr uint32_t kMenuIndex = 0x0C;
-constexpr uint32_t kMenuShown = 0x1C;  // a byte per client
-constexpr uint32_t kObjectiveMenu = 3;  // shown over the game, which goes on
-constexpr uint32_t kTitleMenu = ByImage(0x82071724, 0x82071EEC);  // vtable
+constexpr uint32_t kMenuIndex = ByImage(0x0C, 0x1C);  // below 0 for none
+constexpr uint32_t kMenuShown = ByImage(0x1C, 0x2A);  // a byte, in single player one per client
+constexpr uint32_t kObjectiveMenu = ByImage(3, 9);  // or the scoreboard, shown over the game, which goes on
+constexpr uint32_t kTitleMenu = ByImage(0x82071724, 0x82083F3C);  // vtable
 
 constexpr uint32_t kActions = ByImage(0x82A59DA0, 0x82C37070);  // a pointer per client
 constexpr uint32_t kActionState = 0x04;
@@ -91,7 +92,15 @@ uint32_t ActionButton() {
     return state ? R32(state + kStateButton) : 0;
 }
 
+bool MultiplayerMenuOnScreen() {
+    uint32_t menus = R32(kInGameMenus + ClientIndex() * 4);
+    if (menus && R8(menus + kMenuShown)) return R32(menus + kMenuIndex) != kObjectiveMenu;
+    uint32_t after_match = R32(kAfterMatchMenus);
+    return after_match && R8(after_match + kMenuShown);
+}
+
 bool MenuOnScreen() {
+    if (kMultiplayer) return MultiplayerMenuOnScreen();
     uint32_t menus = R32(kInGameMenus);
     if (menus && R8(menus + kMenuShown + ClientIndex())) return R32(menus + kMenuIndex) != kObjectiveMenu;
     return R32(kKeyCatchers) & kCatchMenu;
@@ -126,7 +135,7 @@ bool MoviePlaying() { return R32(kMoviePlayer) != 0; }
 
 bool AtTitle() {
     uint32_t menus = R32(kFrontEnd);
-    if (!menus || !R32(menus + kMenuList)) return false;
+    if (!menus || !R32(menus + kMenuList) || int32_t(R32(menus + kMenuIndex)) < 0) return false;
     uint32_t menu = R32(R32(menus + kMenuList) + R32(menus + kMenuIndex) * 4);
     return menu && R32(menu) == kTitleMenu;
 }
