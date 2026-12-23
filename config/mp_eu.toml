@@ -158,6 +158,36 @@ Game_WeaponSway                      = 0x82457610  # (out x, out y)
 Game_WorldHeads                      = 0x82507DE0  # (widget) icons over the world
 Game_WorldItems                      = 0x824F92C0  # (widget) icons over the world
 Game_WorldObjectives                 = 0x824F98A0  # (widget) icons over the world
+# the recomp's rows and pages in the game's menus, in src/common: options_page.cpp, panel_rows.cpp and
+# menu_slider.cpp; in src/mp: options_menu.cpp, pause_menu.cpp and dialog.cpp
+Game_AddAnswer                       = 0x824DBD08  # (menu, text, callback), which returns whether the dialog closes
+Game_Alloc                           = 0x820DE6D8  # (bytes)
+Game_DeleteMenu                      = 0x82508560  # (menu) with its rows, the memory stays
+Game_FillQuad                        = 0x824D86C8  # (quad, unused, side), f1 share, f2 1, f3 scale
+Game_FindPanelPicture                = 0x824EE3C0  # (panel, name)
+Game_FindPanelText                   = 0x824EE2E8  # (panel, name)
+Game_Free                            = 0x820DE980  # (memory)
+Game_ListBox                         = 0x824FC508  # (list, lines, columns, rows, wraps) UIListBox
+Game_MakeMenu                        = 0x824E96F8  # (menu, menu system, rows, x, y, 8, 0) FEMenu
+Game_NewPicture                      = 0x824E1BA8  # (memory)
+Game_OpenDialog                      = 0x8250C150  # (dialogs, message, 0, 0, title, 1)
+Game_OptionsDown                     = 0x823EE200  # (options menu, port) MPProfileEditMenu
+Game_OptionsEnter                    = 0x82403338  # (options menu, menu before)
+Game_OptionsMenu                     = 0x823F6708  # (options menu, menu system)
+Game_OptionsPanel                    = 0x823DFC48  # (options menu, panel)
+Game_OptionsPick                     = 0x823D4BB8  # (options menu)
+Game_OptionsUp                       = 0x823EE2D0  # (options menu, port)
+Game_PauseEnter                      = 0x82398168  # (pause menu, menu before)
+Game_PauseMenu                       = 0x823AC4B0  # (pause menu, menu system)
+Game_PausePanel                      = 0x8239D708  # (pause menu, panel)
+Game_PausePick                       = 0x823B1F50  # (pause menu)
+Game_PauseSplitPanel                 = 0x8239D618  # (pause menu, panel) a split screen's
+Game_PushBack                        = 0x820BE788  # (vector, item pointer)
+Game_SelectAnswer                    = 0x824DC628  # (dialogs, answer)
+Game_SetListRow                      = 0x824E65D8  # (list, row, column, text)
+Game_ShowDialog                      = 0x820B4B10  # (dialogs)
+Game_SplitMenu                       = 0x823AC1C8  # (menu, menu system, rows) FESplitScreenMenu
+Game_StartSound                      = 0x824AFE28  # (handle out, entity, name, 0, 1 in multiplayer, 0, place, velocity)
 # graphics, general and vehicle controls, in src/common: draw_distance.cpp, shadows.cpp, dynamic_lights.cpp,
 # smoke_edges.cpp, grass.cpp, depth_of_field.cpp, flares.cpp, materials.cpp, particles.cpp, particle_steps.cpp,
 # blood.cpp, objective_glow.cpp, game_console.cpp and vehicles.cpp

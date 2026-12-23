@@ -54,8 +54,15 @@ uint32_t CopyPanelPicture(PPCContext& ctx, uint32_t panel, uint32_t from);
 
 // the menu's rows replaced by count empty ones, from its constructor before it makes them
 void MakeRoom(PPCContext& ctx, uint32_t menu, int count);
+uint32_t SwapRows(PPCContext& ctx, uint32_t menu, int count);  // the same, its own array is kept and returned
 
-// a copy of last a row lower, each part as far below it as it is below above; the menu's row index, labelled
+// a menu of count empty rows in the other one's system
+uint32_t MakeRowsMenu(PPCContext& ctx, uint32_t beside, int count, uint32_t style);
+void DeleteRowsMenu(PPCContext& ctx, uint32_t menu);
+
+// a copy of last a row lower, each part as far below it as it is below above
+PanelRow CopyRowBelow(PPCContext& ctx, uint32_t panel, const PanelRow& last, const PanelRow& above);
+// the same as the menu's row index, labelled
 PanelRow AddRowBelow(PPCContext& ctx, uint32_t menu, uint32_t panel, const PanelRow& last, const PanelRow& above,
                      uint32_t index, const char* label);
 

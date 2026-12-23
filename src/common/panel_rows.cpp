@@ -3,6 +3,7 @@
 
 #include <cstring>
 
+#include "common/image.h"
 #include "common/menu_parts.h"
 
 using kernel::CallGuest;
@@ -26,16 +27,14 @@ constexpr uint32_t kSetPictureAt = 0x9C;  // (x, y)
 constexpr uint32_t kPictureX = 0xAC;
 constexpr uint32_t kPictureY = 0xB0;
 constexpr uint32_t kCopyPicture = 0x48;  // (from)
-constexpr uint32_t kCloneText = 0x120;
+constexpr uint32_t kCloneText = ByImage(0x120, 0x130);
 
-constexpr uint32_t kFindText = 0x824D07D0;  // (panel, name)
-constexpr uint32_t kFindPicture = 0x824DFC70;
-constexpr uint32_t kAlloc = 0x820CC1D0;
-constexpr uint32_t kFree = 0x820CC468;
-constexpr uint32_t kNewPicture = 0x824C8498;  // (memory)
+constexpr uint32_t kSystem = 0x08;  // a menu's
+constexpr uint32_t kMenuBytes = ByImage(0x38, 0x4C);
+constexpr uint32_t kSetStyle = ByImage(0xBC, 0xD8);  // its vtable slot
+
 constexpr uint32_t kPictureBytes = 80;
 constexpr uint32_t kQuadCount = 0x28;  // a picture's
-constexpr uint32_t kPushBack = 0x820AF568;  // (vector, item pointer)
 // vectors of the panel's parts, which it draws and deletes
 constexpr uint32_t kPanelPictures = 0x0;
 constexpr uint32_t kPanelPictureCount = 0x8;
@@ -49,7 +48,7 @@ double PictureY(PPCContext& ctx, uint32_t picture) {
 void AddToPanel(PPCContext& ctx, uint32_t vector, uint32_t part) {
     static const uint32_t item = mem::AllocSystem(4);
     W32(item, part);
-    CallGuest(ctx, kPushBack, {vector, item});
+    CallGuest(ctx, SYM(Game_PushBack), {vector, item});
 }
 
 uint32_t CopyPictureBelow(PPCContext& ctx, uint32_t panel, uint32_t from, uint32_t above) {
@@ -73,9 +72,9 @@ bool cod3::OnPanel(uint32_t panel, uint32_t picture) {
 }
 
 uint32_t cod3::CopyPanelPicture(PPCContext& ctx, uint32_t panel, uint32_t from) {
-    uint32_t picture = uint32_t(CallGuest(ctx, kAlloc, {kPictureBytes}));
+    uint32_t picture = uint32_t(CallGuest(ctx, SYM(Game_Alloc), {kPictureBytes}));
     if (!picture) return 0;
-    CallGuest(ctx, kNewPicture, {picture});
+    CallGuest(ctx, SYM(Game_NewPicture), {picture});
     CallSlot(ctx, picture, kCopyPicture, from);
     AddToPanel(ctx, panel + kPanelPictures, picture);
     return picture;
@@ -89,33 +88,55 @@ double cod3::TextY(PPCContext& ctx, uint32_t text) {
 uint32_t cod3::QuadCount(uint32_t picture) { return R32(picture + kQuadCount); }
 
 uint32_t cod3::FindPanelText(PPCContext& ctx, uint32_t panel, const char* name) {
-    return uint32_t(CallGuest(ctx, kFindText, {panel, GuestText(name)}));
+    return uint32_t(CallGuest(ctx, SYM(Game_FindPanelText), {panel, GuestText(name)}));
 }
 
 uint32_t cod3::FindPanelPicture(PPCContext& ctx, uint32_t panel, const char* name) {
-    return uint32_t(CallGuest(ctx, kFindPicture, {panel, GuestText(name)}));
+    return uint32_t(CallGuest(ctx, SYM(Game_FindPanelPicture), {panel, GuestText(name)}));
+}
+
+uint32_t cod3::SwapRows(PPCContext& ctx, uint32_t menu, int count) {
+    uint32_t bytes = uint32_t(count) * 4;
+    uint32_t rows = uint32_t(CallGuest(ctx, SYM(Game_Alloc), {bytes}));
+    std::memset(kernel::HostPtr(rows), 0, bytes);
+    uint32_t before = R32(menu + kRows);
+    W32(menu + kRows, rows);
+    W16(menu + kRowCount, uint16_t(count));
+    return before;
 }
 
 void cod3::MakeRoom(PPCContext& ctx, uint32_t menu, int count) {
-    uint32_t bytes = uint32_t(count) * 4;
-    uint32_t rows = uint32_t(CallGuest(ctx, kAlloc, {bytes}));
-    std::memset(kernel::HostPtr(rows), 0, bytes);
-    CallGuest(ctx, kFree, {R32(menu + kRows)});
-    W32(menu + kRows, rows);
-    W16(menu + kRowCount, uint16_t(count));
+    CallGuest(ctx, SYM(Game_Free), {SwapRows(ctx, menu, count)});
 }
 
-cod3::PanelRow cod3::AddRowBelow(PPCContext& ctx, uint32_t menu, uint32_t panel, const PanelRow& last,
-                                 const PanelRow& above, uint32_t index, const char* label) {
+uint32_t cod3::MakeRowsMenu(PPCContext& ctx, uint32_t beside, int count, uint32_t style) {
+    uint32_t menu = uint32_t(CallGuest(ctx, SYM(Game_Alloc), {kMenuBytes}));
+    CallGuest(ctx, SYM(Game_MakeMenu), {menu, R32(beside + kSystem), uint32_t(count), 0x140, 0xF0, 8, 0});
+    CallSlot(ctx, menu, kSetStyle, style);
+    return menu;
+}
+
+void cod3::DeleteRowsMenu(PPCContext& ctx, uint32_t menu) {
+    CallGuest(ctx, SYM(Game_DeleteMenu), {menu});
+    CallGuest(ctx, SYM(Game_Free), {menu});
+}
+
+cod3::PanelRow cod3::CopyRowBelow(PPCContext& ctx, uint32_t panel, const PanelRow& last, const PanelRow& above) {
     PanelRow out;
     out.text = uint32_t(CallSlot(ctx, last.text, kCloneText));
     ctx.f[1] = TextY(ctx, last.text) * 2 - TextY(ctx, above.text);
     CallSlot(ctx, out.text, kSetTextY);
     AddToPanel(ctx, panel + kPanelTexts, out.text);  // as the game's rows, a menu's own text is placed by the menu
-    CallSlot(ctx, menu, kAddRow, index, out.text, 0);
-    CallSlot(ctx, RowAt(menu, int(index)), kSetRowText, GuestText(label));
     for (int i = 0; i < 2; i++) {
         if (last.pictures[i]) out.pictures[i] = CopyPictureBelow(ctx, panel, last.pictures[i], above.pictures[i]);
     }
+    return out;
+}
+
+cod3::PanelRow cod3::AddRowBelow(PPCContext& ctx, uint32_t menu, uint32_t panel, const PanelRow& last,
+                                 const PanelRow& above, uint32_t index, const char* label) {
+    PanelRow out = CopyRowBelow(ctx, panel, last, above);
+    CallSlot(ctx, menu, kAddRow, index, out.text, 0);
+    CallSlot(ctx, RowAt(menu, int(index)), kSetRowText, GuestText(label));
     return out;
 }

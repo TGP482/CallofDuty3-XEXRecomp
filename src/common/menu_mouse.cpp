@@ -193,6 +193,11 @@ void ForRowTexts(uint32_t menu, See see) {
             if (label) see(i, label, 0u);
             if (text) see(i, text, choice ? row : 0u);
         }
+        uint32_t values = RecompValues(menu);
+        for (int i = 0; values && i < RowCount(values); i++) {
+            uint32_t row = RowAt(values, i);
+            see(i, R32(row + kRowText), row);
+        }
         return;
     }
     int top = int(R32(list + kListTop));
@@ -239,15 +244,16 @@ std::optional<Target> FindRowText(uint32_t menu, ScreenPoint at) {
     std::optional<Target> found;
     ForRowTexts(menu, [&](int row, uint32_t text, uint32_t choice) {
         Box box = g_boxes[text];
+        bool recomps = choice && R32(choice) != kChoiceRow;
         for (uint32_t place : kChoiceArrows) {
-            uint32_t arrow = choice ? R32(choice + place) : 0;
+            uint32_t arrow = choice && !recomps ? R32(choice + place) : 0;
             if (!arrow) continue;
             box.left = std::min(box.left, DrawnBounds(arrow).left);
             box.right = std::max(box.right, DrawnBounds(arrow).right);
         }
-        if (!Contains(box, at, kRowMargin)) return;
+        if (!Contains(box, at, recomps ? kValueMargin : kRowMargin)) return;
         uint32_t side = at.x < (box.left + box.right) / 2 ? kButtonLeft : kButtonRight;
-        found = Target{row, choice ? side : kButtonA};
+        found = Target{row, choice && !ValueOpens(menu, row) ? side : kButtonA};
     });
     int slider = found ? -1 : SliderAt(menu, at);
     if (slider >= 0) found = Target{slider, kButtonA};

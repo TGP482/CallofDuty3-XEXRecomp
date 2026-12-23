@@ -10,6 +10,7 @@
 #include <utility>
 
 #include "common/aspect.h"
+#include "common/image.h"
 #include "common/menu.h"
 #include "common/menu_parts.h"
 #include "common/mouse.h"
@@ -24,14 +25,15 @@ namespace {
 
 using cod3::CallSlot;
 
-constexpr uint32_t kFillBar = 0x824CCCA8;  // (page, picture, value) f1 the most
+constexpr uint32_t kFromLeft = 2;
 constexpr double kFull = 100;
 constexpr float kScreenCentre = 320;
 constexpr float kGrabMargin = 4;
 
 // a picture, vtable slots
 constexpr uint32_t kShow = 0x3C;
-constexpr uint32_t kMoveBy = 0xC8;  // (x, y)
+constexpr uint32_t kMoveBy = cod3::ByImage(0xC8, 0xD0);  // (x, y)
+constexpr uint32_t kFillScale = 0x34;
 
 using Pictures = std::array<uint32_t, 3>;  // edge, track, fill
 std::unordered_map<uint32_t, Pictures> g_sliders;  // by panel
@@ -69,6 +71,13 @@ const Pictures& Ensure(PPCContext& ctx, uint32_t panel, const cod3::SliderParts&
     return pictures;
 }
 
+void Fill(PPCContext& ctx, uint32_t picture, double share) {
+    ctx.f[1] = share;
+    ctx.f[2] = 1;
+    ctx.f[3] = GF(picture + kFillScale);
+    CallGuest(ctx, SYM(Game_FillQuad), {R32(R32(picture + cod3::kPictureQuads)), 0, kFromLeft});
+}
+
 }  // namespace
 
 void cod3::PlaceSlider(PPCContext& ctx, uint32_t panel, const SliderParts& parts, double y, int percent) {
@@ -81,8 +90,8 @@ void cod3::PlaceSlider(PPCContext& ctx, uint32_t panel, const SliderParts& parts
         CallSlot(ctx, picture, kMoveBy);
         CallSlot(ctx, picture, kShow, 1);
     }
-    ctx.f[1] = kFull;
-    CallGuest(ctx, kFillBar, {0, pictures[2], uint32_t(percent)});
+    Fill(ctx, pictures[2], 1);  // whole first, as the game does
+    Fill(ctx, pictures[2], percent / kFull);
     g_shown = panel;
 }
 
