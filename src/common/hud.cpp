@@ -12,6 +12,7 @@
 #include "common/language.h"
 #include "common/menu_mouse.h"
 #include "common/options_menu.h"
+#include "common/play.h"
 #include "common/settings.h"
 #include "common/sprint_meter.h"
 #include "common/widescreen.h"
@@ -93,13 +94,10 @@ constexpr double kMessageX = 6;
 constexpr double kMessageY = 100;
 constexpr double kMessageHeight = 12;
 
-// timers: Call of Duty 2's bomb watch, its middle at 58 335, and its match clock
+// Call of Duty 2's bomb watch, its middle at 58 335
 constexpr double kWatchSize = 64;
 constexpr double kWatchX = 58 - kWatchSize / 2;
 constexpr double kWatchY = 335 - kWatchSize / 2;
-constexpr double kClockX = 8;
-constexpr double kClockY = 2;
-constexpr double kClockHeight = 24;
 
 // a line of text while it draws: where it goes, and where its first piece landed, so its shadow keeps its offset
 struct TextLine {
@@ -133,14 +131,40 @@ double ConsoleRight(double x) { return 590 + (x - 590) * Narrow(); }
 double FromLeft(double x) { return x * Narrow(); }
 double FromRight(double x) { return 640 - x * Narrow(); }
 
+// how the game moves a widget into half of a split screen
+enum class Split { High, Low, Unmoved };
+
+// a half keeps the PC HUD's distances from its bottom
+Place InView(Place place, Split split) {
+    int view = cod3::SplitView();
+    if (view != cod3::kTopHalf && view != cod3::kBottomHalf) return place;
+    bool top = view == cod3::kTopHalf;
+    if (split != Split::Unmoved) {
+        place.y = 40 + (place.y - 40) * 5 / 12;
+        if (!top) place.y += 200;
+        else if (split == Split::Low) place.y += 20;
+    }
+    if (top) place.to_y -= 240;
+    return place;
+}
+
+// a quarter of a split screen keeps the console's, which the game makes smaller
+bool PcHud() { return cod3::Get().pc_hud && cod3::SplitView() < cod3::kQuarters; }
+
 void DrawAt(const Place& pictures, const Place& text, PPCFunc* draw, PPCContext& ctx, uint8_t* base) {
-    if (!cod3::Get().pc_hud) return draw(ctx, base);
+    if (!PcHud()) return draw(ctx, base);
     PlaceScope scope(pictures, text);
     draw(ctx, base);
 }
 
 void DrawAt(const Place& place, PPCFunc* draw, PPCContext& ctx, uint8_t* base) {
     DrawAt(place, place, draw, ctx, base);
+}
+
+[[maybe_unused]] void DrawInWorld(PPCFunc* draw, PPCContext& ctx, uint8_t* base) {
+    cod3::FitInWorld(true);
+    draw(ctx, base);
+    cod3::FitInWorld(false);
 }
 
 // icons are 1:1, 2:1 or 1:2 until narrowed
@@ -173,7 +197,7 @@ TextScale ReadScale(uint32_t text) { return {GF(text + kTextScaleX), GF(text + k
 bool SameScale(TextScale a, TextScale b) { return a.x == b.x && a.y == b.y; }
 
 TextScale WantedScale(TextScale own) {
-    float scale = cod3::Get().pc_hud ? kHintTextScale : 1.0f;
+    float scale = PcHud() ? kHintTextScale : 1.0f;
     return {own.x * scale, own.y * scale};
 }
 
@@ -208,7 +232,10 @@ void PlaceLine(PPCContext& ctx) {
     ctx.f[5] = scale;
 }
 
-Place Compass() { return {ConsoleLeft(102), 388, FromLeft(60), 420, 0.84}; }
+// multiplayer's is not narrowed towards the side
+Place Compass(Split split) {
+    return InView({cod3::kMultiplayer ? 79 : ConsoleLeft(102), 388, FromLeft(60), 420, 0.84}, split);
+}
 
 // a grenade's picture and count, (x) and (y) the picture's
 void DrawGrenade(PPCContext& ctx, uint32_t widget, std::initializer_list<uint32_t> items, double x, double y) {
@@ -279,51 +306,50 @@ PPC_FUNC(GUEST(Game_HudWatch)) {
 }
 #endif
 
-#if HAS_Game_HudTimer
-PPC_EXTERN_FUNC(GUEST_ORIG(Game_HudTimer));
-
-// time left in the match, multiplayer's
-PPC_FUNC(GUEST(Game_HudTimer)) {
-    TextLine clock{kClockX, kClockY, kClockHeight};
-    if (cod3::Get().pc_hud) g_line = &clock;
-    GUEST_ORIG(Game_HudTimer)(ctx, base);
-    g_line = nullptr;
-}
-#endif
-
 // compass
-PPC_FUNC(GUEST(Game_HudCompass)) { DrawAt(Compass(), GUEST_ORIG(Game_HudCompass), ctx, base); }
+PPC_FUNC(GUEST(Game_HudCompass)) { DrawAt(Compass(Split::High), GUEST_ORIG(Game_HudCompass), ctx, base); }
 
 // jeep map, in the compass's place
-PPC_FUNC(GUEST(Game_HudJeepMap)) { DrawAt(Compass(), GUEST_ORIG(Game_HudJeepMap), ctx, base); }
+PPC_FUNC(GUEST(Game_HudJeepMap)) { DrawAt(Compass(Split::Unmoved), GUEST_ORIG(Game_HudJeepMap), ctx, base); }
 
 // tank positions, beside the compass
-PPC_FUNC(GUEST(Game_HudTanks)) { DrawAt(Compass(), GUEST_ORIG(Game_HudTanks), ctx, base); }
+PPC_FUNC(GUEST(Game_HudTanks)) { DrawAt(Compass(Split::Low), GUEST_ORIG(Game_HudTanks), ctx, base); }
 
 // stance
 PPC_FUNC(GUEST(Game_HudStance)) {
-    DrawAt({ConsoleLeft(170), 418, FromLeft(115), 444, 1.25}, cod3::DrawStance, ctx, base);
+    Place place = {ConsoleLeft(cod3::ByImage(170, 150)), 418, FromLeft(115), 444, 1.25};
+    DrawAt(InView(place, Split::Low), cod3::DrawStance, ctx, base);
 }
+
+#if HAS_Game_HudRank
+PPC_EXTERN_FUNC(GUEST_ORIG(Game_HudRank));
+
+// rank, multiplayer's, over the stance
+PPC_FUNC(GUEST(Game_HudRank)) {
+    DrawAt(InView({ConsoleLeft(150), 359, FromLeft(121), 408}, Split::Low), GUEST_ORIG(Game_HudRank), ctx, base);
+}
+#endif
 
 // ammo
 PPC_FUNC(GUEST(Game_HudAmmo)) {
-    DrawAt({ConsoleRight(547), 429, FromRight(50), 455}, GUEST_ORIG(Game_HudAmmo), ctx, base);
+    DrawAt(InView({ConsoleRight(547), 429, FromRight(50), 455}, Split::Low), GUEST_ORIG(Game_HudAmmo), ctx, base);
 }
 
 // tank health, its right edge where the ammo's is
 PPC_FUNC(GUEST(Game_HudTankHealth)) {
-    DrawAt({590, 426, FromRight(7), 455}, GUEST_ORIG(Game_HudTankHealth), ctx, base);
+    DrawAt(InView({590, 426, FromRight(7), 455}, Split::Unmoved), GUEST_ORIG(Game_HudTankHealth), ctx, base);
 }
 
 // weapon name, left of the ammo
 PPC_FUNC(GUEST(Game_HudWeaponName)) {
-    DrawAt({545, 375, FromRight(100), 455}, GUEST_ORIG(Game_HudWeaponName), ctx, base);
+    DrawAt(InView({545, 375, FromRight(100), 455}, Split::High), GUEST_ORIG(Game_HudWeaponName), ctx, base);
 }
 
 // grenades, smoke above frag; multiplayer's own widget moves as one
 PPC_FUNC(GUEST(Game_HudGrenades)) {
     if (cod3::kMultiplayer) {
-        return DrawAt({ConsoleRight(558), 402, FromRight(60), 416, 0.83}, GUEST_ORIG(Game_HudGrenades), ctx, base);
+        Place place = {ConsoleRight(558), 402, FromRight(60), 416, 0.83};
+        return DrawAt(InView(place, Split::Low), GUEST_ORIG(Game_HudGrenades), ctx, base);
     }
     if (!cod3::Get().pc_hud) return GUEST_ORIG(Game_HudGrenades)(ctx, base);
     uint32_t widget = uint32_t(ctx.r[3]);
@@ -331,6 +357,30 @@ PPC_FUNC(GUEST(Game_HudGrenades)) {
     DrawGrenade(ctx, widget, {8, 12, 20}, 558, 416);
     DrawGrenade(ctx, widget, {16, 24}, 512, 376);
 }
+
+#if HAS_Game_HudWarStatus
+PPC_EXTERN_FUNC(GUEST_ORIG(Game_HudWarStatus));
+
+// War's flags, multiplayer's, in the middle of the view; the game places a half's as if it were a left quarter
+PPC_FUNC(GUEST(Game_HudWarStatus)) {
+    if (!cod3::SplitView()) return GUEST_ORIG(Game_HudWarStatus)(ctx, base);
+    double left = cod3::ViewLeft();
+    Place middle = {left ? 473.05 : 174.15, 0, left + cod3::ViewWidth() / 2, 0};
+    PlaceScope scope(middle, middle);
+    GUEST_ORIG(Game_HudWarStatus)(ctx, base);
+}
+#endif
+
+#if HAS_Game_WorldObjectives
+PPC_EXTERN_FUNC(GUEST_ORIG(Game_WorldObjectives));
+PPC_EXTERN_FUNC(GUEST_ORIG(Game_WorldItems));
+PPC_EXTERN_FUNC(GUEST_ORIG(Game_WorldHeads));
+
+// icons over places in the world, multiplayer's: objectives, items such as ammo boxes, players' heads
+PPC_FUNC(GUEST(Game_WorldObjectives)) { DrawInWorld(GUEST_ORIG(Game_WorldObjectives), ctx, base); }
+PPC_FUNC(GUEST(Game_WorldItems)) { DrawInWorld(GUEST_ORIG(Game_WorldItems), ctx, base); }
+PPC_FUNC(GUEST(Game_WorldHeads)) { DrawInWorld(GUEST_ORIG(Game_WorldHeads), ctx, base); }
+#endif
 
 // use hint
 PPC_FUNC(GUEST(Game_HudHint)) {
@@ -345,8 +395,11 @@ void cod3::ApplyHudTextScale(uint32_t text) {
     if (it != g_hud_texts.end()) UpdateScale(text, it->second);
 }
 
-// subtitles
-PPC_FUNC(GUEST(Game_Subtitles)) { DrawAt({320, 418, 320, 418, 0.75}, GUEST_ORIG(Game_Subtitles), ctx, base); }
+// subtitles, where the game puts them in a split screen
+PPC_FUNC(GUEST(Game_Subtitles)) {
+    if (cod3::SplitView()) return GUEST_ORIG(Game_Subtitles)(ctx, base);
+    DrawAt({320, 418, 320, 418, 0.75}, GUEST_ORIG(Game_Subtitles), ctx, base);
+}
 
 #if HAS_Game_TextInLanguage
 PPC_EXTERN_FUNC(GUEST_ORIG(Game_TextInLanguage));

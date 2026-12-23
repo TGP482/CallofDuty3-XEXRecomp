@@ -37,12 +37,15 @@ constexpr uint32_t kMeasure = cod3::ByImage(0x82134B90, 0x8214CA50);
 constexpr uint64_t kCheckMs = 250;  // the output's shape is looked up again after this
 
 bool g_widget = false;
+bool g_in_world = false;
 
-// in play the HUD keeps its distance from the side it is nearest, by thirds of the screen
+// in play the HUD keeps its distance from the side it is nearest, by thirds of the player's view
 double Anchor(double centre) {
-    if (centre < kWidth / 3) return 0;
-    if (centre > kWidth * 2 / 3) return kWidth;
-    return kCentre;
+    double left = cod3::ViewLeft();
+    double width = cod3::ViewWidth();
+    if (centre < left + width / 3) return left;
+    if (centre > left + width * 2 / 3) return left + width;
+    return left + width / 2;
 }
 
 double Fit(double x, double anchor, double k) { return anchor + (x - anchor) * k; }
@@ -86,6 +89,8 @@ double FitScale() {
 
 void FitWidget(bool drawing) { g_widget = drawing; }
 
+void FitInWorld(bool drawing) { g_in_world = drawing; }
+
 // fades, bars and overlays across the screen stay across the frame; a picture across it outside play (a loading
 // screen, a movie) keeps its shape, as everything there does
 void FitQuad(uint32_t quad) {
@@ -98,18 +103,28 @@ void FitQuad(uint32_t quad) {
         right = std::max(right, GF(quad + i * kCornerBytes));
     }
     if (left == right) return;
+    double middle = (left + right) / 2;
+    if (g_in_world) {
+        for (uint32_t i = 0; i < kCorners; i++) {
+            uint32_t at = quad + i * kCornerBytes;
+            StoreFloat(at, float(Fit(GF(at), middle, k)));
+        }
+        return;
+    }
     bool playing = Playing();
-    bool across = left <= kEdge && right >= kWidth - kEdge;
+    double view_left = playing ? ViewLeft() : 0;
+    double view_right = playing ? view_left + ViewWidth() : kWidth;
+    bool across = left <= view_left + kEdge && right >= view_right - kEdge;
     // a widget's own pictures (a turning compass rose) only ever poke past a side
-    bool at_left = !across && !g_widget && left <= kEdge;
-    bool at_right = !across && !g_widget && right >= kWidth - kEdge;
+    bool at_left = !across && !g_widget && left <= view_left + kEdge;
+    bool at_right = !across && !g_widget && right >= view_right - kEdge;
     if (across && (playing || !R32(quad + kTexture))) return;
     bool keep_sides = !across;
-    double anchor = playing && !at_left && !at_right ? Anchor((left + right) / 2) : kCentre;
+    double anchor = playing && !at_left && !at_right ? Anchor(middle) : (view_left + view_right) / 2;
     for (uint32_t i = 0; i < kCorners; i++) {
         uint32_t at = quad + i * kCornerBytes;
         float x = GF(at);
-        bool side = (at_left && x <= kEdge) || (at_right && x >= kWidth - kEdge);
+        bool side = (at_left && x <= view_left + kEdge) || (at_right && x >= view_right - kEdge);
         if (keep_sides && side) continue;
         StoreFloat(at, float(Fit(x, anchor, k)));
     }
@@ -126,12 +141,15 @@ void FitText(PPCContext& ctx) {
 
 }  // namespace cod3
 
-// (aspect): the view's width over its height; the game's own shape, which it set at boot, becomes the frame's
+// (aspect): the view's width over its height; the game's own shape, which it set at boot, becomes the frame's. A half
+// of a split screen is twice as wide
 PPC_FUNC(GUEST(Game_ViewAspect)) {
     float aspect = float(ctx.f[1]);
-    if (aspect == kWide || aspect == kNarrow) {
-        g_game_aspect = aspect;
-        ctx.f[1] = cod3::FrameAspect();
+    float halves = aspect == kWide * 2 || aspect == kNarrow * 2 ? 2.0f : 1.0f;
+    float shape = aspect / halves;
+    if (shape == kWide || shape == kNarrow) {
+        g_game_aspect = shape;
+        ctx.f[1] = cod3::FrameAspect() * halves;
     }
     GUEST_ORIG(Game_ViewAspect)(ctx, base);
 }

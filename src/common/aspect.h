@@ -12,6 +12,7 @@ float FrameAspect();  // any thread: the output's, 4:3 at the narrowest
 double FitScale();  // guest thread: GameAspect over FrameAspect, above 1 on a narrower frame
 
 void FitWidget(bool drawing);  // guest thread: a HUD widget draws, its pictures lie along no side of the screen
+void FitInWorld(bool drawing);  // guest thread: pictures over places in the world draw, each keeps its middle
 void FitQuad(uint32_t quad);  // guest thread: nglListAddQuad's corners
 void FitText(PPCContext& ctx);  // guest thread: nglListAddString's x and x scale
 

@@ -6,6 +6,7 @@
 #include <cfloat>
 #include <mutex>
 
+#include "common/aspect.h"
 #include "common/guest_float.h"
 #include "common/image.h"
 #include "kernel/memory.h"
@@ -153,7 +154,9 @@ void MarkDepthRead(PPCContext& ctx) {
 // draws every flare
 PPC_FUNC(GUEST(Game_DrawFlares)) {
     g_drawing_flares = true;
+    cod3::FitInWorld(true);
     GUEST_ORIG(Game_DrawFlares)(ctx, base);
+    cod3::FitInWorld(false);
     g_drawing_flares = false;
 }
 

@@ -3,6 +3,7 @@
 #include "common/aspect.h"
 #include "common/guest_float.h"
 #include "common/image.h"
+#include "common/play.h"
 #include "common/settings.h"
 #include "common/sprint_meter.h"
 #include "common/widescreen.h"
@@ -26,14 +27,13 @@ using namespace cod3;
 using kernel::W32;
 
 constexpr uint32_t kCornerBytes = 20;
-constexpr float kScreenCentre = 320;
 
 // FEText
 constexpr uint32_t kTextScaleX = 56;
 constexpr uint32_t kTextScaleY = 60;
 
 // what the pictures being drawn are narrowed around
-enum class Around { Nothing, Themselves, ScreenCentre };
+enum class Around { Nothing, Themselves, ViewCentre };
 Around g_around = Around::Nothing;
 float g_narrow = 1;
 
@@ -67,7 +67,7 @@ void DrawAround(Around around, PPCFunc* draw, PPCContext& ctx, uint8_t* base) {
 }
 
 void NarrowPicture(uint32_t quad) {
-    float centre = kScreenCentre;
+    float centre = float(ViewLeft() + ViewWidth() / 2);
     if (g_around == Around::Themselves) {
         centre = 0;
         for (uint32_t i = 0; i < 4; i++) centre += GF(quad + i * kCornerBytes) / 4;
@@ -113,7 +113,7 @@ PPC_FUNC(GUEST(Game_Crosshair)) { DrawAround(Around::Themselves, GUEST_ORIG(Game
 PPC_FUNC(GUEST(Game_CrosshairSides)) {
     uint32_t widescreen = kernel::R32(kWidescreen);
     W32(kWidescreen, 0);
-    DrawAround(Around::ScreenCentre, GUEST_ORIG(Game_CrosshairSides), ctx, base);
+    DrawAround(Around::ViewCentre, GUEST_ORIG(Game_CrosshairSides), ctx, base);
     W32(kWidescreen, widescreen);
 }
 
@@ -126,7 +126,7 @@ PPC_FUNC(GUEST(Game_Scope)) {
 }
 
 // four marks at 45 degrees
-PPC_FUNC(GUEST(Game_CrosshairMarks)) { DrawAround(Around::ScreenCentre, GUEST_ORIG(Game_CrosshairMarks), ctx, base); }
+PPC_FUNC(GUEST(Game_CrosshairMarks)) { DrawAround(Around::ViewCentre, GUEST_ORIG(Game_CrosshairMarks), ctx, base); }
 
 #if HAS_Game_AimMark
 PPC_EXTERN_FUNC(GUEST_ORIG(Game_AimMark));
@@ -137,7 +137,7 @@ PPC_FUNC(GUEST(Game_AimMark)) { DrawAround(Around::Themselves, GUEST_ORIG(Game_A
 
 // where damage came from, around the crosshair
 PPC_FUNC(GUEST(Game_HitIndicator)) {
-    if (Get().hit_indicator) DrawAround(Around::ScreenCentre, GUEST_ORIG(Game_HitIndicator), ctx, base);
+    if (Get().hit_indicator) DrawAround(Around::ViewCentre, GUEST_ORIG(Game_HitIndicator), ctx, base);
 }
 
 // (out x, out y): how far the weapon's sway is off the middle; binoculars stay there, as in Call of Duty 2

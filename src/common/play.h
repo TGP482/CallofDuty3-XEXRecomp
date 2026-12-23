@@ -11,6 +11,14 @@ int ClientPort();  // the controller port the client reads
 bool KeyboardClient();
 uint32_t Player();  // player 1's entity, only in a level
 
+// the client's part of a split screen, 0 for all of it; single player has no other
+inline constexpr int kTopHalf = 3;
+inline constexpr int kBottomHalf = 4;
+inline constexpr int kQuarters = 5;  // to 8: top left, top right, bottom left, bottom right
+int SplitView();
+double ViewLeft();  // on the 640 wide screen
+double ViewWidth();
+
 // a level runs with no menu or cutscene over it
 bool Playing();
 bool Paused();

@@ -131,10 +131,11 @@ Game_HudGrenades                     = 0x824F2738  # (widget)
 Game_HudHint                         = 0x824D8D38  # (widget)
 Game_HudJeepMap                      = 0x824D8DD8  # (widget)
 Game_HudMessages                     = 0  # (widget)
+Game_HudRank                         = 0x824F1E08  # (widget)
 Game_HudStance                       = 0x824FB520  # (widget)
 Game_HudTankHealth                   = 0x824F9E10  # (widget)
 Game_HudTanks                        = 0x824F9888  # (widget)
-Game_HudTimer                        = 0x824D9540  # (widget)
+Game_HudWarStatus                    = 0x824F14B8  # (widget)
 Game_HudWatch                        = 0  # (HUD element, place)
 Game_HudWeaponName                   = 0x824D9240  # (widget)
 Game_LayOutLines                     = 0x824F6F98  # (text, characters, width, _)
@@ -153,6 +154,9 @@ Game_TextWidth                       = 0x824EC9F0  # (FEText)
 Game_ViewAspect                      = 0x82143F10  # (aspect)
 Game_ViewFov                         = 0x82453810  # the view's fov in f1
 Game_WeaponSway                      = 0x82457560  # (out x, out y)
+Game_WorldHeads                      = 0x82507D28  # (widget) icons over the world
+Game_WorldItems                      = 0x824F9208  # (widget) icons over the world
+Game_WorldObjectives                 = 0x824F97E8  # (widget) icons over the world
 # graphics, general and vehicle controls, in src/common: draw_distance.cpp, shadows.cpp, dynamic_lights.cpp,
 # smoke_edges.cpp, grass.cpp, depth_of_field.cpp, flares.cpp, materials.cpp, particles.cpp, particle_steps.cpp,
 # blood.cpp, objective_glow.cpp, game_console.cpp and vehicles.cpp

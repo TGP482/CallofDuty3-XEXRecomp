@@ -22,6 +22,7 @@ constexpr uint32_t kPlayers = ByImage(0x82A2AB40, 0x82BCC7FC);
 // the controller port each client reads, unless one controller drives every client
 constexpr uint32_t kClientPorts = ByImage(0x82A98D84, 0x82C7A324);
 constexpr uint32_t kClientPortBytes = ByImage(0xBC, 0xC88);
+constexpr uint32_t kClientViews = 0x82C7A31C;  // multiplayer's, in the same structs
 constexpr uint32_t kPadSystem = ByImage(0x8290A910, 0x82A875A0);  // a pointer
 constexpr uint32_t kOnePad = 0x1C;  // a byte
 constexpr uint32_t kOnePadPort = 0x18;
@@ -119,6 +120,12 @@ int ClientPort() {
     if (pads && R8(pads + kOnePad)) return int(R32(pads + kOnePadPort));
     return int(R32(kClientPorts + ClientIndex() * kClientPortBytes));
 }
+
+int SplitView() { return kMultiplayer ? int(R32(kClientViews + ClientIndex() * kClientPortBytes)) : 0; }
+
+double ViewLeft() { return SplitView() == kQuarters + 1 || SplitView() == kQuarters + 3 ? 320 : 0; }
+
+double ViewWidth() { return SplitView() >= kQuarters ? 320 : 640; }
 
 bool KeyboardClient() { return !kMultiplayer || ClientPort() == input::KeyboardPort(); }
 
