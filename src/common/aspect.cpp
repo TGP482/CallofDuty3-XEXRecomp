@@ -92,7 +92,7 @@ void FitWidget(bool drawing) { g_widget = drawing; }
 void FitInWorld(bool drawing) { g_in_world = drawing; }
 
 // fades, bars and overlays across the screen stay across the frame; a picture across it outside play (a loading
-// screen, a movie) keeps its shape, as everything there does
+// screen) keeps its shape, as everything there does
 void FitQuad(uint32_t quad) {
     double k = FitScale();
     if (k == 1) return;
