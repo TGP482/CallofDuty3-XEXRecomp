@@ -120,6 +120,7 @@ Game_ProfileDefaults                 = 0x824D9C50  # (options)
 Game_StickLook                       = 0x8250FF48  # (command)
 Game_UseHeld                         = 0x8254A460  # (player)
 # prompts and texts, in src/common: key_prompts.cpp, live_prompts.cpp and pc_wording.cpp
+Game_DrawPlainText                   = 0  # FEText's own draw, multiplayer's
 Game_DrawLine                        = 0x824D8108  # (line, text, font, ...) a line of text, pictures between
 Game_DrawText                        = 0x824DE710  # (text, first line, last line)
 Game_FindText                        = 0x8252A638  # (texts, name)

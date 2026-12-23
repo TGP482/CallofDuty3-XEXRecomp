@@ -14,6 +14,9 @@ std::string KeyIcons(std::string text, bool battle, bool both_triggers);
 // a tutorial that names the controller's sticks, in the keyboard's and mouse's words; "" when it names none
 std::string KeyTutorial(std::string text, bool battle, bool both_triggers);
 
+// buttons given as the font's characters, by name
+std::string NameButtons(std::string text);
+
 // a menu's row of buttons, "~cross SELECT ~menu_back BACK"
 bool IsButtonRow(const char* text);
 

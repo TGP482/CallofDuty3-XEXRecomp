@@ -9,6 +9,7 @@
 
 #include "common/image.h"
 #include "common/keys.h"
+#include "common/menu_mouse.h"
 #include "common/play.h"
 #include "common/prompts.h"
 #include "kernel/memory.h"
@@ -78,6 +79,30 @@ PPC_FUNC(GUEST(Game_DrawLine)) {
     GUEST_ORIG(Game_DrawLine)(ctx, base);
     ctx.r[1] = stack;
 }
+
+#if HAS_Game_DrawPlainText
+PPC_EXTERN_FUNC(GUEST_ORIG(Game_DrawPlainText));
+
+// (text, selected): an FEText, which draws its buttons without Game_DrawLine
+PPC_FUNC(GUEST(Game_DrawPlainText)) {
+    // string: its length at 6 and its characters at 12
+    constexpr uint32_t kString = 0x1C;
+    constexpr uint32_t kLength = 6;
+    constexpr uint32_t kCharacters = 12;
+    static const uint32_t keyed = mem::AllocSystem(kCharacters + kMaxText + 1);
+    uint32_t text = uint32_t(ctx.r[3]);
+    uint32_t string = kernel::R32(text + kString);
+    bool buttons = string && keys::KbmActive() && std::strchr(Text(string + kCharacters), '~');
+    if (buttons) {
+        std::string words = KeyIcons(NameButtons(Text(string + kCharacters)), InBattleAction(), BothTriggers());
+        kernel::W16(keyed + kLength, uint16_t(Store(keyed + kCharacters, words)));
+        kernel::W32(text + kString, keyed);
+    }
+    RowTextScope scope(text);
+    GUEST_ORIG(Game_DrawPlainText)(ctx, base);
+    if (buttons) kernel::W32(text + kString, string);
+}
+#endif
 
 // (texts, name): a text by its name, the console's own first
 PPC_FUNC(GUEST(Game_FindText)) {

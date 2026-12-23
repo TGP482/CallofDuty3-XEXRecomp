@@ -102,6 +102,7 @@ Game_ProfileDefaults                 = 0x82506E78  # (options)
 Game_StickLook                       = 0x8252B578  # (command)
 Game_UseHeld                         = 0x8256B478  # (player)
 # prompts and texts, in src/common: key_prompts.cpp, live_prompts.cpp and pc_wording.cpp
+Game_DrawPlainText                   = 0x824ECCA0  # (text, selected) an FEText
 Game_DrawLine                        = 0x824EC790  # (line, text, font, ...) a line of text, pictures between
 Game_DrawText                        = 0x824F7930  # (text, first line, last line)
 Game_FindText                        = 0x8254B250  # (texts, name)
@@ -120,7 +121,7 @@ Game_Crosshair                       = 0x8245D9F8
 Game_CrosshairMarks                  = 0x8244A260  # four marks at 45 degrees
 Game_CrosshairSides                  = 0x8245C420
 Game_DrawDialogBox                   = 0x824E85A8  # (dialog box)
-Game_DrawMenuRow                     = 0x820BC438  # (row) FEMenuEntry draw
+Game_DrawMenuRow                     = 0  # its rows are found by their texts
 Game_DrawMode                        = 0x82142DE8  # (modes, count)
 Game_FrameView                       = 0x8245CDC0  # the frame's fov, look speed and model detail
 Game_HitIndicator                    = 0x82459658

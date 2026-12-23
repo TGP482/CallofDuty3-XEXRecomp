@@ -1,7 +1,6 @@
 // Rows for the options and pause menus, copied from their panels' last rows: text, background pictures and place.
 #include "common/panel_rows.h"
 
-#include <algorithm>
 #include <cstring>
 
 #include "common/menu_parts.h"
@@ -35,10 +34,7 @@ constexpr uint32_t kAlloc = 0x820CC1D0;
 constexpr uint32_t kFree = 0x820CC468;
 constexpr uint32_t kNewPicture = 0x824C8498;  // (memory)
 constexpr uint32_t kPictureBytes = 80;
-constexpr uint32_t kQuads = 0x20;  // a picture's
-constexpr uint32_t kQuadCount = 0x28;
-constexpr uint32_t kVertices = 0x10;
-constexpr uint32_t kVertexBytes = 20;
+constexpr uint32_t kQuadCount = 0x28;  // a picture's
 constexpr uint32_t kPushBack = 0x820AF568;  // (vector, item pointer)
 // vectors of the panel's parts, which it draws and deletes
 constexpr uint32_t kPanelPictures = 0x0;
@@ -91,23 +87,6 @@ double cod3::TextY(PPCContext& ctx, uint32_t text) {
 }
 
 uint32_t cod3::QuadCount(uint32_t picture) { return R32(picture + kQuadCount); }
-
-uint32_t cod3::QuadVertex(uint32_t picture, uint32_t quad, uint32_t vertex) {
-    return R32(R32(picture + kQuads) + quad * 4) + kVertices + vertex * kVertexBytes;
-}
-
-cod3::Bounds cod3::QuadBounds(uint32_t picture, uint32_t quad) {
-    uint32_t first = QuadVertex(picture, quad, 0);
-    Bounds out{GF(first), GF(first + 4), GF(first), GF(first + 4)};
-    for (uint32_t v = 1; v < 4; v++) {
-        uint32_t at = QuadVertex(picture, quad, v);
-        out.left = std::min(out.left, GF(at));
-        out.top = std::min(out.top, GF(at + 4));
-        out.right = std::max(out.right, GF(at));
-        out.bottom = std::max(out.bottom, GF(at + 4));
-    }
-    return out;
-}
 
 uint32_t cod3::FindPanelText(PPCContext& ctx, uint32_t panel, const char* name) {
     return uint32_t(CallGuest(ctx, kFindText, {panel, GuestText(name)}));

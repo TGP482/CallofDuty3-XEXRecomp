@@ -8,6 +8,7 @@
 #include "common/hud_text.h"
 #include "common/image.h"
 #include "common/keys.h"
+#include "common/menu_mouse.h"
 #include "common/play.h"
 #include "common/translations.h"
 #include "common/widescreen.h"
@@ -112,6 +113,7 @@ PPC_FUNC(GUEST(Game_DrawText)) {
     uint32_t at = uint32_t(ctx.r[3]);
     auto it = g_prompts.find(at);
     if (it != g_prompts.end() && it->second.buttons && it->second.keyboard != keys::KbmActive()) SetTextAgain(ctx, at);
+    RowTextScope scope(at);
     GUEST_ORIG(Game_DrawText)(ctx, base);
 }
 

@@ -15,6 +15,13 @@ struct DrawnText {
 };
 void NoteMenuText(PPCContext& ctx, const DrawnText& text);  // guest thread, every text
 
+// around a text's draw, multiplayer's rows are found by their texts
+struct RowTextScope {
+    explicit RowTextScope(uint32_t text);
+    ~RowTextScope();
+    uint32_t before;
+};
+
 // the row or dialog text being drawn, 0 for none; first while none of its text is drawn yet
 uint32_t DrawingRow(bool& first);
 

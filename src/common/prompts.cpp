@@ -234,6 +234,14 @@ constexpr Phrase kMenuIcons[] = {
     {"rstick", "[MOUSE]"},
 };
 
+// the button font's characters, in multiplayer's texts that name no button
+constexpr Phrase kDrawnButtons[] = {
+    {"~\"", "~cross"},
+    {"~#", "~square"},
+    {"~$", "~menu_back"},
+    {"~%", "~triangle"},
+};
+
 bool Bound(keys::Action action) { return keys::Key(action, 0) || keys::Key(action, 1); }
 
 // [1 or 2], as Call of Duty 2 names an action's keys
@@ -354,6 +362,14 @@ std::string KeyTutorial(std::string text, bool battle, bool both_triggers) {
     return named ? KeyIcons(KeyPrompts(text), battle, both_triggers) : "";
 }
 
-bool IsButtonRow(const char* text) { return text[0] == '~' && std::strchr(text, ' '); }
+std::string NameButtons(std::string text) {
+    for (const Phrase& p : kDrawnButtons) Replace(text, p.from, p.to);
+    return text;
+}
+
+bool IsButtonRow(const char* text) {
+    text += std::strspn(text, " ");
+    return text[0] == '~' && std::strchr(text, ' ');
+}
 
 }  // namespace cod3
