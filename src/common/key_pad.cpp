@@ -28,7 +28,9 @@ constexpr float kFullStick = 32767.0f;
 constexpr uint64_t kWheelTapMs = 50;  // a notch holds the d-pad this long, then lets go as long
 constexpr float kStickCounts = 200.0f;  // mouse counts from the virtual stick's centre to its edge
 constexpr float kSwingCounts = 40.0f;  // the same while swinging it, so a short shake counts
-constexpr float kRowSpringMs = 100.0f;  // rowing: the stick springs back, so it points where the mouse swings
+constexpr float kStrokeCounts = 400.0f;  // rowing: mouse counts in a full stroke
+constexpr float kStrokeStart = 100.0f;  // a smaller swing starts no stroke
+constexpr float kStrokeFadeMs = 300.0f;  // how fast a swing between strokes is forgotten
 constexpr float kMortarTurnsPerMs = 3.0f / 1000;  // the mortar: A or D held spins the left stick round this fast
 
 // keys that work the menus whatever they are bound to
@@ -147,6 +149,20 @@ void PushStick(int16_t& stick_x, int16_t& stick_y, Motion push) {
     stick_y = int16_t(push.y * scale);
 }
 
+// rowing: a swing of the mouse in any direction takes the stick through a stroke, from up round the right to down
+Motion RowStroke(Motion m, uint64_t since) {
+    static float swing = 0;
+    static bool was_in_stroke = false;
+    bool in_stroke = InStroke();
+    if (was_in_stroke && !in_stroke) swing = 0;
+    was_in_stroke = in_stroke;
+    if (!in_stroke) swing *= std::exp(-float(since) / kStrokeFadeMs);
+    swing = std::min(swing + std::hypot(m.x, m.y), kStrokeCounts);
+    if (!in_stroke && swing < kStrokeStart) return {};
+    float turn = in_stroke ? swing / kStrokeCounts * std::numbers::pi_v<float> : 0;
+    return {std::sin(turn), std::cos(turn)};
+}
+
 // the move keys, else the mouse as a stick that stays where it was pushed, on both sticks; the controller keeps its
 // own sticks while it was used last
 void BattleSticks(input::Pad& pad) {
@@ -165,9 +181,10 @@ void BattleSticks(input::Pad& pad) {
         return;
     }
     if (Rowing()) {
-        float keep = std::exp(-float(since) / kRowSpringMs);
-        mouse_x *= keep;
-        mouse_y *= keep;
+        if (!push.x && !push.y) push = RowStroke(m, since);
+        PushStick(pad.lx, pad.ly, push);
+        PushStick(pad.rx, pad.ry, push);
+        return;
     }
     float counts = SwingingStick() ? kSwingCounts : kStickCounts;
     mouse_x += m.x / counts;

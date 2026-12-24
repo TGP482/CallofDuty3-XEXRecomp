@@ -53,6 +53,8 @@ constexpr uint32_t kKeyDownNone = 0x820A5070;  // takes no keys, as the vehicles
 
 constexpr uint32_t kGrenadeState = 0x8206CE50;  // InteractStatePickLiveGrenade's vtable
 constexpr uint32_t kRowboatState = 0x8206CEB0;  // InteractStateRowboat's vtable
+constexpr uint32_t kRowStep = 0x1B4;  // 0 ready, 1 in a stroke, 2 slipped
+constexpr uint32_t kRowStroke = 1;
 constexpr uint32_t kMortarState = 0x8206CDC0;  // InteractStateMortarIdle's vtable, aiming between shots
 
 constexpr uint32_t kStateButton = 0x20;  // its button prompt, null for none
@@ -170,6 +172,8 @@ bool Rowing() {
     uint32_t state = ActionState();
     return state && R32(state) == kRowboatState;
 }
+
+bool InStroke() { return Rowing() && R32(ActionState() + kRowStep) == kRowStroke; }
 
 bool AimingMortar() {
     uint32_t state = ActionState();
