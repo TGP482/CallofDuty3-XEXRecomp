@@ -10,6 +10,8 @@ struct Motion {  // counts, right and down positive
     float y = 0;
 };
 Motion TakeMotion();  // since the last take
+Motion Smoothed(Motion now);  // averaged with the last one by SMOOTH MOUSE (mouse_look.cpp)
+inline constexpr float kDegreesPerCount = 0.022f;  // m_yaw and m_pitch
 int TakeWheel();  // notches since the last take, up positive; any thread
 void NotePlay();  // guest thread, each frame the mouse belongs to the game
 bool MouseMoved();  // the view turned by it this frame, guest thread (mouse_look.cpp)

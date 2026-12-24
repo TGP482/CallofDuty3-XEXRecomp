@@ -31,7 +31,6 @@ constexpr float kSwingCounts = 40.0f;  // the same while swinging it, so a short
 constexpr float kStrokeCounts = 400.0f;  // rowing: mouse counts in a full stroke
 constexpr float kStrokeStart = 100.0f;  // a smaller swing starts no stroke
 constexpr float kStrokeFadeMs = 300.0f;  // how fast a swing between strokes is forgotten
-constexpr float kMortarTurnsPerMs = 3.0f / 1000;  // the mortar: A or D held spins the left stick round this fast
 
 // keys that work the menus whatever they are bound to
 struct MenuKey {
@@ -137,11 +136,6 @@ uint16_t CinematicButtons() {
     return skip ? input::kStart : 0;
 }
 
-Motion MoveKeys() {
-    return {float(keys::Held(keys::kMoveRight) - keys::Held(keys::kMoveLeft)),
-            float(keys::Held(keys::kForward) - keys::Held(keys::kBackpedal))};
-}
-
 void PushStick(int16_t& stick_x, int16_t& stick_y, Motion push) {
     if (!push.x && !push.y) return;
     float scale = kFullStick / std::max(std::hypot(push.x, push.y), 1.0f);
@@ -165,7 +159,7 @@ Motion RowStroke(Motion m, uint64_t since) {
 
 // the move keys, else the mouse as a stick that stays where it was pushed, on both sticks; the controller keeps its
 // own sticks while it was used last
-void BattleSticks(input::Pad& pad) {
+void BattleSticks(input::Pad& pad, Motion push) {
     static float mouse_x = 0;
     static float mouse_y = 0;
     static uint64_t last_ms = 0;
@@ -174,8 +168,6 @@ void BattleSticks(input::Pad& pad) {
     if (since > 1000) mouse_x = mouse_y = 0;  // another action's
     last_ms = now;
     Motion m = TakeMotion();
-    Motion push = MoveKeys();
-    if (push.x || push.y) keys::NoteKbm(true);
     if (!keys::KbmActive()) {
         mouse_x = mouse_y = 0;
         return;
@@ -192,14 +184,6 @@ void BattleSticks(input::Pad& pad) {
     float reach = std::max(std::hypot(mouse_x, mouse_y), 1.0f);
     mouse_x /= reach;
     mouse_y /= reach;
-    // the mortar is cranked round by spinning the left stick and up and down by spinning the right one
-    if (AimingMortar()) {
-        static float turn = 0;
-        turn += push.x * float(since) * kMortarTurnsPerMs * 2 * std::numbers::pi_v<float>;
-        if (push.x) PushStick(pad.lx, pad.ly, {std::sin(turn), std::cos(turn)});
-        PushStick(pad.rx, pad.ry, {mouse_x, mouse_y});
-        return;
-    }
     if (!push.x && !push.y) push = {mouse_x, mouse_y};
     PushStick(pad.lx, pad.ly, push);
     PushStick(pad.rx, pad.ry, push);
@@ -212,8 +196,11 @@ void BattlePad(input::Pad& pad) {
     uint8_t& aim = attack_left ? pad.right_trigger : pad.left_trigger;
     if (keys::Held(keys::kAttack)) attack = 255;
     if (keys::Held(keys::kToggleAim) || keys::Held(keys::kAim)) aim = 255;
-    if (ReturningGrenade()) PushStick(pad.lx, pad.ly, MoveKeys());  // the mouse looks (mouse_look.cpp)
-    else BattleSticks(pad);
+    Motion push = MoveKeys();
+    if (push.x || push.y) keys::NoteKbm(true);
+    if (AimingMortar()) return;  // the keys and the mouse turn its barrel (crank.cpp)
+    if (ReturningGrenade()) PushStick(pad.lx, pad.ly, push);  // the mouse looks (mouse_look.cpp)
+    else BattleSticks(pad, push);
 }
 
 void PlayPad(input::Pad& pad) {
@@ -237,6 +224,11 @@ void LogPlayState(bool playing) {
 }
 
 }  // namespace
+
+Motion MoveKeys() {
+    return {float(keys::Held(keys::kMoveRight) - keys::Held(keys::kMoveLeft)),
+            float(keys::Held(keys::kForward) - keys::Held(keys::kBackpedal))};
+}
 
 void UpdateKeyMode(bool playing) {
     static std::atomic<bool> was_playing{false};

@@ -33,7 +33,7 @@ bool InBattleAction();
 bool ReturningGrenade();  // the one that looks and moves as in play
 bool Rowing();  // each stroke is a turn of the stick
 bool InStroke();  // the oars are being pulled
-bool AimingMortar();  // the stick turns and tilts it
+bool AimingMortar();
 bool SwingingStick();  // the stick goes up and down or left and right, a lever moves as fast as it swings
 // the picture of the button it waits for, "~cross", "" for none; texts name it by the token
 const char* BattleButton();

@@ -3,11 +3,15 @@
 #pragma once
 #include <cstdint>
 
+#include "common/mouse.h"
+
 namespace input {
 struct Pad;
 }
 
 namespace cod3 {
+
+Motion MoveKeys();  // the held move keys, right and forward positive
 
 // the held keys onto player 1's pad
 void MergeKeys(input::Pad& pad);
