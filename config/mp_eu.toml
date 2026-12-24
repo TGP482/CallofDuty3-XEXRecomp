@@ -290,6 +290,12 @@ at = 0x821289E4
 call = "ScaleMusic"
 regs = ["r1", "r21", "r25", "f0"]
 
+# how long a new sound waits for a free voice, in src/common/sound_wait.cpp
+[[hook]]
+at = 0x82128474
+call = "HoldSoundWait"
+regs = ["r11"]
+
 # switches on a 0xC88 byte record's +0xAC (3 to 8) the analysis does not bound: the index is loaded in the window
 [[switch]]
 at = 0x8244E360

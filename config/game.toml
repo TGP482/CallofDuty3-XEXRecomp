@@ -307,6 +307,12 @@ at = 0x82116BA8
 call = "ScaleMusic"
 regs = ["r1", "r22", "r27", "f0"]
 
+# how long a new sound waits for a free voice, in src/common/sound_wait.cpp
+[[hook]]
+at = 0x82116674
+call = "HoldSoundWait"
+regs = ["r11"]
+
 # the level's motion vectors for TAA and FSR 3, in src/game/motion_vectors.cpp: a scene (8214F770) with its targets
 # set, before they are cleared (8214F2A0), then before its last pass
 [[hook]]
