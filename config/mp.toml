@@ -311,6 +311,13 @@ call = "ScaleFlareFade"
 after = true
 regs = ["f17"]
 
+# the countdown on a network error, in the same file
+[[hook]]
+at = 0x8250BDB8
+call = "TimeNetworkCountdown"
+after = true
+regs = ["f31"]
+
 # switches on a 0xC88 byte record's +0xAC (3 to 8) the analysis does not bound: the index is loaded in the window
 [[switch]]
 at = 0x8244E2B0

@@ -142,3 +142,8 @@ void KeepTrailLength(PPCContext& ctx, uint8_t*) {
 
 // how much a flare fades this frame, a tenth on the console
 void ScaleFlareFade(PPCContext& ctx, uint8_t*) { ctx.f[17] *= kernel::R32(kFrameMs) * 0.06; }
+
+// Multiplayer's countdown on a network error
+
+// how many seconds it drops this frame, always a 60th on the console
+void TimeNetworkCountdown(PPCContext& ctx, uint8_t*) { ctx.f[31] = kernel::R32(kFrameMs) * 0.001; }
