@@ -1095,6 +1095,8 @@ constexpr uint32_t kInVehicle = 0x100000;
 constexpr uint32_t kSeat = 0x4F4;  // 0 drives
 constexpr uint32_t kNoclip = ByImage(0x5AC, 0x7F8);
 constexpr uint32_t kUfo = ByImage(0x5B0, 0x7FC);
+constexpr uint32_t kButtons = 0x548;  // single player's, held in its last command
+constexpr uint32_t kAttack = 1;
 
 // vehicle def
 constexpr uint32_t kDefPhysics = ByImage(0x20C, 0x21C);  // byte, set when the physics places it, not the think
@@ -1129,6 +1131,7 @@ struct VehicleSteps : Steps {
     uint32_t vehicle = 0;
     uint32_t thought = 0;  // frame count its think last ran
     bool stepped = false;  // this frame
+    uint32_t attack = 0;   // pressed since the last step
     uint32_t steps = 0;    // so far
     uint32_t shake = 0;    // the random seed its barrel shook with in the last one
     FrameBones frame_bones;
@@ -1285,6 +1288,29 @@ void PutBack(uint32_t entity, VehicleSteps& s, PPCContext& ctx) {
     Restore(entity, s, ctx);
 }
 
+// A step sees attack if any frame since the last one had it. The mortar fires itself with a press one frame long
+class AttackForStep {
+public:
+    explicit AttackForStep(VehicleSteps& s) {
+        uint32_t player = kMultiplayer ? 0 : Player();
+        uint32_t client = player ? R32(player + kClient) : 0;
+        if (!client) return;
+        at_ = client + kButtons;
+        held_ = R32(at_);
+        s.attack |= held_ & kAttack;
+        if (!s.stepped) return;
+        W32(at_, held_ | s.attack);
+        s.attack = 0;
+    }
+    ~AttackForStep() {
+        if (at_) W32(at_, held_);
+    }
+
+private:
+    uint32_t at_ = 0;
+    uint32_t held_ = 0;
+};
+
 void SetViewOrigin(uint32_t player, const float origin[3]) {
     uint32_t client = R32(player + kClient);
     for (uint32_t i = 0; i < 3; i++) StoreFloat(client + kViewOrigin + i * 4, origin[i]);
@@ -1408,6 +1434,7 @@ PPC_FUNC(GUEST(Game_VehicleThink)) {
     if (kMultiplayer) AdvanceClock(msec, s.clock);
     const std::vector<int>& due = kMultiplayer ? s.clock.due : g_clock.due;
     s.stepped = (kMultiplayer && again && s.stepped) || !due.empty();
+    AttackForStep attack(s);
     uint32_t frame_number = R32(kFrameNumber);
     BoneSpan span = BonesOf(entity);
     std::vector<uint8_t> built(Host(span.at), Host(span.at) + span.bytes);  // by the frame, each step moves these
