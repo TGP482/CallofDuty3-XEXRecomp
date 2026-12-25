@@ -63,6 +63,7 @@ D3DDevice_DrawTessellatedVertices    = 0x822F3EA0
 D3DDevice_DrawVertices               = 0x822F3620
 D3DDevice_DrawVerticesUP             = 0x822F35C0
 D3DDevice_EndTiling                  = 0x822F94D8
+D3DDevice_GetGammaRamp               = 0x822E9558  # read back at boot and set again after the first swap
 D3DDevice_GpuBeginShaderConstantF4   = 0x822F8D38  # the same constants outside one
 D3DDevice_GpuLoadShaderConstantF4    = 0x822F8DD8  # the view's constants in a command buffer (8214E5E0)
 D3DDevice_InsertCallback             = 0x822F2C98  # the movies' frames in flight (821CDC88)
@@ -369,9 +370,10 @@ at = 0x82423D30
 call = "HoldFrame"
 on_true = 0x82423D70
 
-# how often what the view focuses on is sampled, then moved to, in the same file
+# how often what the view focuses on is sampled, then moved to, in the same file. The skip comes after r31 is set, which
+# the move reads
 [[hook]]
-at = 0x82552210
+at = 0x82552218
 call = "HoldFrame"
 on_true = 0x82552270
 

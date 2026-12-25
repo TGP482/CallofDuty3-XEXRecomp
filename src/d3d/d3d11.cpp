@@ -38,6 +38,7 @@
 #include "common/settings.h"
 #include "common/ssao.h"
 #include "d3d/cas.h"
+#include "d3d/gamma.h"
 #include "d3d/motion.h"
 #include "d3d/shader_list.h"
 #include "d3d/smaa.h"
@@ -368,6 +369,15 @@ Texture2DMS<float4> img : register(t0);
 Texture2D<float4> img : register(t0);
 SamplerState ls : register(s0);
 #endif
+#if FILTER
+// the title's gamma ramp, read between its 256 entries
+Texture2D<float4> ramp : register(t1);
+float3 Ramp(float3 c) {
+    float3 u = (saturate(c) * 255 + 0.5) / 256;
+    return float3(ramp.SampleLevel(ls, float2(u.r, 0.5), 0).r, ramp.SampleLevel(ls, float2(u.g, 0.5), 0).g,
+                  ramp.SampleLevel(ls, float2(u.b, 0.5), 0).b);
+}
+#endif
 float4 resolve(O i) : SV_Target {
     int2 at = int2(i.uv);
 #if MS
@@ -392,6 +402,7 @@ float4 resolve(O i) : SV_Target {
     if (ints.z != 0) c = round(clamp(c, ints.x, ints.y)) * ints.z;
     c = Swizzle(c);
 #if FILTER
+    if (swz.z != 0) c.rgb = Ramp(c.rgb);
     // a colour matrix on the frame's linear colour, FrameColour's rows
     float3x3 m = float3x3(mix[0].xyz, mix[1].xyz, mix[2].xyz);
     if (mix[0].w > 0) c.rgb = pow(saturate(mul(m, pow(saturate(c.rgb), 2.2))), 1 / 2.2);
@@ -419,7 +430,7 @@ float clear_depth(O i) : SV_Depth { return colour.x; }
 struct PassConstants {
     float rect[4] = {};
     float opts[4] = {};
-    uint32_t swizzle[4] = {kIdentitySwizzle};
+    uint32_t swizzle[4] = {kIdentitySwizzle};  // [2]: through the gamma ramp, the shown frame only
     float colour[4] = {};
     float ints[4] = {};  // an integer resolve's range and exponent adjust (IntegerResolve)
     float mix[12] = {};  // FrameColour's rows, the shown frame only
@@ -470,6 +481,7 @@ public:
     void Resolve(const State& s, const ResolveArgs& r) override;
     void Copy(const CopyArgs& c) override;
     void Present(const uint32_t front[6]) override;
+    void SetGamma(const uint16_t* ramp) override { gamma_.Set(ramp); }
     void BeginQuery(uint32_t query) override;
     void EndQuery(uint32_t query) override;
     bool QueryResult(uint32_t query, uint32_t& samples) override;
@@ -605,6 +617,7 @@ private:
                  ID3D11ShaderResourceView* const views[3], const float* p, uint32_t floats);
     void CompleteMotion(Target& depth, const DrawConstants& d);
     void ResolveTemporal(Target& scene);
+    ID3D11ShaderResourceView* GammaLut();
     void BlitToSwap(ID3D11ShaderResourceView* src, uint32_t swizzle, uint32_t w, uint32_t h,
                     ID3D11RenderTargetView* rtv);
     void DrawFront(const xenos::TextureFetch& t, ID3D11RenderTargetView* rtv);
@@ -659,6 +672,8 @@ private:
     uint32_t out_w_ = 0, out_h_ = 0;
     ComPtr<ID3D11VertexShader> hdr_vs_;
     ComPtr<ID3D11PixelShader> hdr_ps_;
+    GammaRamp gamma_;
+    ComPtr<ID3D11ShaderResourceView> gamma_lut_;
     // SMAA: its targets at the frame's size, its area and search lookups, shaders and point sampler
     ComPtr<ID3D11Texture2D> smaa_[kSmaaTargets];
     ComPtr<ID3D11RenderTargetView> smaa_rtv_[kSmaaTargets];
@@ -2792,6 +2807,27 @@ bool D3D11Backend::EnsureHdrShaders() {
     return SUCCEEDED(dev_->CreatePixelShader(code.data(), code.size(), nullptr, &hdr_ps_));
 }
 
+// the title's ramp as a texture, null before it sets one
+ID3D11ShaderResourceView* D3D11Backend::GammaLut() {
+    if (!gamma_.changed) return gamma_lut_.Get();
+    D3D11_TEXTURE2D_DESC d{};
+    d.Width = kGammaEntries;
+    d.Height = d.MipLevels = d.ArraySize = 1;
+    d.Format = DXGI_FORMAT_R16G16B16A16_UNORM;
+    d.SampleDesc.Count = 1;
+    d.Usage = D3D11_USAGE_IMMUTABLE;
+    d.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+    D3D11_SUBRESOURCE_DATA init{gamma_.texels.data(), sizeof(gamma_.texels), 0};
+    ComPtr<ID3D11Texture2D> tex;
+    gamma_lut_.Reset();
+    if (FAILED(dev_->CreateTexture2D(&d, &init, &tex)) ||
+        FAILED(dev_->CreateShaderResourceView(tex.Get(), nullptr, &gamma_lut_))) {
+        return nullptr;
+    }
+    gamma_.changed = false;
+    return gamma_lut_.Get();
+}
+
 // the frame over the window at FrameAspect, bars around it
 void D3D11Backend::BlitToSwap(ID3D11ShaderResourceView* src, uint32_t swizzle, uint32_t w, uint32_t h,
                               ID3D11RenderTargetView* rtv) {
@@ -2803,10 +2839,15 @@ void D3D11Backend::BlitToSwap(ID3D11ShaderResourceView* src, uint32_t swizzle, u
     c.rect[3] = float(h);
     c.opts[0] = 1;
     c.swizzle[0] = swizzle;
+    ID3D11ShaderResourceView* lut = GammaLut();
+    c.swizzle[2] = lut != nullptr;
     FrameColour(c.mix);
     D3D11_VIEWPORT vp{(swap_w_ - vw) / 2, (swap_h_ - vh) / 2, vw, vh, 0, 1};
     RECT sc{0, 0, LONG(swap_w_), LONG(swap_h_)};
+    C()->PSSetShaderResources(1, 1, &lut);
     RunPass(Pass::ResolveFilter, rtv, src, c, vp, sc);
+    ID3D11ShaderResourceView* none = nullptr;
+    C()->PSSetShaderResources(1, 1, &none);
 }
 
 void D3D11Backend::RenderUi(ID3D11RenderTargetView* rtv) {

@@ -45,6 +45,7 @@ D3DDevice_DrawTessellatedVertices    = 0x822C2BC0
 D3DDevice_DrawVertices               = 0x822C2340
 D3DDevice_DrawVerticesUP             = 0x822C22E0
 D3DDevice_EndTiling                  = 0x822C80C8
+D3DDevice_GetGammaRamp               = 0x822B82A0  # as in single player
 D3DDevice_GpuBeginShaderConstantF4   = 0x822C7928  # the same constants outside one
 D3DDevice_GpuLoadShaderConstantF4    = 0x822C79C8  # the view's constants in a command buffer (82166520)
 D3DDevice_InsertCallback             = 0x822C19B8
@@ -351,9 +352,10 @@ at = 0x82432CF8
 call = "HoldFrame"
 on_true = 0x82432D38
 
-# how often what the view focuses on is sampled, then moved to, in the same file
+# how often what the view focuses on is sampled, then moved to, in the same file. The skip comes after r31 is set, which
+# the move reads
 [[hook]]
-at = 0x8257435C
+at = 0x82574364
 call = "HoldFrame"
 on_true = 0x825743BC
 
@@ -380,6 +382,13 @@ at = 0x824E6DC4
 call = "ScaleGamma"
 after = true
 regs = ["f0"]
+
+# the keys move it as the stick does, in mp/gamma_screen.cpp
+[[hook]]
+at = 0x824E6E04
+call = "GammaKeys"
+after = true
+regs = ["f12"]
 
 # how long sounds take to start, in the same file
 [[hook]]
