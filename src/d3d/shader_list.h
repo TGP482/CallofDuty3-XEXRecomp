@@ -23,6 +23,9 @@ struct ListedPipeline {
     ShaderOptions vs_opt;
     ShaderOptions ps_opt;
     uint8_t key[kListedKeyBytes] = {};
+    uint8_t layout_count = 0;  // the vertex shader's
+    uint8_t unused[7] = {};
+    FetchLayout layouts[kListedLayouts];
 };
 
 // a Direct3D 11 or Vulkan variant

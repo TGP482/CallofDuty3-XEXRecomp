@@ -2253,6 +2253,7 @@ void D3D11Backend::Draw(const State& s, const DrawArgs& a) {
     bool motion = motion_view_.Draws(s, a);
     vs_opt.motion = motion;
     ps_opt.motion = motion;
+    TrimPair(s, vs_opt, ps_opt);
     Variant* vs = EnsureVariant(s.vs, vs_opt, L().draw_layouts);
     // no pixel shader: a depth only draw
     Variant* ps = s.ps ? EnsureVariant(s.ps, ps_opt) : nullptr;

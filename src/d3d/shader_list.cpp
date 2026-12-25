@@ -24,7 +24,9 @@
 namespace gpu {
 namespace {
 
-static_assert(sizeof(ListedPipeline) == 16 + 2 * sizeof(ShaderOptions) + kListedKeyBytes, "written as bytes");
+static_assert(sizeof(ListedPipeline) ==
+                  24 + 2 * sizeof(ShaderOptions) + kListedKeyBytes + kListedLayouts * sizeof(FetchLayout),
+              "written as bytes");
 static_assert(sizeof(ListedVariant) == 16 + sizeof(ShaderOptions) + kListedLayouts * sizeof(FetchLayout),
               "written as bytes");
 
@@ -87,7 +89,7 @@ struct List {
 // what the title created so far and which entries use each shader
 struct Lists {
     List<ListedPipeline> pipelines{L"PIPELINE_LIST", "pipeline_list.bin", 0x4C504358};
-    List<ListedVariant> variants{L"SHADER_LIST", "shader_list.bin", 0x4C534358};
+    List<ListedVariant> variants{L"SHADER_LIST", "shader_list.bin", 0x32534358};
     std::unordered_map<uint64_t, const Shader*> shaders;  // by Shader::hash
     std::unordered_map<uint64_t, std::vector<size_t>> pipeline_uses;
     std::unordered_map<uint64_t, std::vector<size_t>> variant_uses;
@@ -173,7 +175,8 @@ ShaderOptions LivePixel(ShaderOptions opt, bool barycentrics) {
 // the DXIL whatever draws, the pipeline only with a maker
 void BuildPipeline(const ListedPipeline& e, const Shader& vs, const Shader* ps, bool barycentrics,
                    PipelineMaker maker) {
-    const std::vector<uint8_t>& vs_code = BuildVariant(ShaderTarget::Dxil, vs, e.vs_opt, {}).code;
+    FetchLayouts layouts(e.layouts, e.layouts + e.layout_count);
+    const std::vector<uint8_t>& vs_code = BuildVariant(ShaderTarget::Dxil, vs, e.vs_opt, layouts).code;
     const std::vector<uint8_t>* ps_code = nullptr;
     if (ps) ps_code = &BuildVariant(ShaderTarget::Dxil, *ps, LivePixel(e.ps_opt, barycentrics), {}).code;
     bool built = !vs_code.empty() && (!ps_code || !ps_code->empty());
