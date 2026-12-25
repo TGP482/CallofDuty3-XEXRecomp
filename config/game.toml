@@ -211,6 +211,7 @@ Game_StartSound                      = 0x82487DC8  # (handle out, entity, name, 
 # objective_glow.cpp, game_console.cpp, fps_fixes.cpp and vehicles.cpp
 Game_AddLight                        = 0x8214FF10  # (type, light, lists)
 Game_AgeLights                       = 0x82423BA8  # (lights, seconds)
+Game_AirMove                         = 0x82490B70  # ()
 Game_DrawFlares                      = 0x8245C208
 Game_DrawLevel                       = 0x82430210
 Game_DrawScene                       = 0x82430710  # (view)
@@ -220,6 +221,7 @@ Game_EntityFrustum                   = 0x824214D8
 Game_GlowMaterial1                   = 0x821566A0
 Game_GlowMaterial2                   = 0x82156810
 Game_GlowMaterial3                   = 0x821569D0
+Game_LadderMove                      = 0x82490E78  # ()
 Game_MaterialConstants               = 0x82155EC0
 Game_MaterialLights                  = 0x82142360
 Game_MaterialState                   = 0x82154DC0
@@ -234,6 +236,7 @@ Game_ParticleSetUp6                  = 0x8210E858
 Game_ParticleSetUp7                  = 0x8210FFE8
 Game_ParticleSetUp8                  = 0x821117B0
 Game_ParticleTargets                 = 0x824243C8
+Game_Pmove                           = 0x82496978  # (pmove)
 Game_Print                           = 0x82523A60  # (format, ...) Com_Printf, its body compiled out
 Game_QueueGrass                      = 0x823F2DB0  # (grass)
 Game_ReadSticks                      = 0x82522138
@@ -252,6 +255,7 @@ Game_VehicleControl                  = 0x82467710  # (layout, port, control)
 Game_VehicleSteer                    = 0x82467680  # (layout, port, steering, x out, y out)
 Game_Wait                            = 0x824A55E8  # (seconds) a level script's wait
 Game_WaitFrames                      = 0x824A56B8  # (frames) the same by frames
+Game_WalkMove                        = 0x82492038  # ()
 # vehicle and physics frame steps, in src/common/fps_fixes.cpp and mp/run_frame.cpp
 Game_PhysicsFrame                    = 0x824139B8  # f1 seconds: physics objects, constraints and ragdolls
 Game_PhysicsObjects                  = 0x8240FEC8  # f1 seconds: each physics step
@@ -568,6 +572,12 @@ on_true = 0x820FF33C
 at = 0x8250F7AC
 call = "LimitCrankTurn"
 regs = ["f0"]
+
+# the player's speed between its steps, in src/common/fps_fixes.cpp
+[[hook]]
+at = 0x824968C0
+call = "KeepSpeedBetweenSteps"
+on_true = 0x8249696C
 
 # the shortest a frame gets in slow motion, in src/common/fps_fixes.cpp
 [[hook]]

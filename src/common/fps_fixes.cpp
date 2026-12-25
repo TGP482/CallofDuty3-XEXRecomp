@@ -8,6 +8,7 @@
 #include <iterator>
 #include <span>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 #include "common/play.h"
@@ -165,6 +166,168 @@ Move CurrentMove() {
 
 }  // namespace
 
+// The player's movement, single player only. Short moves catch on the edges of small things and gain speed differently,
+// so the player moves in the console's steps. Each frame also tries a move for the time since the last step, draws the
+// player where that got to and undoes it. Aim, stance and weapons still run every frame
+
+#if HAS_Game_Pmove
+PPC_EXTERN_FUNC(GUEST_ORIG(Game_AirMove));
+PPC_EXTERN_FUNC(GUEST_ORIG(Game_LadderMove));
+PPC_EXTERN_FUNC(GUEST_ORIG(Game_Pmove));
+PPC_EXTERN_FUNC(GUEST_ORIG(Game_WalkMove));
+
+namespace {
+
+using Point = std::array<float, 3>;
+
+constexpr uint32_t kGroundTrace = 0x8248EFF8;  // () finds what the player stands on
+constexpr uint32_t kPmoveTime = 0x4;           // its command's, after its player
+constexpr uint32_t kPmoveBytes = 0x150;
+
+// what a pmove works out for itself
+constexpr uint32_t kLocals = 0x82A922B0;
+constexpr uint32_t kLocalsBytes = 0xC0;
+constexpr uint32_t kMoveSeconds = kLocals + 0x24;
+constexpr uint32_t kOnGround = kLocals + 0x2C;
+
+// player state, its place first
+constexpr uint32_t kPlayerBytes = 0x540;
+constexpr uint32_t kPlayerFlags = 0x2C;
+constexpr uint32_t kOnLadder = 0x10;
+constexpr uint32_t kEventCount = 0xD4;
+constexpr uint32_t kEvents = 0xD8;  // the last four
+constexpr uint32_t kEventValues = 0xE8;
+constexpr uint32_t kSteppedUp = 0xA8;  // its value is the height + 128
+
+constexpr float kFarthestPush = 32.0f;  // a mover's, anything longer is a teleport
+
+struct Walk {
+    Clock clock;
+    uint32_t player = 0;  // 0 while something else places it
+    Point at{};           // its last step
+    Point shown{};
+    bool walked = false;  // this pmove moved it
+    bool moving = false;
+};
+Walk g_walk;
+
+float StepSeconds() {
+    int ms = 0;
+    for (int step : g_walk.clock.due) ms += step;
+    return float(ms) * 0.001f;
+}
+
+Point ReadPoint(uint32_t at) { return {GF(at), GF(at + 4), GF(at + 8)}; }
+
+void WritePoint(uint32_t at, const Point& p) {
+    for (uint32_t i = 0; i < 3; i++) StoreFloat(at + i * 4, p[i]);
+}
+
+// how far steps in the ground raised the player since that event; the view smooths these itself
+float SteppedUp(uint32_t player, uint32_t event) {
+    int height = 0;
+    for (; event != R32(player + kEventCount); event++) {
+        uint32_t slot = (event & 3) * 4;
+        if (R32(player + kEvents + slot) == kSteppedUp) height += int(R32(player + kEventValues + slot)) - 128;
+    }
+    return float(height);
+}
+
+// (what a move is given): walks, falls or climbs, whichever the player does by now
+void MoveOn(uint32_t arg, float seconds, PPCContext& ctx, uint8_t* base) {
+    StoreFloat(kMoveSeconds, seconds);
+    CallGuest(ctx, kGroundTrace, {});
+    ctx.r[3] = arg;
+    if (R32(R32(R32(kMove)) + kPlayerFlags) & kOnLadder) {
+        GUEST_ORIG(Game_LadderMove)(ctx, base);
+    } else if (R32(kOnGround)) {
+        GUEST_ORIG(Game_WalkMove)(ctx, base);
+    } else {
+        GUEST_ORIG(Game_AirMove)(ctx, base);
+    }
+}
+
+// where the player gets in this time, with everything a move writes put back after
+Point TryMove(uint32_t arg, float seconds, PPCContext& ctx, uint8_t* base) {
+    uint32_t player = R32(R32(kMove));
+    if (seconds <= 0.0f) return ReadPoint(player);
+    const std::pair<uint32_t, uint32_t> written[] = {
+        {player, kPlayerBytes}, {R32(kMove), kPmoveBytes}, {kLocals, kLocalsBytes}};
+    std::vector<uint8_t> kept;
+    for (auto [at, bytes] : written) kept.insert(kept.end(), Host(at), Host(at) + bytes);
+    uint32_t event = R32(player + kEventCount);
+    MoveOn(arg, seconds, ctx, base);
+    Point place = ReadPoint(player);
+    place[2] -= SteppedUp(player, event);
+    const uint8_t* from = kept.data();
+    for (auto [at, bytes] : written) {
+        std::memcpy(Host(at), from, bytes);
+        from += bytes;
+    }
+    return place;
+}
+
+void StepPlayer(PPCFunc* move, PPCContext& ctx, uint8_t* base) {
+    if (g_walk.moving) return move(ctx, base);  // one move going on as another, as a jump does
+    g_walk.moving = g_walk.walked = true;
+    uint32_t arg = uint32_t(ctx.r[3]);
+    uint32_t frame = R32(kMoveSeconds);
+    bool first = true;
+    for (int step : g_walk.clock.due) {
+        float seconds = float(step) * 0.001f;
+        if (first) {
+            StoreFloat(kMoveSeconds, seconds);
+            move(ctx, base);
+        } else {
+            MoveOn(arg, seconds, ctx, base);
+        }
+        first = false;
+    }
+    float since = float((g_walk.clock.waiting_ms + g_walk.clock.uncounted_ms) * 0.001);
+    g_walk.shown = TryMove(arg, since, ctx, base);
+    W32(kMoveSeconds, frame);
+    g_walk.moving = false;
+}
+
+// from where it was drawn to its last step, along with whatever pushed it since. False if something else put it there
+bool PutBackPlayer(uint32_t player) {
+    Point now = ReadPoint(player);
+    Point push;
+    for (uint32_t i = 0; i < 3; i++) push[i] = now[i] - g_walk.shown[i];
+    if (g_walk.player != player || std::hypot(push[0], push[1], push[2]) > kFarthestPush) return false;
+    for (uint32_t i = 0; i < 3; i++) g_walk.at[i] += push[i];
+    WritePoint(player, g_walk.at);
+    return true;
+}
+
+}  // namespace
+
+PPC_FUNC(GUEST(Game_WalkMove)) { StepPlayer(GUEST_ORIG(Game_WalkMove), ctx, base); }
+PPC_FUNC(GUEST(Game_AirMove)) { StepPlayer(GUEST_ORIG(Game_AirMove), ctx, base); }
+PPC_FUNC(GUEST(Game_LadderMove)) { StepPlayer(GUEST_ORIG(Game_LadderMove), ctx, base); }
+
+// before a player that got less far than its speed is slowed to match. True keeps the speed of one between steps
+bool KeepSpeedBetweenSteps(PPCContext&, uint8_t*) {
+    if (g_walk.walked) StoreFloat(kMoveSeconds, StepSeconds());
+    return g_walk.walked && g_walk.clock.due.empty();
+}
+
+// (pmove): the player's whole move
+PPC_FUNC(GUEST(Game_Pmove)) {
+    uint32_t player = R32(uint32_t(ctx.r[3]));
+    int ms = int(R32(uint32_t(ctx.r[3]) + kPmoveTime) - R32(player + kMoveEnd));
+    if (ms <= 0) return GUEST_ORIG(Game_Pmove)(ctx, base);
+    if (!PutBackPlayer(player)) g_walk.clock = {};
+    AdvanceClock(ms, g_walk.clock);
+    g_walk.walked = false;
+    GUEST_ORIG(Game_Pmove)(ctx, base);
+    g_walk.player = g_walk.walked ? player : 0;
+    if (!g_walk.walked) return;
+    g_walk.at = ReadPoint(player);
+    WritePoint(player, g_walk.shown);
+}
+#endif
+
 // Weapon timers. A shot drops what is left of the frame its timer runs out in, so shorter frames fired faster. Timers
 // now go down by the console's whole frames
 
@@ -206,6 +369,10 @@ void CountTurretTime(PPCContext& ctx, uint8_t*) {
 
 // A dead player's slide
 
+#if HAS_Game_Pmove
+// the speed a move takes off, f0: 20 each step
+void StepDeadSlide(PPCContext& ctx, uint8_t*) { ctx.f[0] *= double(g_walk.clock.due.size()); }
+#else
 namespace {
 
 // console frames begun this far into a slide, the first as it starts; a 60th in whole ms may last 17
@@ -225,6 +392,7 @@ void StepDeadSlide(PPCContext& ctx, uint8_t*) {
     slide.Add(start, end);
     ctx.f[0] *= FramesBegun(end - slide.start) - FramesBegun(start - slide.start);
 }
+#endif
 
 // The controller's aim assist, single player only
 
@@ -1246,6 +1414,14 @@ PPC_FUNC(GUEST(Game_VehicleThink)) {
 
 PPC_EXTERN_FUNC(GUEST_ORIG(Game_HoldAtAlly));
 
+#if HAS_Game_Pmove
+// (player, ally): for the first second it takes all the player's speed but a push away, each move and so each step. The
+// push goes by the frame's time
+PPC_FUNC(GUEST(Game_HoldAtAlly)) {
+    StepTiming timing(ConsoleFrameMs().longer);
+    GUEST_ORIG(Game_HoldAtAlly)(ctx, base);
+}
+#else
 namespace {
 
 constexpr uint32_t kSpeed = 0x10;  // x then y
@@ -1253,7 +1429,7 @@ constexpr float kFriction = 100.0f * 5.5f;  // what the ground takes of a slow w
 
 }  // namespace
 
-// (player, ally): for the first second it takes all the player's speed but a push away, each frame. A short one takes
+// (player, ally): it does so each frame in multiplayer, whose moves are not steps. A short one takes
 // its share, less what the next loses to friction, so the player gets around as fast as on the console
 PPC_FUNC(GUEST(Game_HoldAtAlly)) {
     uint32_t at = R32(uint32_t(ctx.r[3]) + kClient) + kSpeed;
@@ -1270,3 +1446,4 @@ PPC_FUNC(GUEST(Game_HoldAtAlly)) {
     StoreFloat(at, GF(at) + x * kept);
     StoreFloat(at + 4, GF(at + 4) + y * kept);
 }
+#endif
