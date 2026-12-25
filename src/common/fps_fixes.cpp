@@ -187,6 +187,29 @@ void KeepTrailLength(PPCContext& ctx, uint8_t*) {
 // how much a flare fades this frame, a tenth on the console
 void ScaleFlareFade(PPCContext& ctx, uint8_t*) { ctx.f[17] *= kernel::R32(kFrameMs) * 0.06; }
 
+// Flickering lights
+
+namespace {
+
+constexpr uint32_t kRealMs = kFrameCount + ByImage(8, 4);  // the console flickers on in slow motion and pauses
+constexpr double kConsoleFrame = 1000.0 / 60.0;
+
+}  // namespace
+
+// before a light may pick a new brightness: true keeps the last one, for all lights until a console frame has passed
+bool HoldFlicker(PPCContext&, uint8_t*) {
+    static uint32_t frame = 0;
+    static double waiting = 0.0;
+    static bool hold = true;
+    uint32_t now = kernel::R32(kFrameCount);
+    if (now == frame) return hold;
+    frame = now;
+    waiting = std::min(waiting + kernel::R32(kRealMs), 2.0 * kConsoleFrame);
+    hold = waiting < kConsoleFrame - 2.0;  // frames are whole ms, so one may last 16
+    if (!hold) waiting -= kConsoleFrame;
+    return hold;
+}
+
 // Rain splashes
 
 constexpr double kSplashes = 340.0;  // a second: 6, 6 and 5 in the console's 17, 17 and 16 ms frames
