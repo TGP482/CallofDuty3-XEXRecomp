@@ -335,6 +335,13 @@ at = 0x82432DA8
 call = "HoldFlicker"
 on_true = 0x82432DE8
 
+# how fast a dead player slides to a stop, in the same file
+[[hook]]
+at = 0x8248F3F0
+call = "StepDeadSlide"
+after = true
+regs = ["f0"]
+
 # how fast lens flares fade, in the same file
 [[hook]]
 at = 0x8247729C

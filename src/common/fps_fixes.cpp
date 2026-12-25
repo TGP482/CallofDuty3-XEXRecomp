@@ -101,6 +101,35 @@ void KeepBobSpeed(PPCContext& ctx, uint8_t*) {
 // the bob drawn, f12, with the part of a count so it moves evenly
 void SmoothBob(PPCContext& ctx, uint8_t*) { ctx.f[12] += g_bob_left; }
 
+// A dead player's slide
+
+namespace {
+
+constexpr uint32_t kMoveMs = ByImage(0x82A922D8, 0x82C748A8);
+
+struct Slide {
+    int start = 0;  // ms
+    int end = 0;
+};
+
+// console frames begun this far into a slide, the first as it starts; a 60th in whole ms may last 17
+int FramesBegun(int ms) { return (std::max(ms - 1, 0) * 60 + 999) / 1000; }
+
+}  // namespace
+
+// the speed a move takes off, f0: 20 as each console frame begins. Multiplayer runs a move again to predict it, so a
+// slide is known by its time
+void StepDeadSlide(PPCContext& ctx, uint8_t*) {
+    static std::unordered_map<uint32_t, Slide> slides;  // by player state
+    uint32_t player = kernel::R32(kernel::R32(kMove));
+    Slide& slide = slides[player];
+    int end = int(kernel::R32(player + kMoveEnd));
+    int start = end - int(kernel::R32(kMoveMs));
+    if (start < slide.start || start > slide.end) slide = {start, start};
+    slide.end = std::max(slide.end, end);
+    ctx.f[0] *= FramesBegun(end - slide.start) - FramesBegun(start - slide.start);
+}
+
 // Shellshock's fade, grain and shake
 
 namespace {
