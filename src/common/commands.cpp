@@ -51,7 +51,7 @@ constexpr const char* kCommands[keys::kActionCount] = {
     "weapnext",
     "+reload",
     "+grenadeattack",
-    "+smokegrenade",
+    kMultiplayer ? "+class" : "+smokegrenade",  // as its controller layouts, none has +smokegrenade
     "+binoculars",
     "+melee",  // and +holdbreath, as +melee_breath
     "+melee",

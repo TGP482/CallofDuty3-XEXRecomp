@@ -8,6 +8,7 @@
 
 #include "app/app.h"
 #include "common/console.h"
+#include "common/image.h"
 #include "common/menu.h"
 #include "common/win32.h"
 #include "core/input.h"
@@ -54,7 +55,7 @@ constexpr ActionInfo kActions[kActionCount] = {
     {"switch_weapon", "Switch Weapon", '1', '2'},
     {"reload", "Reload Weapon", 'R', 0},
     {"frag", "Throw Frag Grenade", VK_MBUTTON, 'G'},
-    {"smoke", "Throw Smoke Grenade", '4', 0},
+    {"smoke", kMultiplayer ? "Class Ability" : "Throw Smoke Grenade", '4', 0},
     {"binoculars", "Binoculars", 'B', 0},
     {"melee_breath", "Melee/Steady Sniper Rifle", VK_SHIFT, 0},
     {"melee", "Melee Attack", 0, 0},

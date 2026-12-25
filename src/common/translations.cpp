@@ -228,6 +228,7 @@ constexpr Entry kEntries[] = {
     {"Throw Frag Grenade", {"Lancer une grenade", "Splittergranate werfen", "Lancia una granata", "Lanzar granada"}},
     {"Throw Smoke Grenade",
      {"Lancer un fumigène", "Rauchgranate werfen", "Lancia un fumogeno", "Lanzar granada de humo"}},
+    {"Class Ability", {"Capacité de classe", "Klassenfähigkeit", "Abilità di classe", "Habilidad de clase"}},
     {"Binoculars", {"Jumelles", "Fernglas", "Binocolo", "Prismáticos"}},
     {"Melee/Steady Sniper Rifle",
      {"Corps à corps/Stabiliser le fusil", "Nahkampf/Gewehr ruhig halten", "Corpo a corpo/Stabilizza il fucile",
