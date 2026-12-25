@@ -271,6 +271,8 @@ Game_AimBones                        = 0x8254F4E8  # (entity) turret, barrel and
 Game_CloseBox                        = 0  # (dialogs)
 Game_DrawPanel                       = 0x824BFA70  # (panel)
 Game_FindEffect                      = 0x824293E8  # (name)
+Game_FindGround                      = 0x8248EFF8  # () what a pmove stands on
+Game_FindLadder                      = 0x8248CA28  # () the ladder it is on
 Game_Font                            = 0x824CEB20  # the game's font
 Game_LinkEntity                      = 0x82513198  # (entity)
 Game_ListStepUp                      = 0x824C5E50  # FEMenu's own step up, in a list of rows
@@ -280,6 +282,7 @@ Game_PlaceObject                     = 0x82487F40  # (entity) from its physics m
 Game_PlaceRider                      = 0x8254ED68  # (entity) on its parent's tag
 Game_PlaceVehicle                    = 0x82541DE8  # (entity, origin, angles, velocity)
 Game_ShowAnswer                      = 0  # (box, answer) lights it
+Game_SlideDead                       = 0x824719C0  # () a dead player's slide
 Game_SoundNameHash                   = 0x82118560  # (sound id)
 # lookups by name on job threads, in src/common: pack_stack.cpp
 Game_PackStack                       = 0x82454678  # (packs)

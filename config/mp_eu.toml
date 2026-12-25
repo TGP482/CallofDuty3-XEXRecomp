@@ -193,7 +193,7 @@ Game_StartSound                      = 0x824AFE28  # (handle out, entity, name, 
 # objective_glow.cpp, game_console.cpp, fps_fixes.cpp and vehicles.cpp
 Game_AddLight                        = 0x82167E28  # (type, light, lists)
 Game_AgeLights                       = 0x82432BE0  # (lights, seconds)
-Game_AirMove                         = 0  # ()
+Game_AirMove                         = 0x824A9848  # ()
 Game_DrawFlares                      = 0x82477080
 Game_DrawLevel                       = 0x82448470
 Game_DrawScene                       = 0x82448AC8  # (view)
@@ -203,7 +203,7 @@ Game_EntityFrustum                   = 0x824395A0
 Game_GlowMaterial1                   = 0x8216E598
 Game_GlowMaterial2                   = 0x8216E708
 Game_GlowMaterial3                   = 0x8216E8C8
-Game_LadderMove                      = 0  # ()
+Game_LadderMove                      = 0x824A9DD8  # ()
 Game_MaterialConstants               = 0x8216DDB8
 Game_MaterialLights                  = 0x8215A118
 Game_MaterialState                   = 0x8216CCB8
@@ -218,7 +218,7 @@ Game_ParticleSetUp6                  = 0x82120618
 Game_ParticleSetUp7                  = 0x82121DD8
 Game_ParticleSetUp8                  = 0x82123598
 Game_ParticleTargets                 = 0x8243BDE8
-Game_Pmove                           = 0  # (pmove)
+Game_Pmove                           = 0x824B4328  # (pmove)
 Game_Print                           = 0x82544958  # (format, ...) Com_Printf, its body compiled out
 Game_QueueGrass                      = 0x8240C8F0  # (grass)
 Game_ReadSticks                      = 0x825433F8
@@ -239,7 +239,7 @@ Game_VehicleControl                  = 0x82482A70  # (layout, port, control)
 Game_VehicleSteer                    = 0x824829E0  # (layout, port, steering, x out, y out)
 Game_Wait                            = 0x824C48F8  # (seconds) a level script's wait
 Game_WaitFrames                      = 0  # (frames) the same by frames
-Game_WalkMove                        = 0  # ()
+Game_WalkMove                        = 0x824AB178  # ()
 # vehicle and physics frame steps, in src/common/fps_fixes.cpp and mp/run_frame.cpp
 Game_PhysicsFrame                    = 0x8242C9B0  # f1 seconds: physics objects, constraints and ragdolls
 Game_PhysicsObjects                  = 0x82426BB8  # f1 seconds: each physics step
@@ -254,6 +254,8 @@ Game_AimBones                        = 0x82570610  # (entity) turret, barrel and
 Game_CloseBox                        = 0x824E8448  # (dialogs)
 Game_DrawPanel                       = 0x824D7BB0  # (panel)
 Game_FindEffect                      = 0x82440378  # (name)
+Game_FindGround                      = 0x824A5F08  # () what a pmove stands on
+Game_FindLadder                      = 0x824A5320  # () the ladder it is on
 Game_Font                            = 0x824EAED8  # the game's font
 Game_LinkEntity                      = 0x825307D8  # (entity)
 Game_ListStepUp                      = 0x824DE060  # FEMenu's own step up, in a list of rows
@@ -263,6 +265,7 @@ Game_PlaceObject                     = 0x824A24D8  # (entity) from its physics m
 Game_PlaceRider                      = 0x825793A8  # (entity) on its parent's tag
 Game_PlaceVehicle                    = 0x82561BD8  # (entity, origin, angles, velocity)
 Game_ShowAnswer                      = 0x824D5180  # (box, answer) lights it
+Game_SlideDead                       = 0x8248F3A0  # () a dead player's slide
 Game_SoundNameHash                   = 0x8212A0E8  # (sound id)
 # lookups by name on job threads, in src/common: pack_stack.cpp
 Game_PackStack                       = 0x8246F1A8  # (packs)
@@ -512,6 +515,12 @@ regs = ["r31", "f1", "f29", "f30", "f31"]
 at = 0x82111234
 call = "StepForces"
 on_true = 0x8211123C
+
+# the player's speed between its steps, in the same file
+[[hook]]
+at = 0x824B426C
+call = "KeepSpeedBetweenSteps"
+on_true = 0x824B4320
 
 # the countdown on a network error, in the same file
 [[hook]]
