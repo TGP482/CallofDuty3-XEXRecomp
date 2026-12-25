@@ -4,6 +4,7 @@
 #include <chrono>
 #include <cmath>
 #include <iterator>
+#include <unordered_map>
 
 #include "common/play.h"
 #include "common/think_steps.h"
@@ -28,7 +29,7 @@ PPC_EXTERN_FUNC(GUEST_ORIG(Game_WaitFrames));
 
 namespace {
 
-// loops that wait a frame at a time and count them, by where each goes on after its wait
+// loops that count frames or move something a set amount in each, by where each goes on after its wait
 constexpr uint32_t kCountingLoops[] = {
     0x89034BA8,  // island, 150 frames
     0x8905DA9C,  // stbert, gives up after 300
@@ -36,13 +37,30 @@ constexpr uint32_t kCountingLoops[] = {
     0x89054C80,  // saint_lo, every 140
     0x8903E6F8,  // saint_lo, as many as it is given
     0x890654FC,  // hostage, 20 tries
+    0x8903C92C,  // blkbrn, view distance up 20
+    0x8903CA44,  // and down
+    0x8903183C,  // forest, view distance up 72
+    0x890318A0,  // and down
+    0x8903C77C,  // mace2, view distance up 200
+    0x8903C7E0,  // and down
 };
 constexpr uint32_t kReturnAddress = 0x58;  // on the stack, saved by the level's wait function
 constexpr double kFrame = 1.0 / 60.0;
 constexpr double kEarly = 0.002;  // frames are whole ms, so one may last 16
+constexpr double kBehind = 0.05;  // a loop later than this has started again
 
 bool CountsFrames(uint32_t script) {
     return std::find(std::begin(kCountingLoops), std::end(kCountingLoops), script) != std::end(kCountingLoops);
+}
+
+// seconds until a counting loop's next frame: a wait ends on a drawn frame, so what it runs over comes off the next one
+double NextCount(uint32_t script) {
+    static std::unordered_map<uint32_t, double> next_frames;  // in level seconds
+    double now = kernel::R32(kLevelTime) * 0.001;
+    double& next = next_frames[script];
+    if (next < now - kBehind || next > now + kFrame / 2) next = now;
+    next += kFrame;
+    return next - now;
 }
 
 }  // namespace
@@ -50,10 +68,10 @@ bool CountsFrames(uint32_t script) {
 // (frames): ends the script's turn. None or one is the next frame drawn, which scripts that move things need
 PPC_FUNC(GUEST(Game_WaitFrames)) {
     int frames = int(ctx.r[3]);
-    if (frames < 2 && !CountsFrames(kernel::R32(uint32_t(ctx.r[1]) + kReturnAddress))) {
-        return GUEST_ORIG(Game_WaitFrames)(ctx, base);
-    }
-    ctx.f[1] = std::max(frames, 1) * kFrame - kEarly;
+    uint32_t script = kernel::R32(uint32_t(ctx.r[1]) + kReturnAddress);
+    bool counts = CountsFrames(script);
+    if (frames < 2 && !counts) return GUEST_ORIG(Game_WaitFrames)(ctx, base);
+    ctx.f[1] = (counts ? NextCount(script) : frames * kFrame) - kEarly;
     __imp__sub_824A55E8(ctx, base);
 }
 #endif
