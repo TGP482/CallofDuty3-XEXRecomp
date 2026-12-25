@@ -34,7 +34,6 @@ PPC_EXTERN_FUNC(GUEST_ORIG(Game_HudWeaponName));
 PPC_EXTERN_FUNC(GUEST_ORIG(Game_HudGrenades));
 PPC_EXTERN_FUNC(GUEST_ORIG(Game_HudAmmo));
 PPC_EXTERN_FUNC(GUEST_ORIG(Game_HudCompass));
-PPC_EXTERN_FUNC(GUEST_ORIG(Game_Subtitles));
 
 namespace {
 
@@ -237,9 +236,10 @@ Place Compass(Split split) {
     return InView({cod3::kMultiplayer ? 79 : ConsoleLeft(102), 388, FromLeft(60), 420, 0.84}, split);
 }
 
-// a grenade's picture and count, (x) and (y) the picture's
-void DrawGrenade(PPCContext& ctx, uint32_t widget, std::initializer_list<uint32_t> items, double x, double y) {
-    Place picture = {ConsoleRight(x), 402, FromRight(60), y, 0.83};
+// a grenade's picture and count, (x) and (from_right) the picture's
+void DrawGrenade(PPCContext& ctx, uint32_t widget, std::initializer_list<uint32_t> items, double x,
+                 double from_right) {
+    Place picture = {ConsoleRight(x), 402, FromRight(from_right), 428, 0.83};
     Place count = picture;
     count.scale = 1;
     PlaceScope scope(picture, count);
@@ -345,17 +345,17 @@ PPC_FUNC(GUEST(Game_HudWeaponName)) {
     DrawAt(InView({545, 375, FromRight(100), 455}, Split::High), GUEST_ORIG(Game_HudWeaponName), ctx, base);
 }
 
-// grenades, smoke above frag; multiplayer's own widget moves as one
+// grenades, over the ammo as on the console; multiplayer's own widget moves as one
 PPC_FUNC(GUEST(Game_HudGrenades)) {
     if (cod3::kMultiplayer) {
-        Place place = {ConsoleRight(558), 402, FromRight(60), 416, 0.83};
+        Place place = {ConsoleRight(558), 402, FromRight(39), 428, 0.83};
         return DrawAt(InView(place, Split::Low), GUEST_ORIG(Game_HudGrenades), ctx, base);
     }
     if (!cod3::Get().pc_hud) return GUEST_ORIG(Game_HudGrenades)(ctx, base);
     uint32_t widget = uint32_t(ctx.r[3]);
     if (!R8(widget + kWidgetShown) || R8(widget + kGrenadesHidden)) return;
-    DrawGrenade(ctx, widget, {8, 12, 20}, 558, 416);
-    DrawGrenade(ctx, widget, {16, 24}, 512, 376);
+    DrawGrenade(ctx, widget, {8, 12, 20}, 558, 39);
+    DrawGrenade(ctx, widget, {16, 24}, 512, 85);
 }
 
 #if HAS_Game_HudWarStatus
@@ -393,12 +393,6 @@ PPC_FUNC(GUEST(Game_HudHint)) {
 void cod3::ApplyHudTextScale(uint32_t text) {
     auto it = g_hud_texts.find(text);
     if (it != g_hud_texts.end()) UpdateScale(text, it->second);
-}
-
-// subtitles, where the game puts them in a split screen
-PPC_FUNC(GUEST(Game_Subtitles)) {
-    if (cod3::SplitView()) return GUEST_ORIG(Game_Subtitles)(ctx, base);
-    DrawAt({320, 418, 320, 418, 0.75}, GUEST_ORIG(Game_Subtitles), ctx, base);
 }
 
 #if HAS_Game_TextInLanguage

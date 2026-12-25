@@ -167,7 +167,6 @@ Game_SceneView                       = 0x8242C428  # (scene view)
 Game_Scope                           = 0x82440128
 Game_ScreenQuad                      = 0x82153EA0  # (command)
 Game_StringSize                      = 0x82134B90  # (font, text, out width, out height, x scale, y scale)
-Game_Subtitles                       = 0x824D0038  # (widget)
 Game_TextInLanguage                  = 0x8252CB98  # (texts, name)
 Game_TextWidth                       = 0x824CFBE8  # (FEText)
 Game_ViewAspect                      = 0x8212AEA8  # (aspect)
