@@ -189,7 +189,7 @@ Game_SplitMenu                       = 0x823AC118  # (menu, menu system, rows) F
 Game_StartSound                      = 0x824AFD70  # (handle out, entity, name, 0, 1 in multiplayer, 0, place, velocity)
 # graphics, general and vehicle controls, in src/common: draw_distance.cpp, shadows.cpp, dynamic_lights.cpp,
 # smoke_edges.cpp, grass.cpp, depth_of_field.cpp, flares.cpp, materials.cpp, particles.cpp, particle_steps.cpp,
-# blood.cpp, objective_glow.cpp, game_console.cpp and vehicles.cpp
+# blood.cpp, objective_glow.cpp, game_console.cpp, shellshock.cpp and vehicles.cpp
 Game_AddLight                        = 0x82167E28  # (type, light, lists)
 Game_AgeLights                       = 0x82432B30  # (lights, seconds)
 Game_DrawFlares                      = 0x82476FD0
@@ -223,6 +223,8 @@ Game_RunCommands                     = 0x824A27E8
 Game_SceneDepthAt                    = 0x82438DF0  # (x, y)
 Game_ScreenTarget                    = 0x8214D938
 Game_SetDepthOfField                 = 0x82573E58
+Game_ShockEffect                     = 0x824311E0  # (view) its screen effects
+Game_ShockShake                      = 0x8242F338  # (from, to) a random shake
 Game_StartEffect                     = 0x8243B878  # (owner, effect, place, ...)
 Game_TreeDetail                      = 0  # (tree)
 Game_VehicleCamera                   = 0x824588B8  # (camera, player)
