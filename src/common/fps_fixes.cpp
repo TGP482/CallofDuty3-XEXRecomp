@@ -305,7 +305,7 @@ void KeepTrailLength(PPCContext& ctx, uint8_t*) {
 // how much a flare fades this frame, a tenth on the console
 void ScaleFlareFade(PPCContext& ctx, uint8_t*) { ctx.f[17] *= kernel::R32(kFrameMs) * 0.06; }
 
-// The start of a battle action, single player only
+// The start of a battle action
 
 namespace {
 
@@ -326,13 +326,26 @@ double ActionWayLeft(double ms) {
 
 }  // namespace
 
-// before the player moves f0 * f12 of the way still left, f12 the seconds so far. More frames got there sooner
+// before the player at r31 moves the rate times the seconds so far of the way still left. More frames got there sooner
 void EaseIntoAction(PPCContext& ctx, uint8_t*) {
-    static double last = 0.0;
-    double ms = ctx.f[12] * 1000.0;
+    static std::unordered_map<uint32_t, double> lasts;
+    double& rate = ctx.f[kMultiplayer ? 13 : 0];
+    double seconds = ctx.f[kMultiplayer ? 0 : 12];
+    double& last = lasts[uint32_t(ctx.r[31])];
+    double ms = seconds * 1000.0;
     bool console_frame = kernel::R32(kFrameMs) >= 16;  // right as it is
-    if (ms > 0.0 && !console_frame) ctx.f[0] = (1.0 - ActionWayLeft(ms) / ActionWayLeft(last)) / ctx.f[12];
+    if (ms > 0.0 && !console_frame) rate = (1.0 - ActionWayLeft(ms) / ActionWayLeft(last)) / seconds;
     last = ms;
+}
+
+// A struggle with a soldier
+
+// what his strength grows by each frame while he wins, f0 for one of the console's, in the frame's f29 seconds
+void GrowStruggle(PPCContext& ctx, uint8_t*) { ctx.f[0] = std::pow(ctx.f[0], ctx.f[29] * 60.0); }
+
+// how much of the way its rumble goes to its new strength each frame, f11 for one of the console's
+void EaseStruggleRumble(PPCContext& ctx, uint8_t*) {
+    ctx.f[11] = 1.0 - std::pow(1.0 - ctx.f[11], kernel::R32(kFrameMs) * 0.06);
 }
 
 // Flickering lights

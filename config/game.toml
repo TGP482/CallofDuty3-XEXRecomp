@@ -390,7 +390,26 @@ regs = ["f0"]
 at = 0x8250137C
 call = "EaseIntoAction"
 after = true
-regs = ["f0", "f12"]
+regs = ["r31", "f0", "f12"]
+
+# how fast a soldier wins a struggle, two kinds of them, in the same file
+[[hook]]
+at = 0x824F2634
+call = "GrowStruggle"
+after = true
+regs = ["f0", "f29"]
+
+[[hook]]
+at = 0x82506310
+call = "GrowStruggle"
+after = true
+regs = ["f0", "f29"]
+
+# how fast its rumble changes, in the same file
+[[hook]]
+at = 0x824F8628
+call = "EaseStruggleRumble"
+regs = ["f11"]
 
 # how fast lens flares fade, in the same file
 [[hook]]
