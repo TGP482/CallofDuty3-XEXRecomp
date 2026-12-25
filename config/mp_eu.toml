@@ -305,6 +305,13 @@ at = 0x8244A1E8
 call = "KeepTrailLength"
 regs = ["r4", "r31"]
 
+# how fast lens flares fade, in the same file
+[[hook]]
+at = 0x8247729C
+call = "ScaleFlareFade"
+after = true
+regs = ["f17"]
+
 # switches on a 0xC88 byte record's +0xAC (3 to 8) the analysis does not bound: the index is loaded in the window
 [[switch]]
 at = 0x8244E360

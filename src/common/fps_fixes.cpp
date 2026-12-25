@@ -13,6 +13,12 @@ PPC_EXTERN_FUNC(GUEST_ORIG(Game_ShockShake));
 
 using namespace cod3;
 
+namespace {
+
+constexpr uint32_t kFrameMs = kFrameCount + 4;
+
+}  // namespace
+
 // Level scripts that wait or count in frames, single player only
 
 #if HAS_Game_WaitFrames
@@ -61,7 +67,6 @@ constexpr uint32_t kFadeStep = ByImage(0x82A2AC04, 0x82BCC938);
 
 constexpr uint32_t kGrainTime = ByImage(0x82912AF8, 0x82A8FA08);
 constexpr float kGrainStep = 1.0f / 30.0f;
-constexpr uint32_t kFrameMs = kFrameCount + 4;
 constexpr uint32_t kViewClient = 0x28;
 
 struct Shock {
@@ -132,3 +137,8 @@ void KeepTrailLength(PPCContext& ctx, uint8_t*) {
     ctx.r[31] = alpha;
     ctx.r[4] = alpha << 24 | ToByte(left / new_share) * 0x010101;
 }
+
+// Lens flares fading as something hides or shows them
+
+// how much a flare fades this frame, a tenth on the console
+void ScaleFlareFade(PPCContext& ctx, uint8_t*) { ctx.f[17] *= kernel::R32(kFrameMs) * 0.06; }

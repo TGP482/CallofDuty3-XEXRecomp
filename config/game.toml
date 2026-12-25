@@ -322,6 +322,13 @@ at = 0x82431A48
 call = "KeepTrailLength"
 regs = ["r4", "r31"]
 
+# how fast lens flares fade, in the same file
+[[hook]]
+at = 0x8245C3BC
+call = "ScaleFlareFade"
+after = true
+regs = ["f17"]
+
 # the level's motion vectors for TAA and FSR 3, in src/game/motion_vectors.cpp: a scene (8214F770) with its targets
 # set, before they are cleared (8214F2A0), then before its last pass
 [[hook]]
