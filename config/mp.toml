@@ -332,8 +332,45 @@ regs = ["f0", "f26"]
 # how often flickering lights change, in the same file
 [[hook]]
 at = 0x82432CF8
-call = "HoldFlicker"
+call = "HoldFrame"
 on_true = 0x82432D38
+
+# how often what the view focuses on is sampled, then moved to, in the same file
+[[hook]]
+at = 0x8257435C
+call = "HoldFrame"
+on_true = 0x825743BC
+
+[[hook]]
+at = 0x825743F8
+call = "TimeFocus"
+after = true
+regs = ["f12"]
+
+# how often the view and a mounted gun's barrel shake, in the same file
+[[hook]]
+at = 0x8245245C
+call = "HoldShake"
+regs = ["r3"]
+
+[[hook]]
+at = 0x82460034
+call = "HoldBarrelShake"
+regs = ["r4"]
+
+# how fast the stick moves the gamma screen's bar, in the same file
+[[hook]]
+at = 0x824E6DC4
+call = "ScaleGamma"
+after = true
+regs = ["f0"]
+
+# how long sounds take to start, in the same file
+[[hook]]
+at = 0x8247B27C
+call = "ScaleSoundDelay"
+after = true
+regs = ["f28"]
 
 # the time until a gun's next shot and a shot's delay, then a mounted gun's, in the same file
 [[hook]]

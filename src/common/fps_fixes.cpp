@@ -367,10 +367,11 @@ void EaseStruggleRumble(PPCContext& ctx, uint8_t*) {
     ctx.f[11] = 1.0 - std::pow(1.0 - ctx.f[11], kernel::R32(kFrameMs) * 0.06);
 }
 
-// Flickering lights
+// What the game picks or samples afresh every frame
 
-// before a light may pick a new brightness: true keeps the last one, for all lights until a console frame has passed
-bool HoldFlicker(PPCContext&, uint8_t*) {
+// true until one of the console's frames has passed, the same for all that ask in a frame. Holds a light's brightness
+// and what the view's focus is worked out from
+bool HoldFrame(PPCContext&, uint8_t*) {
     static ConsoleFrames frames;
     static uint32_t frame = 0;
     static bool hold = true;
@@ -379,6 +380,40 @@ bool HoldFlicker(PPCContext&, uint8_t*) {
     frame = now;
     return hold;
 }
+
+// when the view's focus moves next, f12 is 30 ms from now. The console gets to it every other frame
+void TimeFocus(PPCContext& ctx, uint8_t*) {
+    constexpr double kApart = 2.0 * ConsoleFrames::kMs;
+    static double next = 0.0;
+    double now = ctx.f[12] - 30.0;
+    if (now > next + kApart) next = now;
+    next += kApart;
+    ctx.f[12] = next - kEarlyMs;
+}
+
+// r3 a random number for how far the view shakes, picked in turn for each axis
+void HoldShake(PPCContext& ctx, uint8_t* base) {
+    static uint64_t picks[3];
+    static int axis = 0;
+    if (!HoldFrame(ctx, base)) picks[axis] = ctx.r[3];
+    ctx.r[3] = picks[axis];
+    axis = (axis + 1) % 3;
+}
+
+// a mounted gun's barrel as it fires, two random angles at r4
+void HoldBarrelShake(PPCContext& ctx, uint8_t* base) {
+    static float angles[2];
+    uint32_t at = uint32_t(ctx.r[4]);
+    for (uint32_t i = 0; i < 2; i++) {
+        if (!HoldFrame(ctx, base)) angles[i] = GF(at + i * 4);
+        StoreFloat(at + i * 4, angles[i]);
+    }
+}
+
+// The gamma screen's bar and sounds that start late, which move a set amount each frame
+
+void ScaleGamma(PPCContext& ctx, uint8_t*) { ctx.f[0] *= kernel::R32(kFrameMs) * 0.06; }
+void ScaleSoundDelay(PPCContext& ctx, uint8_t*) { ctx.f[28] *= kernel::R32(kFrameMs) * 0.06; }
 
 // Rain splashes
 
