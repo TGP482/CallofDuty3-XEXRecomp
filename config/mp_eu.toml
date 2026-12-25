@@ -369,6 +369,68 @@ call = "ScaleFlareFade"
 after = true
 regs = ["f17"]
 
+# how fast a jeep's camera follows its height, from the seat and from behind, in src/common/eases.cpp
+[[hook]]
+at = 0x8245F600
+call = "EaseViewHeight"
+regs = ["f0", "f12", "f13"]
+
+[[hook]]
+at = 0x82467530
+call = "EaseChaseHeight"
+regs = ["f0", "f12", "f13"]
+
+# how fast the driver's view turns with it, in the same file
+[[hook]]
+at = 0x82466BA0
+call = "EaseDriverView"
+regs = ["r5", "r6", "f1"]
+
+# how a gun sways as the view turns, in the same file
+[[hook]]
+at = 0x82451270
+call = "EaseSway"
+after = true
+regs = ["f8", "f26"]
+
+# how it moves and turns as the player runs, in the same file
+[[hook]]
+at = 0x8245080C
+call = "EaseGunMove"
+after = true
+regs = ["f0", "f11", "f12"]
+
+[[hook]]
+at = 0x82450C48
+call = "EaseGunMove"
+after = true
+regs = ["f0", "f11", "f12"]
+
+# how steady the scope is and how a tank's sight comes up, in the same file
+[[hook]]
+at = 0x8249492C
+call = "EaseSight"
+after = true
+regs = ["f0", "f9"]
+
+[[hook]]
+at = 0x824688C8
+call = "EaseSight"
+after = true
+regs = ["f0", "f9"]
+
+# how a mounted gun sways, how far the view turned then how fast, in the same file
+[[hook]]
+at = 0x82451D18
+call = "ScaleMountedTurn"
+regs = ["f26", "f30"]
+
+[[hook]]
+at = 0x82451D84
+call = "EaseMountedSway"
+after = true
+regs = ["f8", "f21"]
+
 # how many pixels the particles drew last frame, in src/common/particles.cpp
 [[hook]]
 at = 0x82430184
