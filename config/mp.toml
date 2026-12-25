@@ -334,6 +334,25 @@ at = 0x82432CF8
 call = "HoldFlicker"
 on_true = 0x82432D38
 
+# the time until a gun's next shot and a shot's delay, then a mounted gun's, in the same file
+[[hook]]
+at = 0x82495134
+call = "CountWeaponTime"
+after = true
+regs = ["r10"]
+
+[[hook]]
+at = 0x82495240
+call = "CountWeaponTime"
+after = true
+regs = ["r10"]
+
+[[hook]]
+at = 0x825926E4
+call = "CountTurretTime"
+after = true
+regs = ["r10", "r11", "r31"]
+
 # how fast a dead player slides to a stop, in the same file
 [[hook]]
 at = 0x8248F340

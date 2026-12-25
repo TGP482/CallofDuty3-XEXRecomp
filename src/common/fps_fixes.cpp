@@ -102,16 +102,81 @@ void KeepBobSpeed(PPCContext& ctx, uint8_t*) {
 // the bob drawn, f12, with the part of a count so it moves evenly
 void SmoothBob(PPCContext& ctx, uint8_t*) { ctx.f[12] += g_bob_left; }
 
-// A dead player's slide
+// Moves that follow one another
 
 namespace {
 
 constexpr uint32_t kMoveMs = ByImage(0x82A922D8, 0x82C748A8);
 
-struct Slide {
-    int start = 0;  // ms
+// from the first one's start to the last one's end, in ms. Multiplayer runs moves again to predict them
+struct Stretch {
+    int start = 0;
     int end = 0;
+
+    void Add(int from, int to) {
+        if (from < start || from > end) *this = {from, from};
+        end = std::max(end, to);
+    }
 };
+
+struct Move {
+    uint32_t player;
+    int start;
+    int end;
+};
+
+Move CurrentMove() {
+    uint32_t player = kernel::R32(kernel::R32(kMove));
+    int end = int(kernel::R32(player + kMoveEnd));
+    return {player, end - int(kernel::R32(kMoveMs)), end};
+}
+
+}  // namespace
+
+// Weapon timers. A shot drops what is left of the frame its timer runs out in, so shorter frames fired faster. Timers
+// now go down by the console's whole frames
+
+namespace {
+
+constexpr uint32_t kGameMs = kFrameCount + 4;  // slower in slow motion
+
+// the ms a move takes off a timer. A timer at 0 takes none, so the next shot starts a new stretch
+int TimerMs(uint32_t owner, int start, int end) {
+    static std::unordered_map<uint32_t, Stretch> running;  // by player state or mounted gun
+    Stretch& stretch = running[owner];
+    stretch.Add(start, end);
+    auto [longer, shorter] = ConsoleFrameMs();
+    int three = 2 * longer + shorter;
+    auto counted = [&](int time) {
+        int frames = (time - stretch.start + 1) * 3 / three;  // one may end a ms early
+        return (frames * three + 2) / 3;
+    };
+    return counted(end) - counted(start);
+}
+
+int WeaponMs() {
+    auto [player, start, end] = CurrentMove();
+    return TimerMs(player, start, end);
+}
+
+}  // namespace
+
+// r10 off the time until the next shot, or off the shot's own delay
+void CountWeaponTime(PPCContext& ctx, uint8_t*) { ctx.r[10] = WeaponMs(); }
+
+// single player holds the delay while the trigger is held, r11 is what comes off next
+void CountHeldDelay(PPCContext& ctx, uint8_t*) { ctx.r[11] = WeaponMs(); }
+
+// r11 off a mounted gun's time until the next shot, r10, which goes on below 0. The gun is r31
+void CountTurretTime(PPCContext& ctx, uint8_t*) {
+    if (int16_t(ctx.r[10]) <= 0) return;
+    int end = int(kernel::R32(kLevelTime));
+    ctx.r[11] = TimerMs(uint32_t(ctx.r[31]), end - int(kernel::R32(kGameMs)), end);
+}
+
+// A dead player's slide
+
+namespace {
 
 // console frames begun this far into a slide, the first as it starts; a 60th in whole ms may last 17
 int FramesBegun(int ms) {
@@ -122,16 +187,12 @@ int FramesBegun(int ms) {
 
 }  // namespace
 
-// the speed a move takes off, f0: 20 as each console frame begins. Multiplayer runs a move again to predict it, so a
-// slide is known by its time
+// the speed a move takes off, f0: 20 as each console frame begins
 void StepDeadSlide(PPCContext& ctx, uint8_t*) {
-    static std::unordered_map<uint32_t, Slide> slides;  // by player state
-    uint32_t player = kernel::R32(kernel::R32(kMove));
-    Slide& slide = slides[player];
-    int end = int(kernel::R32(player + kMoveEnd));
-    int start = end - int(kernel::R32(kMoveMs));
-    if (start < slide.start || start > slide.end) slide = {start, start};
-    slide.end = std::max(slide.end, end);
+    static std::unordered_map<uint32_t, Stretch> slides;  // by player state
+    auto [player, start, end] = CurrentMove();
+    Stretch& slide = slides[player];
+    slide.Add(start, end);
     ctx.f[0] *= FramesBegun(end - slide.start) - FramesBegun(start - slide.start);
 }
 
