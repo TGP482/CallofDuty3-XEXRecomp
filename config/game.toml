@@ -378,6 +378,12 @@ call = "CountTurretTime"
 after = true
 regs = ["r10", "r11", "r31"]
 
+# how fast aim assist turns the view as the gun comes up, in the same file
+[[hook]]
+at = 0x8248DC98
+call = "ScaleAimSnap"
+regs = ["f0"]
+
 # how fast a dead player slides to a stop, in the same file
 [[hook]]
 at = 0x82471A14

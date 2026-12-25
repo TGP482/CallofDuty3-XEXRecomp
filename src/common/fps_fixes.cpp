@@ -218,6 +218,25 @@ void StepDeadSlide(PPCContext& ctx, uint8_t*) {
     ctx.f[0] *= FramesBegun(end - slide.start) - FramesBegun(start - slide.start);
 }
 
+// The controller's aim assist, single player only
+
+// how much of the way the view goes to a soldier in a move as the gun comes up, f0 for one of the console's
+void ScaleAimSnap(PPCContext& ctx, uint8_t*) {
+    struct Last {
+        int end;
+        double raised;
+    };
+    static std::unordered_map<uint32_t, Last> lasts;  // by player state
+    auto [player, start, end] = CurrentMove();
+    Last& last = lasts[player];
+    double frames = (end - start) / (ConsoleFrames::kMs * GameSpeed());
+    double raised = ctx.f[0];  // how far up the gun is
+    // the console's move is longer, so the gun is further up at its end
+    double ahead = last.end == start ? (raised - last.raised) * (1.0 / frames - 1.0) / 2.0 : 0.0;
+    last = {end, raised};
+    ctx.f[0] = 1.0 - std::pow(std::clamp(1.0 - raised - ahead, 0.0, 1.0), frames);
+}
+
 // Shellshock's fade, grain and shake
 
 namespace {
