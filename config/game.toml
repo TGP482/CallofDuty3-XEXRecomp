@@ -249,7 +249,8 @@ Game_TreeDetail                      = 0x821A86A8  # (tree)
 Game_VehicleCamera                   = 0x8243EAA0  # (camera, player)
 Game_VehicleControl                  = 0x82467710  # (layout, port, control)
 Game_VehicleSteer                    = 0x82467680  # (layout, port, steering, x out, y out)
-Game_WaitFrames                      = 0x824A56B8  # (frames) a level script's wait
+Game_Wait                            = 0x824A55E8  # (seconds) a level script's wait
+Game_WaitFrames                      = 0x824A56B8  # (frames) the same by frames
 # vehicle and physics frame steps, in src/common: vehicle_steps.cpp and physics_steps.cpp; mp/run_frame.cpp
 Game_PhysicsFrame                    = 0x824139B8  # f1 seconds: physics objects, constraints and ragdolls
 Game_PhysicsObjects                  = 0x8240FEC8  # f1 seconds: each physics step

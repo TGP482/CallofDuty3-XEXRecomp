@@ -19,13 +19,52 @@ namespace {
 
 // real ms, as the console draws on in slow motion and pauses; multiplayer has neither and keeps no other
 constexpr uint32_t kFrameMs = kFrameCount + ByImage(8, 4);
+constexpr uint32_t kGameMs = kFrameCount + 4;  // slower in slow motion
 
 }  // namespace
+
+// Level scripts' waits. Each ends on a drawn frame, so the console's last up to a frame longer than asked
+
+PPC_EXTERN_FUNC(GUEST_ORIG(Game_Wait));
+
+namespace {
+
+constexpr uint32_t kScript = ByImage(0x82A9097C, 0x82C72FCC);  // the one running
+constexpr double kEarlyMs = 2.0;  // frames are whole ms, so one may last 16
+constexpr float kLongWait = 60.0f;  // a frame more or less is nothing to these
+
+// how many frames the console takes to count these seconds down to 0
+int FramesIn(float seconds) {
+    auto [longer, shorter] = ConsoleFrameMs();
+    int frames = 0;
+    while (seconds > 0.0f) seconds -= float(++frames % 3 ? longer : shorter) * 0.001f;
+    return frames;
+}
+
+// ends the script's turn for this many console frames. What its last wait ran over comes off this one
+void WaitConsoleFrames(PPCContext& ctx, uint8_t* base, int frames) {
+    static std::unordered_map<uint32_t, double> ends;  // by script, in level ms
+    double before = kernel::R32(kLevelTime);  // scripts run before the level's time moves on
+    double now = before + kernel::R32(kGameMs);
+    double& end = ends[kernel::R32(kScript)];
+    if (end <= before || end > now + 2 * kEarlyMs) end = now;
+    end += frames * ConsoleFrames::kMs * GameSpeed();
+    ctx.f[1] = (end - now - kEarlyMs) * 0.001;
+    GUEST_ORIG(Game_Wait)(ctx, base);
+}
+
+}  // namespace
+
+// (seconds)
+PPC_FUNC(GUEST(Game_Wait)) {
+    float seconds = float(ctx.f[1]);
+    if (seconds <= 0.0f || seconds > kLongWait) return GUEST_ORIG(Game_Wait)(ctx, base);
+    WaitConsoleFrames(ctx, base, FramesIn(seconds));
+}
 
 // Level scripts that wait or count in frames, single player only
 
 #if HAS_Game_WaitFrames
-PPC_EXTERN_FUNC(__imp__sub_824A55E8);  // (seconds) the same wait by time
 PPC_EXTERN_FUNC(GUEST_ORIG(Game_WaitFrames));
 
 namespace {
@@ -46,22 +85,9 @@ constexpr uint32_t kCountingLoops[] = {
     0x8903C7E0,  // and down
 };
 constexpr uint32_t kReturnAddress = 0x58;  // on the stack, saved by the level's wait function
-constexpr double kFrame = 1.0 / 60.0;
-constexpr double kEarly = 0.002;  // frames are whole ms, so one may last 16
-constexpr double kBehind = 0.05;  // a loop later than this has started again
 
 bool CountsFrames(uint32_t script) {
     return std::find(std::begin(kCountingLoops), std::end(kCountingLoops), script) != std::end(kCountingLoops);
-}
-
-// seconds until a counting loop's next frame: a wait ends on a drawn frame, so what it runs over comes off the next one
-double NextCount(uint32_t script) {
-    static std::unordered_map<uint32_t, double> next_frames;  // in level seconds
-    double now = kernel::R32(kLevelTime) * 0.001;
-    double& next = next_frames[script];
-    if (next < now - kBehind || next > now + kFrame / 2) next = now;
-    next += kFrame;
-    return next - now;
 }
 
 }  // namespace
@@ -70,10 +96,8 @@ double NextCount(uint32_t script) {
 PPC_FUNC(GUEST(Game_WaitFrames)) {
     int frames = int(ctx.r[3]);
     uint32_t script = kernel::R32(uint32_t(ctx.r[1]) + kReturnAddress);
-    bool counts = CountsFrames(script);
-    if (frames < 2 && !counts) return GUEST_ORIG(Game_WaitFrames)(ctx, base);
-    ctx.f[1] = (counts ? NextCount(script) : frames * kFrame) - kEarly;
-    __imp__sub_824A55E8(ctx, base);
+    if (frames < 2 && !CountsFrames(script)) return GUEST_ORIG(Game_WaitFrames)(ctx, base);
+    WaitConsoleFrames(ctx, base, std::max(frames, 1));
 }
 #endif
 
@@ -137,8 +161,6 @@ Move CurrentMove() {
 // now go down by the console's whole frames
 
 namespace {
-
-constexpr uint32_t kGameMs = kFrameCount + 4;  // slower in slow motion
 
 // the ms a move takes off a timer. A timer at 0 takes none, so the next shot starts a new stretch
 int TimerMs(uint32_t owner, int start, int end) {
