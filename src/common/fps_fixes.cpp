@@ -1,19 +1,27 @@
-// Things the game counts in drawn frames, over too soon at high frame rates. Here they last as long as at the
-// console's 60 a second.
+// What the game ties to the frame rate, kept as at the console's 60 a second. First what it counts or eases in drawn
+// frames, then particles, physics and vehicles, which go by the console's steps (soldiers are in game/ai_steps.cpp)
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
+#include <cstring>
 #include <iterator>
+#include <span>
 #include <unordered_map>
+#include <vector>
 
 #include "common/play.h"
 #include "common/think_steps.h"
+#include "xdk/hle.h"
 
 PPC_EXTERN_FUNC(GUEST_ORIG(Game_ScaleMsec));
 PPC_EXTERN_FUNC(GUEST_ORIG(Game_ShockEffect));
 PPC_EXTERN_FUNC(GUEST_ORIG(Game_ShockShake));
 
 using namespace cod3;
+using kernel::CallGuest;
+using kernel::R32;
+using kernel::W32;
 
 namespace {
 
@@ -447,4 +455,783 @@ PPC_FUNC(GUEST(Game_ScaleMsec)) {
     int msec = std::clamp(int(left), 1, kLongestFrameMs);  // the game's own limits
     left = std::clamp(left - msec, -1.0, 1.0);
     ctx.r[3] = msec;
+}
+
+// Sounds. A new one that finds every voice taken tries again each frame and is dropped after ten, and a playing one is
+// stopped once it stood still for five. Only the console's frames count
+
+namespace {
+
+// milliseconds of this sound update and the one before
+constexpr uint32_t kSoundNow = ByImage(0x8290CA30, 0x82A898BC);
+constexpr uint32_t kSoundBefore = ByImage(0x8290CA2C, 0x82A898B8);
+constexpr uint32_t kShortFrame = 16;
+
+uint64_t ConsoleFrame(uint32_t ms) { return uint64_t(ms) * 60 / 1000; }
+
+}  // namespace
+
+// before the wait or the count of sound updates goes up by one, in r11
+void HoldSoundWait(PPCContext& ctx, uint8_t*) {
+    uint32_t now = R32(kSoundNow);
+    uint32_t before = R32(kSoundBefore);
+    if (now - before < kShortFrame && ConsoleFrame(now) == ConsoleFrame(before)) ctx.r[11]--;
+}
+
+// Cameras and guns that go some of the way to where they should be each frame
+
+namespace {
+
+// how many of the console's frames fit in this one
+double GameFrames() { return R32(kGameMs) / (ConsoleFrames::kMs * GameSpeed()); }
+double RealFrames() { return std::max(R32(kFrameMs), 1u) / ConsoleFrames::kMs; }
+
+// how much of the way to go this frame, where the game goes `share`, a rate times the frame's seconds
+double EaseShare(double share) {
+    double frames = GameFrames();
+    return 1.0 - std::pow(std::max(1.0 - share / frames, 0.0), frames);
+}
+
+// the seconds that go as far at that rate
+double EaseSeconds(double seconds, double rate) { return rate > 0.0 ? EaseShare(seconds * rate) / rate : seconds; }
+
+// a step the game worked out from how far is left
+double EaseStep(double step, double left) { return left != 0.0 ? left * EaseShare(step / left) : step; }
+
+// how far a target went since the last frame, none if it was not followed then
+double Moved(uint32_t follower, double target) {
+    struct Last {
+        uint32_t frame;
+        double target;
+    };
+    static std::unordered_map<uint32_t, Last> lasts;  // by where the game keeps what follows it
+    uint32_t frame = R32(kFrameCount);
+    Last& last = lasts[follower];
+    double moved = last.frame + 1 == frame ? target - last.target : 0.0;
+    last = {frame, target};
+    return moved;
+}
+
+// how far from its target something ends up, `away` from it now, going `share` of the way each console frame. Behind a
+// target that keeps moving it lags as far as on the console
+double EaseAway(double away, double moved, double share, double frames) {
+    double left = std::pow(std::max(1.0 - share, 0.0), frames);
+    return (away + moved) * left - moved * (1.0 - share) * (1.0 - left) / (share * frames);
+}
+
+}  // namespace
+
+// A jeep's camera
+
+namespace {
+
+constexpr uint32_t kViewHeight = ByImage(0x82AB52F4, 0x82CA1B14);
+constexpr uint32_t kChaseHeight = ByImage(0x82BE3440, 0x82CA5F9C);
+
+// before the height f0 goes f12 of the f13 left, each frame whatever its length
+void EaseHeight(PPCContext& ctx, uint32_t height) {
+    double share = ctx.f[12];
+    if (share <= 0.0) return;
+    double target = ctx.f[0] + ctx.f[13];
+    double away = EaseAway(-ctx.f[13], Moved(height, target), share, RealFrames());
+    ctx.f[13] = (target + away - ctx.f[0]) / share;
+}
+
+}  // namespace
+
+void EaseViewHeight(PPCContext& ctx, uint8_t*) { EaseHeight(ctx, kViewHeight); }
+void EaseChaseHeight(PPCContext& ctx, uint8_t*) { EaseHeight(ctx, kChaseHeight); }
+
+// before the driver's view goes f1 of the way from the angles at r5 to those at r6
+void EaseDriverView(PPCContext& ctx, uint8_t*) {
+    double frames = GameFrames();
+    double share = ctx.f[1] / frames;
+    for (uint32_t i = 0; i < 12; i += 4) {
+        uint32_t from = uint32_t(ctx.r[5]) + i;
+        uint32_t to = uint32_t(ctx.r[6]) + i;
+        double target = GF(to);
+        double away = std::remainder(GF(from) - target, 360.0);
+        double moved = std::remainder(Moved(from, target), 360.0);
+        StoreFloat(to, float(target + EaseAway(away, moved, share, frames)));
+    }
+    ctx.f[1] = 1.0;
+}
+
+// a tank's view pulls back, single player only: f13 is the f2 left times the seconds, f11 the rate
+void EasePullBack(PPCContext& ctx, uint8_t*) { ctx.f[13] = EaseStep(ctx.f[13] * ctx.f[11], ctx.f[2]) / ctx.f[11]; }
+
+// The gun in the player's hands
+
+// it sways behind the view, f8 seconds at the rate f26
+void EaseSway(PPCContext& ctx, uint8_t*) { ctx.f[8] = EaseSeconds(ctx.f[8], ctx.f[26]); }
+
+// it moves and turns as the player runs, the step f0 from f11 to f12
+void EaseGunMove(PPCContext& ctx, uint8_t*) { ctx.f[0] = EaseStep(ctx.f[0], ctx.f[12] - ctx.f[11]); }
+
+// how steady the scope is, and a tank's sight, the step f9 of the f0 left
+void EaseSight(PPCContext& ctx, uint8_t*) { ctx.f[9] = EaseStep(ctx.f[9], ctx.f[0]); }
+
+// A mounted gun, which sways too, f8 seconds at the rate f21
+void EaseMountedSway(PPCContext& ctx, uint8_t*) { ctx.f[8] = EaseSeconds(ctx.f[8], ctx.f[21]); }
+
+// by how far the view turned in the frame, f26 up and f30 across
+void ScaleMountedTurn(PPCContext& ctx, uint8_t*) {
+    ctx.f[26] /= RealFrames();
+    ctx.f[30] /= RealFrames();
+}
+
+// Particles, which step every frame. The console steps an emitter only once an interval for its distance has passed:
+// 1/30 of a second on screen, 1/60 to 1/10 off it, so smoke and fire moved at 30 fps or less however fast the game ran.
+// What bends a particle's path, and what thins particles out when there are too many, still go by the console's steps,
+// so paths run through the console's own points.
+
+namespace {
+
+constexpr uint32_t kEffectTime = ByImage(0x82A2ACD8, 0x82BCCA20);  // the effects' seconds
+constexpr uint32_t kThinning = ByImage(0x8290A988, 0x82A87618);  // 0 to 1, by how many pixels they cover
+
+// parts of a step that change a particle's speed: a force, drag on its flight and its spin, turbulence
+constexpr uint32_t kForces[] = {
+    ByImage(0x82101CB0, 0x82113B08),
+    ByImage(0x82101F38, 0x82113D90),
+    ByImage(0x82101FC0, 0x82113E18),
+    ByImage(0x821031A0, 0x82114FF8),
+};
+
+// emitter
+constexpr uint32_t kParticleBytes = 0x78;
+constexpr uint32_t kSpeedAt = 0x8A;  // byte, where a particle keeps its speed; its place comes first
+
+// seconds, the first whole frames past 1/30: three of 17, 17 and 16 ms, as two fall just short
+double EmitterStep() {
+    auto [longer, shorter] = ConsoleFrameMs();
+    int three = 2 * longer + shorter;
+    int frames = 100 / three + 1;
+    return frames * three / 3000.0;
+}
+
+// how many of the console's steps end in a frame of seconds that ends now
+double StepsPassed(double seconds) {
+    double now = GF(kEffectTime);
+    double step = EmitterStep();
+    return std::floor(now / step) - std::floor((now - seconds) / step);
+}
+
+}  // namespace
+
+// (table, distance): the interval an emitter on screen waits between steps
+PPC_FUNC(GUEST(Game_EmitterInterval)) { ctx.f[1] = 0.0; }
+
+// (distance, index out): the interval for an emitter off screen or after a long frame
+PPC_FUNC(GUEST(Game_EmitterIntervalFar)) { ctx.f[1] = 0.0; }
+
+// before a part of an emitter's step, r11, runs for the frame's seconds, f29, on particles r4 to r5. A force waits for
+// the console's step and takes all of it, then moves them for the time since as if it came on time; true skips it
+bool StepForces(PPCContext& ctx, uint8_t*) {
+    uint32_t part = uint32_t(ctx.r[11]);
+    if (std::find(std::begin(kForces), std::end(kForces), part) == std::end(kForces)) return false;
+    double steps = StepsPassed(ctx.f[29]);
+    if (steps == 0.0) return true;
+    uint32_t first = uint32_t(ctx.r[4]);
+    uint32_t end = uint32_t(ctx.r[5]);
+    uint32_t emitter = uint32_t(ctx.r[6]);
+    uint32_t bytes = R32(emitter + kParticleBytes);
+    uint32_t speed_at = kernel::R8(emitter + kSpeedAt);
+    std::vector<float> before;
+    for (uint32_t p = first; p < end; p += bytes) {
+        for (uint32_t i = 0; i < 12; i += 4) before.push_back(GF(p + speed_at + i));
+    }
+    ctx.f[2] = float(steps * EmitterStep());
+    CallGuest(ctx, part, {uint32_t(ctx.r[3]), first, end, emitter, uint32_t(ctx.r[7])});
+    float since = float(std::fmod(GF(kEffectTime), EmitterStep()));
+    auto old = before.begin();
+    for (uint32_t p = first; p < end; p += bytes) {
+        for (uint32_t i = 0; i < 12; i += 4) {
+            float gained = GF(p + speed_at + i) - *old++;
+            StoreFloat(p + i, GF(p + i) + gained * since);
+        }
+    }
+    return true;
+}
+
+// before a step of f29 seconds hurries some of an emitter's particles to their end, f1 how many
+void HurryOnSteps(PPCContext& ctx, uint8_t*) {
+    if (StepsPassed(ctx.f[29]) == 0.0) ctx.f[1] = 0.0;
+}
+
+// how many particles an emitter, r31, makes, f1: f30 a second for f31 seconds and f29 left over. The game cuts them at
+// random in every step, what is left over with them, until none add up to one; one roll holds for a console step here
+bool ThinEmission(PPCContext& ctx, uint8_t*) {
+    double thinning = std::clamp(ctx.f[1] * GF(kThinning), 0.0, 1.0);
+    double step = std::floor(GF(kEffectTime) / EmitterStep());
+    double spread = (uint32_t(ctx.r[31]) + step) * 0.6180339887;  // the golden ratio spreads rolls evenly
+    double roll = spread - std::floor(spread);
+    double kept = roll < thinning ? 1.0 - thinning : 1.0;
+    double left = StepsPassed(ctx.f[31]) ? ctx.f[29] * kept : ctx.f[29];
+    ctx.f[1] = float(ctx.f[30] * ctx.f[31] * kept + left);
+    return true;
+}
+
+// Physics. The world takes the shared steps of a 60th of a second whatever the frame rate, as hinged gates and doors
+// pushed by a tank and ragdolls behave differently in short frames. A ragdoll writes its bones only on steps while the
+// corpse's animation is built into the same bones every frame, so after the game frame they, every physics object and
+// the wheels of every physics vehicle are put between their last two steps.
+
+PPC_EXTERN_FUNC(GUEST_ORIG(Game_PhysicsFrame));
+PPC_EXTERN_FUNC(GUEST_ORIG(Game_RagdollStep));
+PPC_EXTERN_FUNC(GUEST_ORIG(Game_PhysicsObjects));
+PPC_EXTERN_FUNC(GUEST_ORIG(Game_WheelStep));
+
+namespace {
+
+// physics objects
+constexpr uint32_t kObjects = ByImage(0x826645A0, 0x82644F70);
+constexpr uint32_t kObjectCount = ByImage(0x826648C4, 0x82645294);
+constexpr uint32_t kObjectEntity = 0x44;
+
+// gentity
+constexpr uint32_t kFlags = ByImage(0x278, 0x26C);
+constexpr uint32_t kUnplaced = 0x80000000;  // the physics leaves its matrix alone
+constexpr uint32_t kMatrix = 0x170;  // 4x4, set from its body each step
+
+// physics vehicle
+constexpr uint32_t kWheelBones = 0x24;  // the bones each step writes, negative unused
+constexpr uint32_t kPhysicsEntity = 0x270;
+constexpr uint32_t kWheels = 8;
+
+struct RagdollSteps {
+    BoneSteps bones;
+    std::vector<uint8_t> posed;  // the frame's animated bones, which a ragdoll blends in from at first
+    uint32_t frame = 0;          // frame count of its last step
+    uint32_t step = 0;           // physics step it last moved on
+    uint32_t handle = 0;
+};
+
+// the matrix of a physics object, or of an entity its ragdoll carries, at its last two steps and as drawn
+struct ObjectSteps {
+    uint8_t before[kMatrixBytes];
+    uint8_t after[kMatrixBytes];
+    uint8_t shown[kMatrixBytes];
+    bool drawn = false;
+    uint32_t step = 0;
+    uint32_t handle = 0;
+};
+
+// a physics vehicle's bones after its last two steps, of which only the wheels are its own
+struct WheelSteps {
+    BoneSteps bones;
+    std::array<int32_t, kWheels> wheels{};
+    uint32_t step = 0;
+    uint32_t handle = 0;
+};
+
+uint32_t g_step = 0;  // game thread only
+std::unordered_map<uint32_t, RagdollSteps> g_ragdolls;  // by entity
+std::unordered_map<uint32_t, ObjectSteps> g_objects;    // by entity
+std::unordered_map<uint32_t, WheelSteps> g_wheels;      // by entity
+
+void PlaceObject(PPCContext& ctx, uint32_t entity, const uint8_t* matrix) {
+    std::memcpy(Host(entity + kMatrix), matrix, kMatrixBytes);
+    CallGuest(ctx, SYM(Game_PlaceObject), {entity});
+}
+
+// its matrix as the step left it
+void KeepObject(uint32_t entity) {
+    ObjectSteps& o = g_objects[entity];
+    if (o.step + 1 == g_step && o.handle == HandleOf(entity)) {
+        std::memcpy(o.before, o.after, kMatrixBytes);
+    } else {
+        std::memcpy(o.before, Host(entity + kMatrix), kMatrixBytes);
+    }
+    std::memcpy(o.after, Host(entity + kMatrix), kMatrixBytes);
+    o.step = g_step;
+    o.handle = HandleOf(entity);
+}
+
+// the wheel's offset in the bones, or past the end when unused
+uint32_t WheelAt(int32_t bone) { return bone < 0 ? UINT32_MAX : uint32_t(bone) * kMatrixBytes; }
+
+// only the wheels, the other bones are the frame's
+void ShowWheels(uint32_t entity, WheelSteps& w, float t) {
+    BoneSteps& b = w.bones;
+    b.shown.clear();
+    BoneSpan span = BonesOf(entity);
+    bool kept = span.at == b.at && b.before.size() == span.bytes && b.after.size() == span.bytes;
+    if (!span.bytes || !kept) return;
+    uint8_t* out = Host(span.at);
+    for (int32_t bone : w.wheels) {
+        uint32_t at = WheelAt(bone);
+        if (at < span.bytes) BlendMatrix(&b.before[at], &b.after[at], t, out + at);
+    }
+    b.shown.assign(out, out + span.bytes);
+}
+
+// the last step's wheels again, those still as drawn
+void RestoreWheels(uint32_t entity, const WheelSteps& w) {
+    const BoneSteps& b = w.bones;
+    BoneSpan span = BonesOf(entity);
+    if (span.at != b.at || b.shown.size() != span.bytes || b.after.size() != span.bytes) return;
+    uint8_t* bones = Host(span.at);
+    for (int32_t bone : w.wheels) {
+        uint32_t at = WheelAt(bone);
+        if (at >= span.bytes || std::memcmp(bones + at, &b.shown[at], kMatrixBytes) != 0) continue;
+        std::memcpy(bones + at, &b.after[at], kMatrixBytes);
+    }
+}
+
+}  // namespace
+
+namespace cod3 {
+
+void RestorePhysics(PPCContext& ctx) {
+    DropFreed(g_ragdolls);
+    DropFreed(g_objects);
+    DropFreed(g_wheels);
+    for (auto& [entity, r] : g_ragdolls) RestoreBones(entity, r.bones);
+    for (auto& [entity, w] : g_wheels) RestoreWheels(entity, w);
+    for (auto& [entity, o] : g_objects) {
+        bool untouched = o.drawn && std::memcmp(Host(entity + kMatrix), o.shown, kMatrixBytes) == 0;
+        if (untouched) PlaceObject(ctx, entity, o.after);
+        o.drawn = false;
+    }
+}
+
+void ShowPhysics(PPCContext& ctx) {
+    DropFreed(g_ragdolls);
+    DropFreed(g_objects);
+    DropFreed(g_wheels);
+    // at rest or gone
+    auto still = [](const auto& e) { return e.second.step != g_step; };
+    std::erase_if(g_ragdolls, still);
+    std::erase_if(g_objects, still);
+    std::erase_if(g_wheels, still);
+    float t = Between();
+    for (auto& [entity, o] : g_objects) {
+        // already where it really is
+        if (std::memcmp(o.before, o.after, kMatrixBytes) == 0) continue;
+        BlendMatrix(o.before, o.after, t, o.shown);
+        PlaceObject(ctx, entity, o.shown);
+        o.drawn = true;
+    }
+    for (auto& [entity, r] : g_ragdolls) {
+        // a first step has nothing to blend from, so its bones are drawn as they are, over the frame's animated ones
+        if (r.bones.before.size() != r.bones.after.size()) r.bones.before = r.bones.after;
+        ShowBones(entity, r.bones, t);
+    }
+    for (auto& [entity, w] : g_wheels) ShowWheels(entity, w, t);
+}
+
+}  // namespace cod3
+
+// (ragdoll, entity) f1 seconds: the entity and its bones follow the ragdoll's bodies, blended in from the animation at
+// first
+PPC_FUNC(GUEST(Game_RagdollStep)) {
+    uint32_t entity = uint32_t(ctx.r[4]);
+    uint32_t frame = R32(kFrameCount);
+    RagdollSteps& r = g_ragdolls[entity];
+    if (r.handle != HandleOf(entity)) r = {};
+    r.handle = HandleOf(entity);
+    if (r.step + 1 != g_step) r.bones = {};
+    BoneSpan span = BonesOf(entity);
+    if (r.frame != frame) {
+        r.posed.assign(Host(span.at), Host(span.at) + span.bytes);
+    } else if (r.posed.size() == span.bytes) {
+        // a second step in one frame blends from the same animation as the first
+        std::memcpy(Host(span.at), r.posed.data(), span.bytes);
+    }
+    r.frame = frame;
+    r.step = g_step;
+    GUEST_ORIG(Game_RagdollStep)(ctx, base);
+    KeepBones(entity, r.bones);
+    // the step moved the entity to the ragdoll's pelvis, which the bones are measured from
+    KeepObject(entity);
+}
+
+// f1 seconds: each physics step, objects take their place from their bodies
+PPC_FUNC(GUEST(Game_PhysicsObjects)) {
+    GUEST_ORIG(Game_PhysicsObjects)(ctx, base);
+    uint32_t count = R32(kObjectCount);
+    for (uint32_t i = 0; i < count; i++) {
+        uint32_t entity = R32(R32(kObjects + i * 4) + kObjectEntity);
+        if (R32(entity + kFlags) & kUnplaced) continue;
+        KeepObject(entity);
+    }
+}
+
+// (physics vehicle) f1 seconds: each physics step, its wheel and suspension bones
+PPC_FUNC(GUEST(Game_WheelStep)) {
+    uint32_t physics = uint32_t(ctx.r[3]);
+    uint32_t entity = R32(physics + kPhysicsEntity);
+    GUEST_ORIG(Game_WheelStep)(ctx, base);
+    WheelSteps& w = g_wheels[entity];
+    if (w.handle != HandleOf(entity) || w.step + 1 != g_step) w = {};
+    w.handle = HandleOf(entity);
+    w.step = g_step;
+    KeepBones(entity, w.bones);
+    for (uint32_t i = 0; i < kWheels; i++) w.wheels[i] = int32_t(R32(physics + kWheelBones + i * 4));
+}
+
+// f1 seconds: physics objects, constraints and ragdolls, once a game frame
+PPC_FUNC(GUEST(Game_PhysicsFrame)) {
+    for (int step : g_clock.due) {
+        g_step++;
+        StepTiming timing(step);
+        ctx.f[1] = float(step) * 0.001f;
+        GUEST_ORIG(Game_PhysicsFrame)(ctx, base);
+    }
+}
+
+// Vehicles, which think in the shared steps of a 60th of a second whatever the frame rate, as their driving breaks with
+// short frames. The game frame sees them where they really are, as the vehicle's own push of what it overlaps runs
+// every frame before its think. Only after the frame, once the physics moved them too, are they put between their last
+// two poses to be drawn, their bones (wheels and suspension the think sets) between the last two step frames and their
+// turrets between their last two aims, and put back before the next. What rides them, the player too, is put on them as
+// drawn the same way.
+
+PPC_EXTERN_FUNC(GUEST_ORIG(Game_VehicleThink));
+
+namespace {
+
+constexpr uint32_t kRandSeed = ByImage(0x825F2E94, 0x825FC694);  // the aim bones shake a firing barrel with it
+constexpr uint32_t kFrameNumber = ByImage(0x829C290C, 0x82B3ECF0);  // guns look for a clear shot in 3 of each 4
+constexpr uint32_t kPlacePassenger = 0x8254D3C8;  // (player): on its seat, turning the view with the parent
+// set while the client frame runs the player's vehicle think
+constexpr uint32_t kInClientFrame = ByImage(0x82A2A0DC, 0x82BCBDB0);
+constexpr uint32_t kEntities = 0x82A35CD4;  // pointers, 0 where one was deleted
+constexpr uint32_t kEntityCount = 0x82A45CD4;
+constexpr uint32_t kEntityList = 0x82BCC7FC;  // multiplayer's: a pointer to them, after a word
+constexpr uint32_t kLevelEntities = 0x82C28264;
+constexpr uint32_t kVehicleDefs = ByImage(0x829B1950, 0x82B2DC90);  // pointers by vehicle def index
+
+// gentity
+constexpr uint32_t kClient = ByImage(0x210, 0x200);
+constexpr uint32_t kVehicle = ByImage(0x21C, 0x20C);
+constexpr uint32_t kDriveMode = ByImage(0x26B, 0x25B);  // byte
+constexpr uint8_t kPlayerDrives = 2;
+constexpr uint32_t kLinkedTo = ByImage(0x394, 0x384);  // link record, its parent entity first
+constexpr uint32_t kVehicleThink = 24;
+
+// client
+constexpr uint32_t kViewOrigin = 0x0;
+constexpr uint32_t kClientFlags = 0xD0;
+constexpr uint32_t kInVehicle = 0x100000;
+constexpr uint32_t kSeat = 0x4F4;  // 0 drives
+constexpr uint32_t kNoclip = ByImage(0x5AC, 0x7F8);
+constexpr uint32_t kUfo = ByImage(0x5B0, 0x7FC);
+
+// vehicle def
+constexpr uint32_t kDefPhysics = ByImage(0x20C, 0x21C);  // byte, set when the physics places it, not the think
+
+// vehicle
+constexpr uint32_t kVehicleOrigin = 0xC0;
+constexpr uint32_t kVehicleAngles = 0xE0;
+constexpr uint32_t kVehicleVelocity = 0x100;
+constexpr uint32_t kDefIndex = 0x178;  // short
+// the aim Game_AimBones draws: turret, barrel, gunner turret, gunner barrel, steering; multiplayer's two more after
+constexpr uint32_t kSinglePlayerAim[] = {0x410, 0x414, 0x420, 0x424, 0x430};
+constexpr uint32_t kMultiplayerAim[] = {0x3F0, 0x3F4, 0x400, 0x404, 0x410, 0x414, 0x418};
+constexpr std::span<const uint32_t> kAimAngles = kMultiplayer ? std::span<const uint32_t>(kMultiplayerAim)
+                                                              : std::span<const uint32_t>(kSinglePlayerAim);
+
+// left then right, how far the think rolled each track's texture
+constexpr uint32_t kTreadScroll = ByImage(0x53C, 0x51C);
+
+using Aim = std::array<float, std::size(kMultiplayerAim)>;
+using Treads = std::array<float, 2>;
+
+// all its bones as the game frame left them and as drawn
+struct FrameBones {
+    uint32_t at = 0;
+    std::vector<uint8_t> real;
+    std::vector<uint8_t> shown;
+};
+
+struct VehicleSteps : Steps {
+    Clock clock;  // multiplayer's own steps
+    uint32_t vehicle = 0;
+    uint32_t thought = 0;  // frame count its think last ran
+    bool stepped = false;  // this frame
+    uint32_t steps = 0;    // so far
+    uint32_t shake = 0;    // the random seed its barrel shook with in the last one
+    FrameBones frame_bones;
+    BoneSteps bones;  // as each frame with a step left them
+    Aim aim_before{};
+    Aim aim_after{};
+    Treads treads_before{};
+    Treads treads_after{};
+    Treads treads_shown{};
+    Pose drawn{};  // shown last frame
+    RealState real{};
+    bool shown_now = false;  // drawn between steps this frame
+    bool drawn_since = false;  // and not put back yet
+};
+
+// something linked to a drawn vehicle, as the game frame left it
+struct RiderSteps {
+    RealState real{};
+    Pose shown{};
+    uint32_t handle = 0;
+};
+
+std::unordered_map<uint32_t, VehicleSteps> g_vehicles;  // by entity, game thread only
+std::unordered_map<uint32_t, RiderSteps> g_riders;      // by entity, from one frame's show to the next's restore
+
+Pose VehiclePose(uint32_t vehicle) { return ReadPose(vehicle + kVehicleOrigin, vehicle + kVehicleAngles); }
+
+void SetVehiclePose(uint32_t vehicle, const Pose& p) {
+    WritePose(vehicle + kVehicleOrigin, vehicle + kVehicleAngles, p);
+}
+
+void Place(PPCContext& ctx, uint32_t entity, uint32_t vehicle) {
+    uint32_t origin = vehicle + kVehicleOrigin;
+    CallGuest(ctx, SYM(Game_PlaceVehicle), {entity, origin, vehicle + kVehicleAngles, vehicle + kVehicleVelocity});
+}
+
+Aim ReadAim(uint32_t vehicle) {
+    Aim aim{};
+    for (size_t i = 0; i < kAimAngles.size(); i++) aim[i] = GF(vehicle + kAimAngles[i]);
+    return aim;
+}
+
+void WriteAim(uint32_t vehicle, const Aim& aim) {
+    for (size_t i = 0; i < kAimAngles.size(); i++) StoreFloat(vehicle + kAimAngles[i], aim[i]);
+}
+
+uint32_t EntityCount() { return R32(kMultiplayer ? kLevelEntities : kEntityCount); }
+
+uint32_t EntityAt(uint32_t i) { return kMultiplayer ? R32(R32(kEntityList) + 4 + i * 4) : R32(kEntities + i * 4); }
+
+const Clock& ClockOf(const VehicleSteps& s) { return kMultiplayer ? s.clock : g_clock; }
+
+Treads ReadTreads(uint32_t vehicle) { return {GF(vehicle + kTreadScroll), GF(vehicle + kTreadScroll + 4)}; }
+
+void WriteTreads(uint32_t vehicle, const Treads& treads) {
+    for (uint32_t i = 0; i < 2; i++) StoreFloat(vehicle + kTreadScroll + i * 4, treads[i]);
+}
+
+// placed by its body and drawn between steps as a physics object
+bool Physical(uint32_t vehicle) {
+    uint32_t def = R32(kVehicleDefs + uint32_t(int16_t(kernel::R16(vehicle + kDefIndex))) * 4);
+    return kernel::R8(def + kDefPhysics) != 0;
+}
+
+// still the vehicle its steps are for
+bool Current(uint32_t entity, const VehicleSteps& s) {
+    return R32(entity + kThink) == kVehicleThink && R32(entity + kVehicle) == s.vehicle;
+}
+
+void SaveBones(uint32_t entity, FrameBones& f) {
+    BoneSpan span = BonesOf(entity);
+    f.at = span.at;
+    f.real.assign(Host(span.at), Host(span.at) + span.bytes);
+    f.shown.clear();
+}
+
+void NoteShownBones(uint32_t entity, FrameBones& f) {
+    BoneSpan span = BonesOf(entity);
+    if (span.at == f.at) f.shown.assign(Host(span.at), Host(span.at) + span.bytes);
+}
+
+// the frame's bones again, unless something built them since they were drawn
+void LoadBones(uint32_t entity, const FrameBones& f) {
+    BoneSpan span = BonesOf(entity);
+    bool same = span.at == f.at && span.bytes == f.shown.size() && span.bytes == f.real.size();
+    if (!span.bytes || !same) return;
+    uint8_t* bones = Host(span.at);
+    if (std::memcmp(bones, f.shown.data(), span.bytes) == 0) std::memcpy(bones, f.real.data(), span.bytes);
+}
+
+void Show(uint32_t entity, VehicleSteps& s, PPCContext& ctx) {
+    SaveReal(entity, s.real);
+    SaveBones(entity, s.frame_bones);
+    float t = Between(ClockOf(s));
+    s.shown = Lerp(s.before, s.after, t);
+    if (!Physical(s.vehicle)) {
+        SetVehiclePose(s.vehicle, s.shown);
+        Place(ctx, entity, s.vehicle);
+        SetVehiclePose(s.vehicle, s.after);
+        WritePose(entity + kOldOrigin, entity + kOldAngles, s.drawn);
+    }
+    s.drawn = s.shown;
+    ShowBones(entity, s.bones, t);
+
+    Aim drawn{};
+    for (size_t i = 0; i < kAimAngles.size(); i++) drawn[i] = LerpAngle(s.aim_before[i], s.aim_after[i], t);
+    WriteAim(s.vehicle, drawn);
+    uint32_t seed = R32(kRandSeed);
+    if (s.stepped) s.shake = seed;
+    W32(kRandSeed, s.shake);
+    CallGuest(ctx, SYM(Game_AimBones), {entity});
+    W32(kRandSeed, seed);
+    WriteAim(s.vehicle, s.aim_after);
+    // read when drawn, so it stays drawn until the next frame
+    for (uint32_t i = 0; i < 2; i++) {
+        float from = s.treads_before[i];
+        s.treads_shown[i] = from + (s.treads_after[i] - from) * t;
+    }
+    WriteTreads(s.vehicle, s.treads_shown);
+    NoteShownBones(entity, s.frame_bones);
+    s.drawn_since = true;
+}
+
+// what rides on it back with it, then the entity exactly as the frame left it
+void Restore(uint32_t entity, VehicleSteps& s, PPCContext& ctx) {
+    LoadBones(entity, s.frame_bones);
+    if (Physical(s.vehicle)) return;
+    Place(ctx, entity, s.vehicle);
+    LoadReal(entity, s.real);
+    CallGuest(ctx, SYM(Game_LinkEntity), {entity});
+}
+
+// a drawn vehicle where it really is, unless something moved it since
+void PutBack(uint32_t entity, VehicleSteps& s, PPCContext& ctx) {
+    s.drawn_since = false;
+    if (ReadTreads(s.vehicle) == s.treads_shown) WriteTreads(s.vehicle, s.treads_after);
+    bool moved = !Physical(s.vehicle) && !SamePose(EntityPose(entity), s.drawn);
+    if (moved || !SamePose(VehiclePose(s.vehicle), s.after)) return;
+    Restore(entity, s, ctx);
+}
+
+void SetViewOrigin(uint32_t player, const float origin[3]) {
+    uint32_t client = R32(player + kClient);
+    for (uint32_t i = 0; i < 3; i++) StoreFloat(client + kViewOrigin + i * 4, origin[i]);
+}
+
+// the client frame's placing of the player, false where it leaves the player alone
+bool PlacePlayer(PPCContext& ctx, uint32_t player) {
+    uint32_t client = R32(player + kClient);
+    if (R32(client + kNoclip) || R32(client + kUfo)) return false;
+    if (kMultiplayer) {
+        CallGuest(ctx, SYM(Game_PlaceDriver), {player});
+        return true;
+    }
+    bool driving = (R32(client + kClientFlags) & kInVehicle) && !R32(client + kSeat);
+    if (driving) {
+        CallGuest(ctx, SYM(Game_PlaceDriver), {player});
+        return true;
+    }
+    CallGuest(ctx, kPlacePassenger, {player});
+    SetViewOrigin(player, EntityPose(player).origin);
+    return true;
+}
+
+// the passenger's view turned with the drawn vehicle turns back by itself in the next frame's placing
+void RestoreRiders(PPCContext& ctx) {
+    DropFreed(g_riders);
+    for (auto& [entity, r] : g_riders) {
+        if (!SamePose(EntityPose(entity), r.shown)) continue;
+        LoadReal(entity, r.real);
+        if (entity == Player() && !kMultiplayer) SetViewOrigin(entity, r.real.pose.origin);
+        CallGuest(ctx, SYM(Game_LinkEntity), {entity});
+    }
+    g_riders.clear();
+}
+
+}  // namespace
+
+namespace cod3 {
+
+void RestoreVehicles(PPCContext& ctx) {
+    DropFreed(g_vehicles);
+    uint32_t frame = R32(kFrameCount);
+    for (auto& [entity, s] : g_vehicles) {
+        // only where it was drawn and untouched since
+        bool drawn = kMultiplayer ? s.drawn_since : s.thought + 1 == frame;
+        if (drawn && Current(entity, s)) PutBack(entity, s, ctx);
+    }
+    RestoreRiders(ctx);
+}
+
+// the skeleton pass builds them at rest on frames without a step
+void KeepVehicleBones() {
+    DropFreed(g_vehicles);
+    uint32_t frame = R32(kFrameCount);
+    for (auto& [entity, s] : g_vehicles) {
+        if (s.thought == frame && s.stepped && Current(entity, s)) KeepBones(entity, s.bones);
+    }
+}
+
+void ShowVehicles(PPCContext& ctx) {
+    DropFreed(g_vehicles);
+    uint32_t frame = R32(kFrameCount);
+    for (auto& [entity, s] : g_vehicles) {
+        s.shown_now = s.thought == frame && Current(entity, s);
+        if (!s.shown_now) continue;
+        if (s.stepped) s.after = VehiclePose(s.vehicle);
+        Show(entity, s, ctx);
+    }
+}
+
+// riders were put on the vehicle as it really is, by the link pass or the client frame
+void ShowRiders(PPCContext& ctx) {
+    uint32_t count = EntityCount();
+    for (uint32_t i = 0; i < count; i++) {
+        uint32_t entity = EntityAt(i);
+        uint32_t link = entity ? R32(entity + kLinkedTo) : 0;
+        auto parent = link ? g_vehicles.find(R32(link)) : g_vehicles.end();
+        if (parent == g_vehicles.end() || !parent->second.shown_now) continue;
+        RiderSteps r;
+        r.handle = HandleOf(entity);
+        SaveReal(entity, r.real);
+        if (entity != Player()) {
+            CallGuest(ctx, SYM(Game_PlaceRider), {entity});
+        } else if (!PlacePlayer(ctx, entity)) {
+            continue;
+        }
+        r.shown = EntityPose(entity);
+        g_riders[entity] = r;
+    }
+}
+
+}  // namespace cod3
+
+// (entity, ms): a vehicle's think, each frame; a multiplayer player's once per command, which may come before the
+// frame puts it back
+PPC_FUNC(GUEST(Game_VehicleThink)) {
+    uint32_t entity = uint32_t(ctx.r[3]);
+    int msec = int32_t(ctx.r[4]);
+    uint32_t vehicle = R32(entity + kVehicle);
+    // the player's vehicle thinks in the client frame, its turn in the entity loop does nothing
+    bool loop_turn = kernel::R8(entity + kDriveMode) == kPlayerDrives && !R32(kInClientFrame);
+    if (msec <= 0 || !vehicle || loop_turn) return GUEST_ORIG(Game_VehicleThink)(ctx, base);
+    VehicleSteps& s = g_vehicles[entity];
+    if (kMultiplayer && s.drawn_since && Current(entity, s)) PutBack(entity, s, ctx);
+    Pose now = VehiclePose(vehicle);
+    uint32_t frame = R32(kFrameCount);
+    bool again = s.thought == frame;
+    bool late = kMultiplayer ? frame - s.thought > 1 : s.thought + 1 != frame;
+    bool spawned = late || s.vehicle != vehicle || s.handle != HandleOf(entity);
+    if (spawned || (!again && !SamePose(now, s.after))) {
+        // or a script, a respawn or its driver put it somewhere else
+        s.before = s.after = s.shown = s.drawn = now;
+        s.aim_before = s.aim_after = ReadAim(vehicle);
+        s.treads_before = s.treads_after = s.treads_shown = ReadTreads(vehicle);
+        s.bones = {};
+        s.vehicle = vehicle;
+        s.handle = HandleOf(entity);
+    }
+    s.thought = frame;
+    if (kMultiplayer) AdvanceClock(msec, s.clock);
+    const std::vector<int>& due = kMultiplayer ? s.clock.due : g_clock.due;
+    s.stepped = (kMultiplayer && again && s.stepped) || !due.empty();
+    uint32_t frame_number = R32(kFrameNumber);
+    for (int step : due) {
+        s.before = VehiclePose(vehicle);
+        StepTiming timing(step);
+        W32(kFrameNumber, ++s.steps);
+        ctx.r[3] = entity;
+        ctx.r[4] = uint32_t(step);
+        GUEST_ORIG(Game_VehicleThink)(ctx, base);
+        W32(kFrameNumber, frame_number);
+        if (!Current(entity, s)) {
+            g_vehicles.erase(entity);
+            return;
+        }
+        s.aim_before = s.aim_after;
+        s.aim_after = ReadAim(vehicle);
+        s.treads_before = s.treads_after;
+        s.treads_after = ReadTreads(vehicle);
+    }
+    // its pose after the frame's steps is taken once the physics moved it too
+    if (!s.stepped) W32(entity + kNextThink, R32(kLevelTime) + 1);
 }

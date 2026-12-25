@@ -189,8 +189,8 @@ Game_ShowDialog                      = 0x820B4B10  # (dialogs)
 Game_SplitMenu                       = 0x823AC1C8  # (menu, menu system, rows) FESplitScreenMenu
 Game_StartSound                      = 0x824AFE28  # (handle out, entity, name, 0, 1 in multiplayer, 0, place, velocity)
 # graphics, general and vehicle controls, in src/common: draw_distance.cpp, shadows.cpp, dynamic_lights.cpp,
-# smoke_edges.cpp, grass.cpp, depth_of_field.cpp, flares.cpp, materials.cpp, particles.cpp, particle_steps.cpp,
-# blood.cpp, objective_glow.cpp, game_console.cpp, fps_fixes.cpp and vehicles.cpp
+# smoke_edges.cpp, grass.cpp, depth_of_field.cpp, flares.cpp, materials.cpp, particles.cpp, blood.cpp,
+# objective_glow.cpp, game_console.cpp, fps_fixes.cpp and vehicles.cpp
 Game_AddLight                        = 0x82167E28  # (type, light, lists)
 Game_AgeLights                       = 0x82432BE0  # (lights, seconds)
 Game_DrawFlares                      = 0x82477080
@@ -234,15 +234,15 @@ Game_VehicleControl                  = 0x82482A70  # (layout, port, control)
 Game_VehicleSteer                    = 0x824829E0  # (layout, port, steering, x out, y out)
 Game_Wait                            = 0x824C48F8  # (seconds) a level script's wait
 Game_WaitFrames                      = 0  # (frames) the same by frames
-# vehicle and physics frame steps, in src/common: vehicle_steps.cpp and physics_steps.cpp; mp/run_frame.cpp
+# vehicle and physics frame steps, in src/common/fps_fixes.cpp and mp/run_frame.cpp
 Game_PhysicsFrame                    = 0x8242C9B0  # f1 seconds: physics objects, constraints and ragdolls
 Game_PhysicsObjects                  = 0x82426BB8  # f1 seconds: each physics step
 Game_RagdollStep                     = 0x82425E48  # (ragdoll, entity) f1 seconds
 Game_RunFrame                        = 0x82593E08  # (msec) G_RunFrame
 Game_VehicleThink                    = 0x82591BF8  # (entity, msec), think 24
 Game_WheelStep                       = 0x8242B9E8  # (physics vehicle) f1 seconds
-# called by the host, in src/common: blood.cpp, game_console.cpp, game_text.cpp, hud.cpp, menu_mouse.cpp,
-# music_volume.cpp, physics_steps.cpp and vehicle_steps.cpp
+# called by the host, in src/common: blood.cpp, fps_fixes.cpp, game_console.cpp, game_text.cpp, hud.cpp,
+# menu_mouse.cpp and music_volume.cpp
 Game_AddCommandText                  = 0x8247FAE8  # (text) to the command text run each frame
 Game_AimBones                        = 0x82570610  # (entity) turret, barrel and wheel bones
 Game_CloseBox                        = 0x824E8448  # (dialogs)
@@ -295,9 +295,15 @@ at = 0x821289E4
 call = "ScaleMusic"
 regs = ["r1", "r21", "r25", "f0"]
 
-# how long a new sound waits for a free voice, in src/common/sound_wait.cpp
+# how long a new sound waits for a free voice, in src/common/fps_fixes.cpp
 [[hook]]
 at = 0x82128474
+call = "HoldSoundWait"
+regs = ["r11"]
+
+# and how long a playing one may stand still, counted in sound updates
+[[hook]]
+at = 0x821295B0
 call = "HoldSoundWait"
 regs = ["r11"]
 
@@ -432,7 +438,7 @@ call = "ScaleFlareFade"
 after = true
 regs = ["f17"]
 
-# how fast a jeep's camera follows its height, from the seat and from behind, in src/common/eases.cpp
+# how fast a jeep's camera follows its height, from the seat and from behind, in src/common/fps_fixes.cpp
 [[hook]]
 at = 0x8245F600
 call = "EaseViewHeight"
@@ -501,7 +507,7 @@ call = "CountConsolePixels"
 after = true
 regs = ["r11"]
 
-# particles thinned out when they draw too many, those there and new ones, in src/common/particle_steps.cpp
+# particles thinned out when they draw too many, those there and new ones, in src/common/fps_fixes.cpp
 [[hook]]
 at = 0x821111D0
 call = "HurryOnSteps"

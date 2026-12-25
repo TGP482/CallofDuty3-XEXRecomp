@@ -97,8 +97,11 @@ struct Clock {
 
 inline Clock g_clock;  // game thread only
 
-// 17, 17, 16: a 60th of a second on average in whole ms
-inline int NextStep(const Clock& clock = g_clock) { return (clock.phase + 1) % 3 ? 17 : 16; }
+// the console's frame, a 60th of a second on average in whole ms
+inline int NextStep(const Clock& clock = g_clock) {
+    auto [longer, shorter] = ConsoleFrameMs();
+    return (clock.phase + 1) % 3 ? longer : shorter;
+}
 
 // once a game frame, before anything steps; multiplayer's vehicles keep a clock each, as players' thinks come with
 // their own commands
@@ -364,13 +367,13 @@ private:
     uint32_t saved_[4];
 };
 
-// vehicle_steps.cpp: back where they really are before the game frame, drawn between steps after it
+// fps_fixes.cpp: vehicles back where they really are before the game frame, drawn between steps after it
 void RestoreVehicles(PPCContext& ctx);
-void KeepVehicleBones();  // before physics_steps.cpp draws its wheels
+void KeepVehicleBones();  // before their wheels are drawn with the physics
 void ShowVehicles(PPCContext& ctx);
-void ShowRiders(PPCContext& ctx);  // once physics_steps.cpp drew physics vehicles too
+void ShowRiders(PPCContext& ctx);  // once physics vehicles are drawn too
 
-// physics_steps.cpp: ragdoll bones and physics objects the same way
+// ragdoll bones and physics objects the same way
 void RestorePhysics(PPCContext& ctx);
 void ShowPhysics(PPCContext& ctx);
 
