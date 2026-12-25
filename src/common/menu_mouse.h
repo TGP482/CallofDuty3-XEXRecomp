@@ -25,9 +25,6 @@ struct RowTextScope {
 // the row or dialog text being drawn, 0 for none; first while none of its text is drawn yet
 uint32_t DrawingRow(bool& first);
 
-// a row's text as last drawn, its left and right on the 640x480 screen; false when it was not drawn lately
-bool RowTextSpan(uint32_t row, float& left, float& right);
-
 bool MenuRowsShown();  // rows the mouse works are on screen; any thread
 
 }  // namespace cod3

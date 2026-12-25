@@ -78,10 +78,16 @@ constexpr uint32_t kShow = 0x3C;
 constexpr uint32_t kSetText = 0x84;  // (name, or the text itself), copied
 constexpr uint32_t kSetAlpha = 0x88;
 constexpr uint32_t kSetTextY = 0x9C;
+constexpr uint32_t kTextWidth = 0xF0;
+constexpr uint32_t kAlign = ByImage(0x124, 0x134);  // (x, y): from where a text is placed to its corner, f1 x scale
 constexpr uint32_t kSetPictureAt = 0x9C;  // (x, y)
 constexpr uint32_t kPictureX = 0xAC;
 constexpr uint32_t kCloneText = ByImage(0x120, 0x130);
 constexpr uint32_t kSetMostLines = ByImage(0x164, 0x17C);  // of a text of several lines, which cuts those past them
+
+// a text
+constexpr uint32_t kTextX = 0x2C;
+constexpr uint32_t kTextScaleX = 0x38;
 
 // a text of several lines
 constexpr uint32_t kTextLineHeight = 0x7C;
@@ -302,6 +308,7 @@ using ArrowPair = std::array<uint32_t, 2>;  // left and right
 std::unordered_map<uint32_t, std::vector<ArrowPair>> g_arrows;  // by panel, a line each, copies of the page's pair
 uint64_t g_lit_until = 0;  // the stepped arrow is lit until then
 int g_lit_side = 0;
+double g_arrow_x[2] = {};  // left and right, the same for the whole list
 
 // a panel made again has none of the copies
 void EnsureArrows(PPCContext& ctx, uint32_t menu) {
@@ -335,15 +342,32 @@ bool LineSteps(int line) {
     return row.kind == O::Row::Value && !ShownAsBar(row);
 }
 
-// where the page puts that side's arrow, further out when the line's value is wider
-double ArrowX(PPCContext& ctx, uint32_t menu, int line, int side) {
-    CallSlot(ctx, Arrow(ctx, menu, g_layout->arrow_line, side), kPictureX);
-    double x = ctx.f[1];
-    float left = 0;
-    float right = 0;
-    uint32_t row = RowAt(g_values, line);
-    if (!cod3::RowTextSpan(cod3::kMultiplayer ? R32(row + kRowText) : row, left, right)) return x;
-    return side ? std::max(x, right + kRightRoom) : std::min(x, left - kLeftRoom);
+// further out when the text is wider
+void MakeArrowRoom(PPCContext& ctx, uint32_t text) {
+    static const uint32_t corner = mem::AllocSystem(8);
+    StoreFloat(corner, GF(text + kTextX));
+    ctx.f[1] = GF(text + kTextScaleX);
+    CallSlot(ctx, text, kAlign, corner, corner + 4);
+    double left = GF(corner);
+    CallSlot(ctx, text, kTextWidth);
+    g_arrow_x[0] = std::min(g_arrow_x[0], left - kLeftRoom);
+    g_arrow_x[1] = std::max(g_arrow_x[1], left + ctx.f[1] + kRightRoom);
+}
+
+// where the page puts its own, or past the widest choice in the list
+void SetArrowPlaces(PPCContext& ctx, uint32_t menu) {
+    for (int side = 0; side < 2; side++) {
+        CallSlot(ctx, Arrow(ctx, menu, g_layout->arrow_line, side), kPictureX);
+        g_arrow_x[side] = ctx.f[1];
+    }
+    uint32_t text = R32(RowAt(g_values, 0) + kRowText);  // Show sets its own again
+    for (const O::Row& row : g_rows) {
+        if (row.kind != O::Row::Value || ShownAsBar(row)) continue;
+        for (const std::string& choice : O::Choices(row)) {
+            SetText(ctx, text, GameWords(Capitals(choice)));
+            MakeArrowRoom(ctx, text);
+        }
+    }
 }
 
 void PlaceArrow(PPCContext& ctx, uint32_t menu, int line, int side) {
@@ -353,7 +377,7 @@ void PlaceArrow(PPCContext& ctx, uint32_t menu, int line, int side) {
     CallSlot(ctx, arrow, kShow, steps);
     if (!steps) return;
     double y = TextY(ctx, R32(RowAt(menu, line) + kRowText)) + g_value_drop;
-    ctx.f[1] = ArrowX(ctx, menu, line, side);
+    ctx.f[1] = g_arrow_x[side];
     ctx.f[2] = y;
     CallSlot(ctx, arrow, kSetPictureAt);
     bool lit = GetTickCount64() < g_lit_until && line == Selected(menu) && side == g_lit_side;
@@ -481,7 +505,10 @@ void Show(PPCContext& ctx, uint32_t menu) {
         uint32_t row = RowAt(menu, i);
         CallSlot(ctx, row, kSetRowText, GuestText(r ? Label(*r) : ""));
         CallSlot(ctx, row, kSetDisabled, !r);
-        if (i < l.shown) SetText(ctx, R32(RowAt(g_values, i) + kRowText), r ? RowText(*r, i == Selected(menu)) : "");
+        if (i >= l.shown) continue;
+        uint32_t value = R32(RowAt(g_values, i) + kRowText);
+        SetText(ctx, value, r ? RowText(*r, i == Selected(menu)) : "");
+        if (LineSteps(i)) MakeArrowRoom(ctx, value);
     }
     int last = std::min(l.shown, ListSize() - g_first) - 1;
     if (last >= 0) FadeBelow(ctx, menu, float(TextY(ctx, R32(RowAt(menu, last) + kRowText))));
@@ -506,6 +533,7 @@ void Select(PPCContext& ctx, uint32_t menu, int line) {
 void ShowRows(PPCContext& ctx, uint32_t menu, std::vector<O::Row> rows, int selected) {
     g_rows = std::move(rows);
     g_first = std::clamp(selected - (g_layout->shown - 1), 0, std::max(ListSize() - 1, 0));
+    SetArrowPlaces(ctx, menu);
     Select(ctx, menu, LineOf(selected));
     Show(ctx, menu);
 }
@@ -704,6 +732,11 @@ void cod3::UpdatePage(PPCContext& ctx, uint32_t menu) {
 }
 
 uint32_t cod3::RecompValues(uint32_t page) { return page && page == g_taken ? g_values : 0; }
+
+uint32_t cod3::RecompArrow(uint32_t page, int line, int side) {
+    if (!page || page != g_taken || line >= g_layout->shown || !LineSteps(line)) return 0;
+    return g_arrows[Panel(page)][size_t(line)][size_t(side)];
+}
 
 bool cod3::ValueOpens(uint32_t page, int line) {
     if (page != g_taken) return R32(page) == kControlsMenu && line < kLayoutRows;

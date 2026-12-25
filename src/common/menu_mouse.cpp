@@ -179,6 +179,13 @@ Bounds DrawnBounds(uint32_t picture) {
     return b;
 }
 
+void TakeInArrow(Box& box, uint32_t arrow) {
+    if (!arrow) return;
+    Bounds drawn = DrawnBounds(arrow);
+    box.left = std::min(box.left, drawn.left);
+    box.right = std::max(box.right, drawn.right);
+}
+
 // calls see(row, text, its choice row when it is a value or 0) for each text on multiplayer's rows
 template <class See>
 void ForRowTexts(uint32_t menu, See see) {
@@ -245,11 +252,8 @@ std::optional<Target> FindRowText(uint32_t menu, ScreenPoint at) {
     ForRowTexts(menu, [&](int row, uint32_t text, uint32_t choice) {
         Box box = g_boxes[text];
         bool recomps = choice && R32(choice) != kChoiceRow;
-        for (uint32_t place : kChoiceArrows) {
-            uint32_t arrow = choice && !recomps ? R32(choice + place) : 0;
-            if (!arrow) continue;
-            box.left = std::min(box.left, DrawnBounds(arrow).left);
-            box.right = std::max(box.right, DrawnBounds(arrow).right);
+        for (int side = 0; choice && side < 2; side++) {
+            TakeInArrow(box, recomps ? RecompArrow(menu, row, side) : R32(choice + kChoiceArrows[side]));
         }
         if (!Contains(box, at, recomps ? kValueMargin : kRowMargin)) return;
         uint32_t side = at.x < (box.left + box.right) / 2 ? kButtonLeft : kButtonRight;
@@ -272,14 +276,15 @@ std::optional<Target> FindRow(uint32_t menu, ScreenPoint at) {
 
 // the row whose value is there
 std::optional<Target> FindValue(uint32_t menu, ScreenPoint at) {
-    for (const auto& [row, box] : g_boxes) {
+    for (auto [row, box] : g_boxes) {
         bool values = box.menu == R32(menu + kControlValues) || box.menu == RecompValues(menu);
         if (!values && box.menu != R32(menu + kGameplayValues)) continue;
-        if (!Contains(box, at, kValueMargin)) continue;
         int count = std::min(RowCount(menu), RowCount(box.menu));
-        uint32_t button = at.x < (box.left + box.right) / 2 ? kButtonLeft : kButtonRight;
         for (int i = 0; i < count; i++) {
             if (RowAt(box.menu, i) != row) continue;
+            for (int side = 0; side < 2; side++) TakeInArrow(box, RecompArrow(menu, i, side));
+            if (!Contains(box, at, kValueMargin)) break;
+            uint32_t button = at.x < (box.left + box.right) / 2 ? kButtonLeft : kButtonRight;
             return Target{i, values && ValueOpens(menu, i) ? kButtonA : button};
         }
     }
@@ -407,14 +412,6 @@ void WorkMenu(PPCContext& ctx, uint32_t system) {
 uint32_t cod3::DrawingRow(bool& first) {
     first = g_drawing && !g_boxes[g_drawing].ms;
     return g_drawing;
-}
-
-bool cod3::RowTextSpan(uint32_t row, float& left, float& right) {
-    auto it = g_boxes.find(row);
-    if (it == g_boxes.end() || !it->second.ms || GetTickCount64() - it->second.ms > kFreshMs) return false;
-    left = it->second.left;
-    right = it->second.right;
-    return true;
 }
 
 cod3::RowTextScope::RowTextScope(uint32_t text) : before(g_drawing) {

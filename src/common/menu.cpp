@@ -11,6 +11,7 @@
 #include <mutex>
 #include <span>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include <imgui.h>
@@ -393,17 +394,17 @@ void StepRenderer(app::Settings& s, int step, char (&text)[64]) {
 }
 
 // MSAA's sample counts, then TAA and FSR 3 in single player
-void StepAntiAliasing(app::Settings& s, int step, char (&text)[64]) {
+void StepAntiAliasing(app::Settings& s, Settings& g, int step, char (&text)[64]) {
     constexpr int kTaa = int(std::size(kMsaaValues));
     constexpr int kFsr = kTaa + 1;
     bool offered = !kMultiplayer;
     int i = NearestIndex(kMsaaValues, kTaa, s.msaa);
-    if (offered && Get().taa) i = kTaa;
-    if (offered && Get().fsr) i = kFsr;
+    if (offered && g.taa) i = kTaa;
+    if (offered && g.fsr) i = kFsr;
     if (step) {
         i = StepIndex(i, step, offered ? kFsr + 1 : kTaa);
-        Get().taa = i == kTaa;
-        Get().fsr = i == kFsr;
+        g.taa = i == kTaa;
+        g.fsr = i == kFsr;
         s.msaa = i < kTaa ? kMsaaValues[i] : 0;
     }
     if (i < kTaa) std::snprintf(text, sizeof(text), "%s", kMsaaNames[i]);
@@ -504,16 +505,14 @@ void StepFov(int& fov, int step, char (&text)[64]) {
 }
 
 // 1.0 to 30.0 in steps of 0.1
-void StepSensitivity(int step, char (&text)[64]) {
-    float& value = Get().mouse_sensitivity;
+void StepSensitivity(float& value, int step, char (&text)[64]) {
     int tenths = StepRange(int(std::lround(value * 10)), int(kMinSensitivity * 10), int(kMaxSensitivity * 10), 1, step);
     if (step) value = float(tenths) / 10.0f;
     std::snprintf(text, sizeof(text), "%.1f", float(tenths) / 10.0f);
 }
 
 // 0.1 to 5.0 in steps of 0.1
-void StepGyroSensitivity(int step, char (&text)[64]) {
-    float& value = Get().gyro.sensitivity;
+void StepGyroSensitivity(float& value, int step, char (&text)[64]) {
     if (step) value = float(StepRange(int(std::lround(value * 10.0f)), 1, 50, 1, step)) / 10.0f;
     std::snprintf(text, sizeof(text), "%.1f", value);
 }
@@ -569,20 +568,17 @@ void StepAudioOutput(app::Settings& s, int step, char (&text)[64]) {
     if (step && &s == &app::Get()) audio::SetOutputMode(s.audio_output);
 }
 
-void StepMusicVolume(int step, char (&text)[64]) {
-    uint32_t& v = Get().music_volume;
+void StepMusicVolume(uint32_t& v, int step, char (&text)[64]) {
     v = uint32_t(std::clamp(int(v) + step * options::kSliderStep, 0, int(kMaxMusicVolume)));
     std::snprintf(text, sizeof(text), "%u%%", v);
 }
 
-void StepVibration(int step, char (&text)[64]) {
-    uint32_t& v = Get().vibration_strength;
+void StepVibration(uint32_t& v, int step, char (&text)[64]) {
     if (step) v = uint32_t(StepRange(int(v), int(kMinVibration), int(kMaxVibration), 10, step));
     std::snprintf(text, sizeof(text), v == 100 ? "%u%% (DEFAULT)" : "%u%%", v);
 }
 
-void StepRow(int id, int step, app::Settings& s, char (&text)[64]) {
-    Settings& g = Get();
+void StepRow(int id, int step, app::Settings& s, Settings& g, char (&text)[64]) {
     switch (id) {
         case kMonitor: return StepMonitor(step, s, text);
         case kDisplayMode: return StepDisplayMode(s, step, text);
@@ -602,7 +598,7 @@ void StepRow(int id, int step, app::Settings& s, char (&text)[64]) {
         case kLetterbox: return StepToggle(g.letterbox, step, text);
         case kRenderer: return StepRenderer(s, step, text);
         case kShaderCompilation: return StepToggle(g.loading_shaders, step, text, "LOADING SCREENS", "ASYNC");
-        case kAntiAliasing: return StepAntiAliasing(s, step, text);
+        case kAntiAliasing: return StepAntiAliasing(s, g, step, text);
         case kSmaa: return StepToggle(g.smaa, step, text);
         case kAniso: return StepValue(kAnisoValues, kAnisoNames, s.aniso, step, text);
         case kAmbientOcclusion: return StepName(g.ambient_occlusion, kAoNames, step, text);
@@ -625,15 +621,15 @@ void StepRow(int id, int step, app::Settings& s, char (&text)[64]) {
         case kPauseOnFocusLoss: return StepToggle(s.pause_on_focus_loss, step, text);
         case kLanguage: return StepLanguage(s, step, text);
         case kAudioOutput: return StepAudioOutput(s, step, text);
-        case kMusicVolume: return StepMusicVolume(step, text);
+        case kMusicVolume: return StepMusicVolume(g.music_volume, step, text);
         case kPlayer1:
         case kPlayer2:
         case kPlayer3:
         case kPlayer4: return StepPlayer(s, id - kPlayer1, step, text);
-        case kVibration: return StepVibration(step, text);
+        case kVibration: return StepVibration(g.vibration_strength, step, text);
         case kLookAcceleration: return StepToggle(g.look_acceleration, step, text);
         case kGyroAiming: return StepToggle(g.gyro.enabled, step, text);
-        case kGyroSensitivity: return StepGyroSensitivity(step, text);
+        case kGyroSensitivity: return StepGyroSensitivity(g.gyro.sensitivity, step, text);
         case kGyroAxis: return StepName(g.gyro.axis, gyro::kAxisNames, step, text);
         case kGyroButton: return StepName(g.gyro.button, gyro::kButtonNames, step, text);
         case kGyroButtonMode: return StepName(g.gyro.button_mode, gyro::kButtonModeNames, step, text);
@@ -644,7 +640,7 @@ void StepRow(int id, int step, app::Settings& s, char (&text)[64]) {
         case kInvertMouse: return StepToggle(g.invert_mouse, step, text, "Yes", "No");
         case kFreeLook: return StepToggle(g.free_look, step, text, "Yes", "No");
         case kSmoothMouse: return StepToggle(g.smooth_mouse, step, text, "Yes", "No");
-        case kSensitivity: return StepSensitivity(step, text);
+        case kSensitivity: return StepSensitivity(g.mouse_sensitivity, step, text);
         case kInvincibility: return StepToggle(g.invincibility, step, text);
         case kInfiniteAmmo: return StepToggle(g.infinite_ammo, step, text);
     }
@@ -656,9 +652,9 @@ void Changed(bool display) {
 }
 
 // on a copy of the settings a step is only shown, not saved
-std::string RowText(int id, int step, app::Settings& s = app::Get()) {
+std::string RowText(int id, int step, app::Settings& s = app::Get(), Settings& g = Get()) {
     char text[64] = "";
-    StepRow(id, step, s, text);
+    StepRow(id, step, s, g, text);
     if (step && &s == &app::Get()) Changed(DisplayRow(id));
     return text;
 }
@@ -1173,6 +1169,23 @@ std::string options::Text(const options::Row& row) {
     if (row.kind == options::Row::Value) return ShownText(row.id);
     std::array<std::string, 2> keys = KeyBoxes(row.id);
     return keys[1].empty() ? keys[0] : keys[0] + " / " + keys[1];
+}
+
+// steps copies until a text comes back
+std::vector<std::string> options::Choices(const options::Row& row) {
+    std::lock_guard lock(app::UiLock());
+    std::vector<std::string> out;
+    std::string text = ShownText(row.id);
+    if (row.id == kGyroCalibrate) return {text};  // a step would start it
+    app::Settings s = app::Get();
+    Settings g = Get();
+    std::string held = std::exchange(g_display_monitor, g.monitor);  // the one beside a copy
+    while (std::find(out.begin(), out.end(), text) == out.end()) {
+        out.push_back(text);
+        text = RowText(row.id, 1, s, g);
+    }
+    g_display_monitor = held;
+    return out;
 }
 
 void options::Step(const options::Row& row, int step) {
