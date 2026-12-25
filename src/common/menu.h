@@ -26,7 +26,6 @@ struct Row {
 };
 std::vector<Row> Rows(Page page);
 std::string Text(const Row& row);  // a value or a bind's keys
-std::vector<std::string> Choices(const Row& row);  // each text a value row can step to, the setting is left as it is
 // a value row only, applied and saved, but held for the monitor, display mode, resolution and renderer
 void Step(const Row& row, int step);
 // a value shown as a bar, in percent; below 0 for one shown as text
