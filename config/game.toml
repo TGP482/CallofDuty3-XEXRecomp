@@ -207,7 +207,7 @@ Game_SplitMenu                       = 0  # (menu, menu system, rows) FESplitScr
 Game_StartSound                      = 0x82487DC8  # (handle out, entity, name, 0, 1 in multiplayer, 0, place, velocity)
 # graphics, general and vehicle controls, in src/common: draw_distance.cpp, shadows.cpp, dynamic_lights.cpp,
 # smoke_edges.cpp, grass.cpp, depth_of_field.cpp, flares.cpp, materials.cpp, particles.cpp, particle_steps.cpp,
-# blood.cpp, objective_glow.cpp, game_console.cpp, shellshock.cpp and vehicles.cpp
+# blood.cpp, objective_glow.cpp, game_console.cpp, fps_fixes.cpp and vehicles.cpp
 Game_AddLight                        = 0x8214FF10  # (type, light, lists)
 Game_AgeLights                       = 0x82423BA8  # (lights, seconds)
 Game_DrawFlares                      = 0x8245C208
@@ -248,6 +248,7 @@ Game_TreeDetail                      = 0x821A86A8  # (tree)
 Game_VehicleCamera                   = 0x8243EAA0  # (camera, player)
 Game_VehicleControl                  = 0x82467710  # (layout, port, control)
 Game_VehicleSteer                    = 0x82467680  # (layout, port, steering, x out, y out)
+Game_WaitFrames                      = 0x824A56B8  # (frames) a level script's wait
 # vehicle and physics frame steps, in src/common: vehicle_steps.cpp and physics_steps.cpp; mp/run_frame.cpp
 Game_PhysicsFrame                    = 0x824139B8  # f1 seconds: physics objects, constraints and ragdolls
 Game_PhysicsObjects                  = 0x8240FEC8  # f1 seconds: each physics step
@@ -314,6 +315,12 @@ regs = ["r1", "r22", "r27", "f0"]
 at = 0x82116674
 call = "HoldSoundWait"
 regs = ["r11"]
+
+# the blurred trail while hurt, in src/common/fps_fixes.cpp
+[[hook]]
+at = 0x82431A48
+call = "KeepTrailLength"
+regs = ["r4", "r31"]
 
 # the level's motion vectors for TAA and FSR 3, in src/game/motion_vectors.cpp: a scene (8214F770) with its targets
 # set, before they are cleared (8214F2A0), then before its last pass

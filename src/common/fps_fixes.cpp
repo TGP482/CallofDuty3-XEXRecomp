@@ -1,0 +1,134 @@
+// Things the game counts in drawn frames, over too soon at high frame rates. Here they last as long as at the
+// console's 60 a second.
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <iterator>
+
+#include "common/play.h"
+#include "common/think_steps.h"
+
+PPC_EXTERN_FUNC(GUEST_ORIG(Game_ShockEffect));
+PPC_EXTERN_FUNC(GUEST_ORIG(Game_ShockShake));
+
+using namespace cod3;
+
+// Level scripts that wait or count in frames, single player only
+
+#if HAS_Game_WaitFrames
+PPC_EXTERN_FUNC(__imp__sub_824A55E8);  // (seconds) the same wait by time
+PPC_EXTERN_FUNC(GUEST_ORIG(Game_WaitFrames));
+
+namespace {
+
+// loops that wait a frame at a time and count them, by where each goes on after its wait
+constexpr uint32_t kCountingLoops[] = {
+    0x89034BA8,  // island, 150 frames
+    0x8905DA9C,  // stbert, gives up after 300
+    0x8905F1FC,  // stbert, gives up after 300
+    0x89054C80,  // saint_lo, every 140
+    0x8903E6F8,  // saint_lo, as many as it is given
+    0x890654FC,  // hostage, 20 tries
+};
+constexpr uint32_t kReturnAddress = 0x58;  // on the stack, saved by the level's wait function
+constexpr double kFrame = 1.0 / 60.0;
+constexpr double kEarly = 0.002;  // frames are whole ms, so one may last 16
+
+bool CountsFrames(uint32_t script) {
+    return std::find(std::begin(kCountingLoops), std::end(kCountingLoops), script) != std::end(kCountingLoops);
+}
+
+}  // namespace
+
+// (frames): ends the script's turn. None or one is the next frame drawn, which scripts that move things need
+PPC_FUNC(GUEST(Game_WaitFrames)) {
+    int frames = int(ctx.r[3]);
+    if (frames < 2 && !CountsFrames(kernel::R32(uint32_t(ctx.r[1]) + kReturnAddress))) {
+        return GUEST_ORIG(Game_WaitFrames)(ctx, base);
+    }
+    ctx.f[1] = std::max(frames, 1) * kFrame - kEarly;
+    __imp__sub_824A55E8(ctx, base);
+}
+#endif
+
+// Shellshock's fade, grain and shake
+
+namespace {
+
+// a word per client
+constexpr uint32_t kShocked = ByImage(0x82A2AC00, 0x82BCC8E8);
+constexpr uint32_t kFadeStep = ByImage(0x82A2AC04, 0x82BCC938);
+
+constexpr uint32_t kGrainTime = ByImage(0x82912AF8, 0x82A8FA08);
+constexpr float kGrainStep = 1.0f / 30.0f;
+constexpr uint32_t kFrameMs = kFrameCount + 4;
+constexpr uint32_t kViewClient = 0x28;
+
+struct Shock {
+    Clock clock;
+    double shake[2]{};  // across and down
+};
+Shock g_shocks[4];  // split screen
+Shock* g_drawn = g_shocks;
+int g_axis = 0;
+
+}  // namespace
+
+// (view): draws a client's screen effects
+PPC_FUNC(GUEST(Game_ShockEffect)) {
+    uint32_t view = uint32_t(ctx.r[3]);
+    uint32_t client = kMultiplayer && view ? kernel::R32(view + kViewClient) : 0;
+    g_drawn = &g_shocks[client];
+    g_axis = 0;
+    AdvanceClock(int(kernel::R32(kFrameMs)), g_drawn->clock);
+    if (kernel::R32(kShocked + client * 4)) {
+        int extra = int(g_drawn->clock.due.size()) - 1;  // the game takes one itself
+        uint32_t step = kFadeStep + client * 4;
+        kernel::W32(step, kernel::R32(step) + extra);
+        StoreFloat(kGrainTime, GF(kGrainTime) + extra * kGrainStep);
+    }
+    GUEST_ORIG(Game_ShockEffect)(ctx, base);
+}
+
+// (from, to): a random shake, asked for across then down, held between steps
+PPC_FUNC(GUEST(Game_ShockShake)) {
+    double& shake = g_drawn->shake[g_axis++];
+    if (!g_drawn->clock.due.empty()) {
+        GUEST_ORIG(Game_ShockShake)(ctx, base);
+        shake = ctx.f[1];
+    }
+    ctx.f[1] = shake;
+}
+
+// The blurred trail while hurt, the last picture drawn over the new one
+
+namespace {
+
+// seconds since this client's last blend; split screen draws one each
+float SinceLastBlend() {
+    using RealClock = std::chrono::steady_clock;
+    static RealClock::time_point last[4];
+    RealClock::time_point& before = last[ClientIndex() % std::size(last)];
+    RealClock::time_point now = RealClock::now();
+    float seconds = std::chrono::duration<float>(now - before).count();
+    before = now;
+    return seconds;
+}
+
+uint32_t ToByte(float v) { return uint32_t(std::lround(v * 255.0f)); }
+
+}  // namespace
+
+// before the last picture's colour is set: r4 its ARGB, always a grey, and r31 its share of the blend, the same alpha
+void KeepTrailLength(PPCContext& ctx, uint8_t*) {
+    float share = float(ctx.r[31] & 0xFF) / 255.0f;
+    float grey = float(ctx.r[4] & 0xFF) / 255.0f;
+    float frames = std::min(SinceLastBlend() * 60.0f, 1.0f);
+    if (share == 0.0f) return;
+    float left = std::pow(share * grey, frames);  // of the trail after this blend
+    float still = (1.0f - share) / (1.0f - share * grey);  // how bright a still picture settles
+    float new_share = 1.0f - still * (1.0f - left);
+    uint32_t alpha = ToByte(new_share);
+    ctx.r[31] = alpha;
+    ctx.r[4] = alpha << 24 | ToByte(left / new_share) * 0x010101;
+}
