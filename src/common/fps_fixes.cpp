@@ -283,6 +283,36 @@ void KeepTrailLength(PPCContext& ctx, uint8_t*) {
 // how much a flare fades this frame, a tenth on the console
 void ScaleFlareFade(PPCContext& ctx, uint8_t*) { ctx.f[17] *= kernel::R32(kFrameMs) * 0.06; }
 
+// The start of a battle action, single player only
+
+namespace {
+
+// how much of the way is left this long into one, in a straight line from console frame to console frame. Each takes
+// off 1% a ms of the time so far
+double ActionWayLeft(double ms) {
+    auto [longer, shorter] = ConsoleFrameMs();
+    double left = 1.0;
+    int start = 0;
+    for (int frame = 1;; frame++) {
+        int end = start + (frame % 3 ? longer : shorter);
+        double next = left * std::max(1.0 - end * 0.01, 0.0);
+        if (ms <= end) return left + (next - left) * (ms - start) / (end - start);
+        left = next;
+        start = end;
+    }
+}
+
+}  // namespace
+
+// before the player moves f0 * f12 of the way still left, f12 the seconds so far. More frames got there sooner
+void EaseIntoAction(PPCContext& ctx, uint8_t*) {
+    static double last = 0.0;
+    double ms = ctx.f[12] * 1000.0;
+    bool console_frame = kernel::R32(kFrameMs) >= 16;  // right as it is
+    if (ms > 0.0 && !console_frame) ctx.f[0] = (1.0 - ActionWayLeft(ms) / ActionWayLeft(last)) / ctx.f[12];
+    last = ms;
+}
+
 // Flickering lights
 
 // before a light may pick a new brightness: true keeps the last one, for all lights until a console frame has passed

@@ -384,6 +384,13 @@ call = "StepDeadSlide"
 after = true
 regs = ["f0"]
 
+# how fast the player eases into a battle action, in the same file
+[[hook]]
+at = 0x8250137C
+call = "EaseIntoAction"
+after = true
+regs = ["f0", "f12"]
+
 # how fast lens flares fade, in the same file
 [[hook]]
 at = 0x8245C3BC
