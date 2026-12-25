@@ -19,6 +19,7 @@ int SplitView();
 double ViewLeft();  // on the 640 wide screen
 double ViewWidth();
 
+bool InLevel();  // paused or not
 // a level runs with no menu or cutscene over it
 bool Playing();
 bool Paused();

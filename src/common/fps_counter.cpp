@@ -3,7 +3,9 @@
 #include <cstdio>
 
 #include "common/achievement_popup.h"
+#include "common/aspect.h"
 #include "common/game_text.h"
+#include "common/play.h"
 #include "common/settings.h"
 #include "kernel/memory.h"
 #include "xdk/hle.h"
@@ -42,7 +44,9 @@ void DrawFps(PPCContext& ctx, double fps) {
 // nglPresent: sorts the frame's text by z, then sends it
 PPC_FUNC(GUEST(Game_Present)) {
     double fps = CountFrame();
+    cod3::FitLevel(cod3::InLevel());
     if (cod3::Get().fps_counter) DrawFps(ctx, fps);
     cod3::DrawAchievementPopup(ctx);
+    cod3::FitLevel(false);
     GUEST_ORIG(Game_Present)(ctx, base);
 }

@@ -1,4 +1,5 @@
 // The black bars over cutscenes, two pictures the level scripts put on the HUD.
+#include "common/aspect.h"
 #include "common/settings.h"
 #include "xdk/hle.h"
 
@@ -22,5 +23,7 @@ PPC_FUNC(sub_8243C960) {
     uint32_t element = uint32_t(ctx.r[3]);
     bool bar = R32(element + kWidth) >= kScreenWidth && R32(element + kHeight) <= kBarHeight;
     if (bar && !cod3::Get().letterbox) return;
+    cod3::FitLevel(true);
     __imp__sub_8243C960(ctx, base);
+    cod3::FitLevel(false);
 }

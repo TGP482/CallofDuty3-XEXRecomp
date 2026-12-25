@@ -38,6 +38,9 @@ constexpr uint64_t kCheckMs = 250;  // the output's shape is looked up again aft
 
 bool g_widget = false;
 bool g_in_world = false;
+bool g_level = false;
+
+bool InPlay() { return g_level || cod3::Playing(); }
 
 // in play the HUD keeps its distance from the side it is nearest, by thirds of the player's view
 double Anchor(double centre) {
@@ -91,6 +94,8 @@ void FitWidget(bool drawing) { g_widget = drawing; }
 
 void FitInWorld(bool drawing) { g_in_world = drawing; }
 
+void FitLevel(bool drawing) { g_level = drawing; }
+
 // fades, bars and overlays across the screen stay across the frame; a picture across it outside play (a loading
 // screen) keeps its shape, as everything there does
 void FitQuad(uint32_t quad) {
@@ -111,7 +116,7 @@ void FitQuad(uint32_t quad) {
         }
         return;
     }
-    bool playing = Playing();
+    bool playing = InPlay();
     double view_left = playing ? ViewLeft() : 0;
     double view_right = playing ? view_left + ViewWidth() : kWidth;
     bool across = left <= view_left + kEdge && right >= view_right - kEdge;
@@ -134,7 +139,7 @@ void FitQuad(uint32_t quad) {
 void FitText(PPCContext& ctx) {
     double k = FitScale();
     if (k == 1) return;
-    double anchor = Playing() ? Anchor(ctx.f[1] + TextWidth(ctx) / 2) : kCentre;
+    double anchor = InPlay() ? Anchor(ctx.f[1] + TextWidth(ctx) / 2) : kCentre;
     ctx.f[1] = Fit(ctx.f[1], anchor, k);
     ctx.f[4] *= k;
 }

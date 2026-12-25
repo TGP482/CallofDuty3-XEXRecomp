@@ -136,7 +136,9 @@ bool KeyboardClient() { return !kMultiplayer || ClientPort() == input::KeyboardP
 
 uint32_t Player() { return R32(R32(kPlayers) + (ClientIndex() + 1) * 4); }
 
-bool Playing() { return R32(kState) == kStateLevel && !MenuOnScreen() && !InCinematic(); }
+bool InLevel() { return R32(kState) == kStateLevel; }
+
+bool Playing() { return InLevel() && !MenuOnScreen() && !InCinematic(); }
 
 bool Paused() { return R8(kPaused + ClientIndex()); }
 
@@ -155,7 +157,7 @@ bool AtTitle() {
 }
 
 bool PastTitle() {
-    if (R32(kState) == kStateLevel) return true;
+    if (InLevel()) return true;
     uint32_t menus = R32(kFrontEnd);
     // no menu is shown while a level loads
     return menus && R32(menus + kMenuList) && int32_t(R32(menus + kMenuIndex)) >= 0 && !AtTitle();
