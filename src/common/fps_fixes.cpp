@@ -862,98 +862,152 @@ PPC_FUNC(GUEST(Game_SwayMountedGun)) {
     });
 }
 
-// Particles, which step every frame. The console steps an emitter only once an interval for its distance has passed:
-// 1/30 of a second on screen, 1/60 to 1/10 off it, so smoke and fire moved at 30 fps or less however fast the game ran.
+// Particles, which step every frame. The console steps an emitter only once a delay for its distance has passed, from
+// 1/30 of a second near the view to 0.3 far off, so smoke and fire moved at 20 fps or less however fast the game ran.
 // What bends a particle's path, and what thins particles out when there are too many, still go by the console's steps,
 // so paths run through the console's own points.
 
 namespace {
 
-constexpr uint32_t kEffectTime = ByImage(0x82A2ACD8, 0x82BCCA20);  // the effects' seconds
 constexpr uint32_t kThinning = ByImage(0x8290A988, 0x82A87618);  // 0 to 1, by how many pixels they cover
-
-// parts of a step that go by how often it comes: a force, drag on a particle's flight and its spin, turbulence, the
-// effects it leaves behind it and what it hits in the level
-constexpr uint32_t kStepParts[] = {
-    ByImage(0x82101CB0, 0x82113B08),
-    ByImage(0x82101F38, 0x82113D90),
-    ByImage(0x82101FC0, 0x82113E18),
-    ByImage(0x821031A0, 0x82114FF8),
-    ByImage(0x82103610, 0x82115468),
-    ByImage(0x821041F8, 0x82116018),
-};
 
 // emitter
 constexpr uint32_t kParticleBytes = 0x78;
-constexpr uint32_t kSpeedAt = 0x8A;  // byte, where a particle keeps its speed; its place comes first
+constexpr uint32_t kAgeAt = 0x85;  // bytes, where a particle keeps each; its place comes first
+constexpr uint32_t kSpeedAt = 0x8A;
+constexpr uint32_t kSpinAt = 0x8C;
+constexpr uint32_t kDelay = 0xA8;  // seconds from its last step to its next, 0 when new
 
-// seconds, the first whole frames past 1/30: three of 17, 17 and 16 ms, as two fall just short
-double EmitterStep() {
+// effect
+constexpr uint32_t kEffectDef = 0x48;
+constexpr uint32_t kDefSpeed = 0x68;  // its seconds in one of the game's
+
+// a part of an emitter's step that goes by how often it comes
+struct StepPart {
+    uint32_t part;
+    uint32_t changes;  // where the emitter keeps the place of what it changes over time
+    uint32_t floats;
+};
+constexpr StepPart kStepParts[] = {
+    {ByImage(0x82101CB0, 0x82113B08), kSpeedAt, 3},  // a force
+    {ByImage(0x82101F38, 0x82113D90), kSpeedAt, 3},  // drag
+    {ByImage(0x82101FC0, 0x82113E18), kSpinAt, 1},   // drag on its spin
+    {ByImage(0x821031A0, 0x82114FF8), kSpeedAt, 3},  // turbulence
+    {ByImage(0x82103610, 0x82115468), 0, 0},         // the effects it leaves behind it
+    {ByImage(0x821041F8, 0x82116018), 0, 0},         // what it hits in the level
+};
+
+// an emitter's console steps, all in its own seconds
+struct EmitterSteps {
+    bool born = false;    // in this frame, a step of no time
+    int frames = 0;       // of the console's, up to the next step
+    double wait = 0.0;    // from the last step to the next
+    double since = 0.0;   // the last step
+    double passed = 0.0;  // the length of the steps that end in this frame
+    double roll = 0.0;    // 0 to 1, what the step's thinning goes by
+};
+std::unordered_map<uint32_t, EmitterSteps> g_emitters;  // by address
+EmitterSteps* g_emitter = nullptr;                      // the one in its step
+
+// a step is the console's first whole frames past the delay
+double EmitterWait(EmitterSteps& s, double delay, double speed) {
     auto [longer, shorter] = ConsoleFrameMs();
-    int three = 2 * longer + shorter;
-    int frames = 100 / three + 1;
-    return frames * three / 3000.0;
+    double wait = 0.0;
+    do {
+        wait += (++s.frames % 3 ? longer : shorter) * 0.001 * speed;
+    } while (wait < delay - 1e-6);
+    return wait;
 }
 
-// how many of the console's steps end in a frame of seconds that ends now
-double StepsPassed(double seconds) {
-    double now = GF(kEffectTime) - 0.0005;  // between whole ms, so rounding never loses a step that ends on one
-    double step = EmitterStep();
-    return std::floor(now / step) - std::floor((now - seconds) / step);
+double NextRoll() {
+    static double roll = 0.0;
+    roll += 0.6180339887;  // the golden ratio spreads rolls evenly
+    roll -= std::floor(roll);
+    return roll;
 }
 
 }  // namespace
 
-// (table, distance): the interval an emitter on screen waits between steps
-PPC_FUNC(GUEST(Game_EmitterInterval)) { ctx.f[1] = 0.0; }
+// before the emitter at r30, of the effect at r25, keeps the delay until its next step, f1, f29 seconds after its last
+void PaceEmitter(PPCContext& ctx, uint8_t*) {
+    constexpr double kHalfMs = 0.0005;  // rounding never loses a step that ends on a frame
+    uint32_t emitter = uint32_t(ctx.r[30]);
+    EmitterSteps& s = g_emitters[emitter];
+    g_emitter = &s;
+    bool born = GF(emitter + kDelay) >= 0.0f;
+    if (born) s = {};
+    s.born = born;
+    s.passed = 0.0;
+    if (ctx.f[29] > 0.0) {
+        double speed = GF(R32(uint32_t(ctx.r[25]) + kEffectDef) + kDefSpeed);
+        if (s.wait == 0.0) s.wait = EmitterWait(s, ctx.f[1], speed);
+        s.since += ctx.f[29];
+        while (s.since + kHalfMs >= s.wait) {
+            s.since -= s.wait;
+            s.passed += s.wait;
+            s.wait = EmitterWait(s, ctx.f[1], speed);
+        }
+    }
+    if (born || s.passed > 0.0) s.roll = NextRoll();
+    ctx.f[1] = -1.0;  // steps every frame, and is not new
+}
 
-// (distance, index out): the interval for an emitter off screen or after a long frame
-PPC_FUNC(GUEST(Game_EmitterIntervalFar)) { ctx.f[1] = 0.0; }
-
-// before a part of an emitter's step, r11, runs for the frame's seconds, f29, on particles r4 to r5. A step part waits
-// for the console's step and takes all of it. A force then moves them for the time since as if it came on time. True
-// skips it
+// before a part of an emitter's step, r11, runs for the frame's seconds, f29, on particles r4 to r5. A step part takes
+// the console's whole step when it ends, a particle made since the last one its share, and what it does to a speed
+// moves the particle as if it came on time. True skips the part
 bool StepForces(PPCContext& ctx, uint8_t*) {
     uint32_t part = uint32_t(ctx.r[11]);
-    if (std::find(std::begin(kStepParts), std::end(kStepParts), part) == std::end(kStepParts)) return false;
-    double steps = StepsPassed(ctx.f[29]);
-    if (steps == 0.0) return true;
+    auto step = std::find_if(std::begin(kStepParts), std::end(kStepParts), [&](auto& p) { return p.part == part; });
+    const EmitterSteps& s = *g_emitter;
+    if (step == std::end(kStepParts) || s.born) return false;
+    if (s.passed == 0.0) return true;
+    double seconds = ctx.f[29];
     uint32_t first = uint32_t(ctx.r[4]);
     uint32_t end = uint32_t(ctx.r[5]);
     uint32_t emitter = uint32_t(ctx.r[6]);
     uint32_t bytes = R32(emitter + kParticleBytes);
-    uint32_t speed_at = kernel::R8(emitter + kSpeedAt);
-    std::vector<float> before;
+    uint32_t age_at = kernel::R8(emitter + kAgeAt);
+    uint32_t changes = step->floats ? kernel::R8(emitter + step->changes) : 0;
+    struct Before {
+        float age;
+        float values[3];
+    };
+    std::vector<Before> before;
+    // how much of the step a particle was there for
+    auto share = [&](const Before& b) { return (b.age + seconds - s.since) / s.passed; };
+    constexpr double kWhole = 1.0 + 1e-3;
     for (uint32_t p = first; p < end; p += bytes) {
-        for (uint32_t i = 0; i < 12; i += 4) before.push_back(GF(p + speed_at + i));
+        Before b{GF(p + age_at), {}};
+        for (uint32_t i = 0; i < step->floats; i++) b.values[i] = GF(p + changes + i * 4);
+        if (share(b) < kWhole) StoreFloat(p + age_at, 0.0f);  // its first step, which some parts tell by its age
+        before.push_back(b);
     }
-    ctx.f[2] = float(steps * EmitterStep());
+    ctx.f[2] = float(s.passed);
     CallGuest(ctx, part, {uint32_t(ctx.r[3]), first, end, emitter, uint32_t(ctx.r[7])});
-    float since = float(std::fmod(GF(kEffectTime), EmitterStep()));
-    auto old = before.begin();
-    for (uint32_t p = first; p < end; p += bytes) {
-        for (uint32_t i = 0; i < 12; i += 4) {
-            float gained = GF(p + speed_at + i) - *old++;
-            StoreFloat(p + i, GF(p + i) + gained * since);
+    auto b = before.begin();
+    for (uint32_t p = first; p < end; p += bytes, b++) {
+        if (share(*b) < kWhole && GF(p + age_at) == 0.0f) StoreFloat(p + age_at, b->age);
+        for (uint32_t i = 0; i < step->floats; i++) {
+            uint32_t at = p + changes + i * 4;
+            float gained = float((GF(at) - b->values[i]) * std::clamp(share(*b), 0.0, 1.0));
+            StoreFloat(at, b->values[i] + gained);
+            if (step->changes == kSpeedAt) StoreFloat(p + i * 4, GF(p + i * 4) + gained * float(s.since));
         }
     }
     return true;
 }
 
-// before a step of f29 seconds hurries some of an emitter's particles to their end, f1 how many
+// before a step hurries some of an emitter's particles to their end, f1 how many
 void HurryOnSteps(PPCContext& ctx, uint8_t*) {
-    if (StepsPassed(ctx.f[29]) == 0.0) ctx.f[1] = 0.0;
+    if (g_emitter->passed == 0.0) ctx.f[1] = 0.0;
 }
 
-// how many particles an emitter, r31, makes, f1: f30 a second for f31 seconds and f29 left over. The game cuts them at
+// how many particles an emitter makes, f1: f30 a second for f31 seconds and f29 left over. The game cuts them at
 // random in every step, what is left over with them, until none add up to one; one roll holds for a console step here
 bool ThinEmission(PPCContext& ctx, uint8_t*) {
     double thinning = std::clamp(ctx.f[1] * GF(kThinning), 0.0, 1.0);
-    double step = std::floor(GF(kEffectTime) / EmitterStep());
-    double spread = (uint32_t(ctx.r[31]) + step) * 0.6180339887;  // the golden ratio spreads rolls evenly
-    double roll = spread - std::floor(spread);
-    double kept = roll < thinning ? 1.0 - thinning : 1.0;
-    double left = StepsPassed(ctx.f[31]) ? ctx.f[29] * kept : ctx.f[29];
+    double kept = g_emitter->roll < thinning ? 1.0 - thinning : 1.0;
+    double left = g_emitter->passed > 0.0 ? ctx.f[29] * kept : ctx.f[29];
     ctx.f[1] = float(ctx.f[30] * ctx.f[31] * kept + left);
     return true;
 }

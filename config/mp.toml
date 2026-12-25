@@ -196,8 +196,6 @@ Game_AirMove                         = 0x824A9798  # ()
 Game_DrawFlares                      = 0x82476FD0
 Game_DrawLevel                       = 0x824483C0
 Game_DrawScene                       = 0x82448A18  # (view)
-Game_EmitterInterval                 = 0x82110F18  # (table, distance)
-Game_EmitterIntervalFar              = 0x82110F78  # (distance, index out)
 Game_EntityFrustum                   = 0x824394F0
 Game_GlowMaterial1                   = 0x8216E598
 Game_GlowMaterial2                   = 0x8216E708
@@ -496,18 +494,24 @@ call = "CountConsolePixels"
 after = true
 regs = ["r11"]
 
+# how long an emitter waits between its steps, in src/common/fps_fixes.cpp
+[[hook]]
+at = 0x82111098
+call = "PaceEmitter"
+regs = ["r25", "r30", "f1", "f29"]
+
 # particles thinned out when they draw too many, those there and new ones, in src/common/fps_fixes.cpp
 [[hook]]
 at = 0x821111D0
 call = "HurryOnSteps"
 after = true
-regs = ["f1", "f29"]
+regs = ["f1"]
 
 [[hook]]
 at = 0x82112FEC
 call = "ThinEmission"
 on_true = 0x82112FF0
-regs = ["r31", "f1", "f29", "f30", "f31"]
+regs = ["f1", "f29", "f30", "f31"]
 
 # what bends a particle's path, in the same file
 [[hook]]
