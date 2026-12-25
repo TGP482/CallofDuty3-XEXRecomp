@@ -1157,6 +1157,8 @@ void ShowPhysics(PPCContext& ctx) {
         if (std::memcmp(o.before, o.after, kMatrixBytes) == 0) continue;
         BlendMatrix(o.before, o.after, t, o.shown);
         PlaceObject(ctx, entity, o.shown);
+        // the game builds the matrix again from the angles
+        std::memcpy(o.shown, Host(entity + kMatrix), kMatrixBytes);
         o.drawn = true;
     }
     for (auto& [entity, r] : g_ragdolls) {
@@ -1264,6 +1266,7 @@ PPC_FUNC(GUEST(Game_PhysicsFrame)) {
 // turrets between their last two aims, and put back before the next. What rides them, the player too, is put on them as
 // drawn the same way.
 
+PPC_EXTERN_FUNC(GUEST_ORIG(Game_AimBones));
 PPC_EXTERN_FUNC(GUEST_ORIG(Game_VehicleThink));
 
 namespace {
@@ -1305,6 +1308,8 @@ constexpr uint32_t kVehicleOrigin = 0xC0;
 constexpr uint32_t kVehicleAngles = 0xE0;
 constexpr uint32_t kVehicleVelocity = 0x100;
 constexpr uint32_t kDefIndex = 0x178;  // short
+constexpr uint32_t kGunFiring = 0x180;  // ms until it can fire again
+constexpr uint32_t kGunnerFiring = 0x188;
 constexpr uint32_t kRecoil = ByImage(0x398, 0x37C);  // seconds left of the gun's
 // the aim Game_AimBones draws: turret, barrel, gunner turret, gunner barrel, steering; multiplayer's two more after
 constexpr uint32_t kSinglePlayerAim[] = {0x410, 0x414, 0x420, 0x424, 0x430};
@@ -1604,6 +1609,20 @@ void ShowRiders(PPCContext& ctx) {
 
 }  // namespace cod3
 
+// (entity): poses its guns. Until a gun can fire again its barrel, and the hands on it, jump by a random bit each step.
+// The Hostage jeep's timer stops running down, so its gun never came to rest after a shot
+PPC_FUNC(GUEST(Game_AimBones)) {
+    uint32_t vehicle = R32(uint32_t(ctx.r[3]) + kVehicle);
+    if (kMultiplayer || !vehicle) return GUEST_ORIG(Game_AimBones)(ctx, base);
+    uint32_t gun = R32(vehicle + kGunFiring);
+    uint32_t gunner = R32(vehicle + kGunnerFiring);
+    W32(vehicle + kGunFiring, 0);
+    W32(vehicle + kGunnerFiring, 0);
+    GUEST_ORIG(Game_AimBones)(ctx, base);
+    W32(vehicle + kGunFiring, gun);
+    W32(vehicle + kGunnerFiring, gunner);
+}
+
 // (entity, ms): a vehicle's think, each frame; a multiplayer player's once per command, which may come before the
 // frame puts it back
 PPC_FUNC(GUEST(Game_VehicleThink)) {
@@ -1620,7 +1639,9 @@ PPC_FUNC(GUEST(Game_VehicleThink)) {
     bool again = s.thought == frame;
     bool late = kMultiplayer ? frame - s.thought > 1 : s.thought + 1 != frame;
     bool spawned = late || s.vehicle != vehicle || s.handle != HandleOf(entity);
-    if (spawned || (!again && !SamePose(now, s.after))) {
+    // the physics already moved the player's own one this frame
+    bool moved = !again && !Physical(vehicle) && !SamePose(now, s.after);
+    if (spawned || moved) {
         // or a script, a respawn or its driver put it somewhere else
         s.before = s.after = s.shown = s.drawn = now;
         s.aim_before = s.aim_after = ReadAim(vehicle);

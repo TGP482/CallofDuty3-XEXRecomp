@@ -73,6 +73,7 @@ struct ActorSteps : Steps {
     size_t passed = 0;     // its bones' hash as the frame's passes left them
     bool posed = false;    // something else built its bones after the passes this frame (a scene still holding it)
     bool looks = false;    // its last step turned its head
+    bool riding = false;   // linked to a parent, which places it, so only its bones are drawn between steps
     uint32_t ragdoll = 0;  // its ragdoll record, whose bone history follows its steps
     uint32_t thought = 0;  // frame count its think last ran
 };
@@ -194,8 +195,8 @@ void StepAnims(uint32_t entity, ActorSteps& s, PPCContext& ctx, uint8_t* base) {
     s.passed = BonesHash(entity);
 }
 
-// (msec): drawn between its last two steps, as the frame's snapshot takes it from here
-void Show(uint32_t entity, ActorSteps& s, int msec, PPCContext& ctx, uint8_t* base) {
+// its place between its last two steps, as the frame's snapshot takes it from here
+void ShowPlace(uint32_t entity, ActorSteps& s, PPCContext& ctx) {
     float t = Between();
     SaveReal(entity, s.real);
     s.shown = Lerp(s.before, s.after, t);
@@ -204,6 +205,11 @@ void Show(uint32_t entity, ActorSteps& s, int msec, PPCContext& ctx, uint8_t* ba
     WritePose(entity + kNewOrigin, entity + kNewAngles, s.shown);
     s.drawn = s.shown;
     CallGuest(ctx, kLinkEntity, {entity});
+}
+
+// (msec): drawn between its last two steps
+void Show(uint32_t entity, ActorSteps& s, int msec, PPCContext& ctx, uint8_t* base) {
+    if (!s.riding) ShowPlace(entity, s, ctx);
     // posed bones stay, as the console draws what the frame's last builder left
     if (!s.posed) DrawBones(entity, s);
     if (!s.looks) return;
@@ -227,7 +233,7 @@ void PutBack(PPCContext& ctx) {
         if (s.thought + 1 != frame || Ragdolled(entity)) continue;
         RestoreBones(entity, s.bones);
         // only where it was drawn and untouched since
-        if (!SamePose(EntityPose(entity), s.shown)) continue;
+        if (s.riding || !SamePose(EntityPose(entity), s.shown)) continue;
         LoadReal(entity, s.real);
         CallGuest(ctx, kLinkEntity, {entity});
     }
@@ -333,18 +339,6 @@ PPC_FUNC(sub_823E8F60) {
     uint32_t entity = uint32_t(ctx.r[3]);
     int msec = int32_t(ctx.r[4]);
     if (msec <= 0) return __imp__sub_823E8F60(ctx, base);
-    if (R32(entity + kLinkedTo)) {
-        // riding (a rowing boat): where it is comes from what it rides, so it thinks every frame as before
-        auto it = g_actors.find(entity);
-        if (it != g_actors.end()) {
-            if (it->second.animated != R32(kFrameCount)) RunAnims(it->second, msec, ctx, base);
-            RestoreBones(entity, it->second.bones);
-            g_actors.erase(it);
-        }
-        ctx.r[3] = entity;
-        ctx.r[4] = uint32_t(msec);
-        return __imp__sub_823E8F60(ctx, base);
-    }
     ActorSteps& s = g_actors[entity];
     Pose now = EntityPose(entity);
     uint32_t frame = R32(kFrameCount);
@@ -363,12 +357,18 @@ PPC_FUNC(sub_823E8F60) {
         if (!s.posed) RestoreBones(entity, s.bones);
     }
     s.thought = frame;
+    bool riding = R32(entity + kLinkedTo) != 0;
+    if (riding != s.riding) {
+        s.before = s.after = s.shown = s.drawn = now;
+        s.carried = false;
+        s.riding = riding;
+    }
     bool animated = s.animated == frame;
     // moved since the passes only by its own animation, which its first step starts before
     if (animated && SamePose(now, s.stepped_to)) now = s.stepped_from;
     // moved since its last step by something else (a hit, a script, a path it follows)
     Pose left = s.after;
-    bool moved = !SamePose(now, left);
+    bool moved = !riding && !SamePose(now, left);
     if (moved && s.carried) {
         MoveBy(s.before, s.after, now);
         s.after = now;
