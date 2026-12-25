@@ -683,9 +683,6 @@ double EaseShare(double share) {
     return 1.0 - std::pow(std::max(1.0 - share / frames, 0.0), frames);
 }
 
-// the seconds that go as far at that rate
-double EaseSeconds(double seconds, double rate) { return rate > 0.0 ? EaseShare(seconds * rate) / rate : seconds; }
-
 // a step the game worked out from how far is left
 double EaseStep(double step, double left) { return left != 0.0 ? left * EaseShare(step / left) : step; }
 
@@ -754,22 +751,128 @@ void EasePullBack(PPCContext& ctx, uint8_t*) { ctx.f[13] = EaseStep(ctx.f[13] * 
 
 // The gun in the player's hands
 
-// it sways behind the view, f8 seconds at the rate f26
-void EaseSway(PPCContext& ctx, uint8_t*) { ctx.f[8] = EaseSeconds(ctx.f[8], ctx.f[26]); }
-
 // it moves and turns as the player runs, the step f0 from f11 to f12
 void EaseGunMove(PPCContext& ctx, uint8_t*) { ctx.f[0] = EaseStep(ctx.f[0], ctx.f[12] - ctx.f[11]); }
 
 // how steady the scope is, and a tank's sight, the step f9 of the f0 left
 void EaseSight(PPCContext& ctx, uint8_t*) { ctx.f[9] = EaseStep(ctx.f[9], ctx.f[0]); }
 
-// A mounted gun, which sways too, f8 seconds at the rate f21
-void EaseMountedSway(PPCContext& ctx, uint8_t*) { ctx.f[8] = EaseSeconds(ctx.f[8], ctx.f[21]); }
+// How it and a mounted gun sway behind the view. The game rounds their angles down each frame, so short frames hold
+// them back. They sway in the console's steps, and each frame draws a try of the time since the last one
 
-// by how far the view turned in the frame, f26 up and f30 across
-void ScaleMountedTurn(PPCContext& ctx, uint8_t*) {
-    ctx.f[26] /= RealFrames();
-    ctx.f[30] /= RealFrames();
+PPC_EXTERN_FUNC(GUEST_ORIG(Game_SwayGun));
+PPC_EXTERN_FUNC(GUEST_ORIG(Game_SwayMountedGun));
+
+namespace {
+
+using Angles = std::array<float, 3>;
+using Swayed = std::array<float, 4>;  // moved then turned, across and up
+
+struct SwayAt {
+    uint32_t view;    // the angles it sways behind
+    uint32_t before;  // those of the last time
+    uint32_t moved;
+    uint32_t turned;
+};
+
+struct SwaySteps {
+    Clock clock;
+    Angles before{};  // the view at the last step
+    Angles seen{};    // and as drawn
+    Swayed after{};   // where the last step left the gun
+    Swayed shown{};
+};
+
+// a client's view and the gun in its hands
+constexpr uint32_t kView = ByImage(0x82A99F50, 0x82C7E830);
+constexpr uint32_t kViewBytes = ByImage(0x16D0, 0x18E0);
+constexpr uint32_t kViewMs = ByImage(0x82A95240, 0x82BA13E4);  // its frame's
+constexpr uint32_t kPlayerAngles = ByImage(0xAC, 0xCC);
+
+Angles ReadAngles(uint32_t at) { return {GF(at), GF(at + 4), GF(at + 8)}; }
+
+void WriteAngles(uint32_t at, const Angles& a) {
+    for (uint32_t i = 0; i < 3; i++) StoreFloat(at + i * 4, a[i]);
+}
+
+Swayed ReadSway(const SwayAt& at) { return {GF(at.moved), GF(at.moved + 4), GF(at.turned), GF(at.turned + 4)}; }
+
+void WriteSway(const SwayAt& at, const Swayed& s) {
+    for (uint32_t i = 0; i < 2; i++) {
+        StoreFloat(at.moved + i * 4, s[i]);
+        StoreFloat(at.turned + i * 4, s[i + 2]);
+    }
+}
+
+// the view with this share of its turn still to come
+Angles TurnedBack(const Angles& view, const Angles& turned, double share) {
+    Angles a;
+    for (size_t i = 0; i < 3; i++) a[i] = float(view[i] - turned[i] * share);
+    return a;
+}
+
+// sway(ms) is the game's own. A mounted gun takes the view's turn in a frame as it is, so a try gives it a whole step's
+template <typename Sway>
+void StepSway(const SwayAt& at, int msec, bool mounted, Sway sway) {
+    static std::unordered_map<uint32_t, SwaySteps> guns;  // by where the game keeps them
+    SwaySteps& s = guns[at.moved];
+    Angles before = ReadAngles(at.before);
+    if (before == s.seen && ReadSway(at) == s.shown) {
+        WriteSway(at, s.after);
+        before = s.before;
+    } else {
+        s.clock = {};
+    }
+    AdvanceClock(msec, s.clock);
+    int waiting = s.clock.waiting_ms;
+    double since = waiting;
+    for (int step : s.clock.due) since += step;
+    if (since == 0.0) return;
+    Angles view = ReadAngles(at.view);
+    Angles turned;
+    for (size_t i = 0; i < 3; i++) turned[i] = float(std::remainder(view[i] - before[i], 360.0));
+    for (int step : s.clock.due) {
+        WriteAngles(at.before, TurnedBack(view, turned, step / since));
+        sway(step);
+    }
+    s.after = ReadSway(at);
+    s.before = TurnedBack(view, turned, waiting / since);
+    if (waiting) {
+        WriteAngles(at.before, TurnedBack(view, turned, (mounted ? NextStep(s.clock) : waiting) / since));
+        sway(waiting);
+    }
+    s.shown = ReadSway(at);
+    s.seen = view;
+    // it does not sway down the sights
+    if (ReadAngles(at.before) == view) return;
+    WriteAngles(at.before, before);
+    s.before = s.seen = before;
+    s.clock = {};
+}
+
+}  // namespace
+
+PPC_FUNC(GUEST(Game_SwayGun)) {
+    uint32_t view = kView + ClientIndex() * kViewBytes;
+    uint32_t msec = R32(kViewMs);
+    StepSway({view, view + 0x10, view + 0x34, view + 0x20}, int(msec), false, [&](int ms) {
+        StepTiming timing(ms);
+        W32(kViewMs, uint32_t(ms));
+        GUEST_ORIG(Game_SwayGun)(ctx, base);
+    });
+    W32(kViewMs, msec);
+}
+
+// (player, view before, moved after a word, turned, , ms, weapon)
+PPC_FUNC(GUEST(Game_SwayMountedGun)) {
+    std::array<uint64_t, 7> args;
+    std::copy_n(&ctx.r[3], args.size(), args.begin());
+    SwayAt at{uint32_t(args[0]) + kPlayerAngles, uint32_t(args[1]), uint32_t(args[2]) + 4, uint32_t(args[3])};
+    StepSway(at, int32_t(args[5]), true, [&](int ms) {
+        std::copy(args.begin(), args.end(), &ctx.r[3]);
+        ctx.r[8] = uint32_t(ms);
+        GUEST_ORIG(Game_SwayMountedGun)(ctx, base);
+    });
 }
 
 // Particles, which step every frame. The console steps an emitter only once an interval for its distance has passed:

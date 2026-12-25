@@ -230,6 +230,8 @@ Game_SetDepthOfField                 = 0x82573E58
 Game_ShockEffect                     = 0x824311E0  # (view) its screen effects
 Game_ShockShake                      = 0x8242F338  # (from, to) a random shake
 Game_StartEffect                     = 0x8243B878  # (owner, effect, place, ...)
+Game_SwayGun                         = 0x82450EE8  # () the gun in the player's hands
+Game_SwayMountedGun                  = 0x82451B28  # (player, view before, moved, turned, , ms, weapon)
 Game_TreeDetail                      = 0  # (tree)
 Game_VehicleCamera                   = 0x824588B8  # (camera, player)
 Game_VehicleControl                  = 0x824829C0  # (layout, port, control)
@@ -458,13 +460,6 @@ at = 0x82466AF0
 call = "EaseDriverView"
 regs = ["r4", "r5", "f1"]
 
-# how a gun sways as the view turns, in the same file
-[[hook]]
-at = 0x824511C0
-call = "EaseSway"
-after = true
-regs = ["f8", "f26"]
-
 # how it moves and turns as the player runs, in the same file
 [[hook]]
 at = 0x8245075C
@@ -490,18 +485,6 @@ at = 0x82468818
 call = "EaseSight"
 after = true
 regs = ["f0", "f9"]
-
-# how a mounted gun sways, how far the view turned then how fast, in the same file
-[[hook]]
-at = 0x82451C68
-call = "ScaleMountedTurn"
-regs = ["f26", "f30"]
-
-[[hook]]
-at = 0x82451CD4
-call = "EaseMountedSway"
-after = true
-regs = ["f8", "f21"]
 
 # how many pixels the particles drew last frame, in src/common/particles.cpp
 [[hook]]
