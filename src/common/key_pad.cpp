@@ -198,7 +198,7 @@ void BattlePad(input::Pad& pad) {
     if (keys::Held(keys::kToggleAim) || keys::Held(keys::kAim)) aim = 255;
     Motion push = MoveKeys();
     if (push.x || push.y) keys::NoteKbm(true);
-    if (AimingMortar()) return;  // the keys and the mouse turn its barrel (crank.cpp)
+    if (AtMortar()) return;  // the keys and the mouse spin its cranks (crank.cpp)
     if (ReturningGrenade()) PushStick(pad.lx, pad.ly, push);  // the mouse looks (mouse_look.cpp)
     else BattleSticks(pad, push);
 }

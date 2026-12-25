@@ -1,8 +1,10 @@
 #include "common/play.h"
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cstring>
+#include <iterator>
 
 #include "common/image.h"
 #include "core/input.h"
@@ -55,7 +57,8 @@ constexpr uint32_t kGrenadeState = 0x8206CE50;  // InteractStatePickLiveGrenade'
 constexpr uint32_t kRowboatState = 0x8206CEB0;  // InteractStateRowboat's vtable
 constexpr uint32_t kRowStep = 0x1B4;  // 0 ready, 1 in a stroke, 2 slipped
 constexpr uint32_t kRowStroke = 1;
-constexpr uint32_t kMortarState = 0x8206CDC0;  // InteractStateMortarIdle's vtable, aiming between shots
+// vtables of InteractStateMortarStart, Idle and Load
+constexpr uint32_t kMortarStates[] = {0x8206CDF0, 0x8206CDC0, 0x8206CE20};
 
 constexpr uint32_t kStateButton = 0x20;  // its button prompt, null for none
 constexpr uint32_t kButtonKind = 0x04;
@@ -175,9 +178,9 @@ bool Rowing() {
 
 bool InStroke() { return Rowing() && R32(ActionState() + kRowStep) == kRowStroke; }
 
-bool AimingMortar() {
+bool AtMortar() {
     uint32_t state = ActionState();
-    return state && R32(state) == kMortarState;
+    return state && std::ranges::find(kMortarStates, R32(state)) != std::end(kMortarStates);
 }
 
 bool SwingingStick() {

@@ -58,7 +58,9 @@ constexpr uint32_t kClientProfileBytes = 0xC88;
 constexpr uint32_t kForwardMove = 24;
 constexpr uint32_t kRightMove = 25;
 
-constexpr float kMovePerCount = 0.25f;  // m_side and m_forward
+// m_yaw and m_pitch, m_side and m_forward
+constexpr float kDegreesPerCount = 0.022f;
+constexpr float kMovePerCount = 0.25f;
 
 bool g_moved = false;
 
@@ -79,6 +81,14 @@ float TurnLimit(uint32_t rate, uint32_t crank_scale) {
         return std::max(kCrankLimit * std::min(ms / 16.0f, 1.0f) * std::abs(GF(crank_scale)), FLT_MIN);
     }
     return GF(Client() + rate) * ms * 0.001f;
+}
+
+Motion Smoothed(Motion now) {
+    static Motion last;
+    Motion out = now;
+    if (Get().smooth_mouse) out = {(now.x + last.x) * 0.5f, (now.y + last.y) * 0.5f};
+    last = now;
+    return out;
 }
 
 void Look(PPCContext& ctx, uint32_t command) {
@@ -140,14 +150,6 @@ void GyroLook(PPCContext& ctx) {
 }  // namespace
 
 bool cod3::MouseMoved() { return g_moved; }
-
-cod3::Motion cod3::Smoothed(Motion now) {
-    static Motion last;
-    Motion out = now;
-    if (Get().smooth_mouse) out = {(now.x + last.x) * 0.5f, (now.y + last.y) * 0.5f};
-    last = now;
-    return out;
-}
 
 // (command): the sticks' look and move
 PPC_FUNC(GUEST(Game_StickLook)) {
