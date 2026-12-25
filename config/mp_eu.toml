@@ -322,6 +322,13 @@ at = 0x8244D398
 call = "SmoothBob"
 regs = ["f12"]
 
+# how many rain splashes land, in the same file
+[[hook]]
+at = 0x824480CC
+call = "KeepSplashes"
+after = true
+regs = ["f0", "f26"]
+
 # how fast lens flares fade, in the same file
 [[hook]]
 at = 0x8247729C

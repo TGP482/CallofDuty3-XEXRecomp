@@ -187,6 +187,18 @@ void KeepTrailLength(PPCContext& ctx, uint8_t*) {
 // how much a flare fades this frame, a tenth on the console
 void ScaleFlareFade(PPCContext& ctx, uint8_t*) { ctx.f[17] *= kernel::R32(kFrameMs) * 0.06; }
 
+// Rain splashes
+
+constexpr double kSplashes = 340.0;  // a second: 6, 6 and 5 in the console's 17, 17 and 16 ms frames
+
+// how many land this frame, f0, of its seconds in f26. The game drops the part of one left over, kept here for the next
+void KeepSplashes(PPCContext& ctx, uint8_t*) {
+    static double left = 0.0;
+    left += ctx.f[26] * kSplashes;
+    ctx.f[0] = std::floor(left);
+    left -= ctx.f[0];
+}
+
 // Multiplayer's countdown on a network error
 
 // how many seconds it drops this frame, always a 60th on the console
