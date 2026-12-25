@@ -305,6 +305,22 @@ at = 0x8244A138
 call = "KeepTrailLength"
 regs = ["r4", "r31"]
 
+# the player's footsteps and bob, standing or on a ladder then moving, and the bob as drawn, in the same file
+[[hook]]
+at = 0x824A82C8
+call = "KeepBobSpeed"
+regs = ["f0", "f12", "f13"]
+
+[[hook]]
+at = 0x824A8608
+call = "KeepBobSpeed"
+regs = ["f0", "f12", "f13"]
+
+[[hook]]
+at = 0x8244D2E8
+call = "SmoothBob"
+regs = ["f12"]
+
 # how fast lens flares fade, in the same file
 [[hook]]
 at = 0x824771EC

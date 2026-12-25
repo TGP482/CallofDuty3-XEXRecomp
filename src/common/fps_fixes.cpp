@@ -58,6 +58,31 @@ PPC_FUNC(GUEST(Game_WaitFrames)) {
 }
 #endif
 
+// The player's footsteps, and the view and gun's bob
+
+namespace {
+
+constexpr uint32_t kMove = ByImage(0x829F1040, 0x82B922C8);  // the player's state first
+constexpr uint32_t kMoveEnd = 0x20;  // ms
+
+double g_bob_left = 0.0;  // the part of a count after the last move
+
+}  // namespace
+
+// before a move adds its ms, f13, at f0 counts each to the bob, f12. The game drops the part of a count left over, more
+// of the time the shorter the frame, so each move adds its share of what the console's 17, 17 and 16 ms frames do
+void KeepBobSpeed(PPCContext& ctx, uint8_t*) {
+    int64_t counts = 2 * int64_t(ctx.f[0] * 17.0) + int64_t(ctx.f[0] * 16.0);  // in 50 ms
+    int64_t end = kernel::R32(kernel::R32(kernel::R32(kMove)) + kMoveEnd);
+    int64_t start = end - int64_t(ctx.f[13]);
+    ctx.f[12] += double(counts * end / 50 - counts * start / 50);
+    ctx.f[0] = 0.0;
+    g_bob_left = double(counts * end % 50) / 50.0;
+}
+
+// the bob drawn, f12, with the part of a count so it moves evenly
+void SmoothBob(PPCContext& ctx, uint8_t*) { ctx.f[12] += g_bob_left; }
+
 // Shellshock's fade, grain and shake
 
 namespace {
