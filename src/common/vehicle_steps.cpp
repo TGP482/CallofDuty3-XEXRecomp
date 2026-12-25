@@ -26,6 +26,7 @@ PPC_EXTERN_FUNC(GUEST_ORIG(Game_VehicleThink));
 namespace {
 
 constexpr uint32_t kRandSeed = ByImage(0x825F2E94, 0x825FC694);  // the aim bones shake a firing barrel with it
+constexpr uint32_t kFrameNumber = ByImage(0x829C290C, 0x82B3ECF0);  // guns look for a clear shot in 3 of each 4
 constexpr uint32_t kPlacePassenger = 0x8254D3C8;  // (player): on its seat, turning the view with the parent
 // set while the client frame runs the player's vehicle think
 constexpr uint32_t kInClientFrame = ByImage(0x82A2A0DC, 0x82BCBDB0);
@@ -83,6 +84,8 @@ struct VehicleSteps : Steps {
     uint32_t vehicle = 0;
     uint32_t thought = 0;  // frame count its think last ran
     bool stepped = false;  // this frame
+    uint32_t steps = 0;    // so far
+    uint32_t shake = 0;    // the random seed its barrel shook with in the last one
     FrameBones frame_bones;
     BoneSteps bones;  // as each frame with a step left them
     Aim aim_before{};
@@ -189,6 +192,8 @@ void Show(uint32_t entity, VehicleSteps& s, PPCContext& ctx) {
     for (size_t i = 0; i < kAimAngles.size(); i++) drawn[i] = LerpAngle(s.aim_before[i], s.aim_after[i], t);
     WriteAim(s.vehicle, drawn);
     uint32_t seed = R32(kRandSeed);
+    if (s.stepped) s.shake = seed;
+    W32(kRandSeed, s.shake);
     CallGuest(ctx, SYM(Game_AimBones), {entity});
     W32(kRandSeed, seed);
     WriteAim(s.vehicle, s.aim_after);
@@ -342,12 +347,15 @@ PPC_FUNC(GUEST(Game_VehicleThink)) {
     if (kMultiplayer) AdvanceClock(msec, s.clock);
     const std::vector<int>& due = kMultiplayer ? s.clock.due : g_clock.due;
     s.stepped = (kMultiplayer && again && s.stepped) || !due.empty();
+    uint32_t frame_number = R32(kFrameNumber);
     for (int step : due) {
         s.before = VehiclePose(vehicle);
         StepTiming timing(step);
+        W32(kFrameNumber, ++s.steps);
         ctx.r[3] = entity;
         ctx.r[4] = uint32_t(step);
         GUEST_ORIG(Game_VehicleThink)(ctx, base);
+        W32(kFrameNumber, frame_number);
         if (!Current(entity, s)) {
             g_vehicles.erase(entity);
             return;
