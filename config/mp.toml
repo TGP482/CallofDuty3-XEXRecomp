@@ -242,6 +242,7 @@ Game_Wait                            = 0x824C4840  # (seconds) a level script's 
 Game_WaitFrames                      = 0  # (frames) the same by frames
 Game_WalkMove                        = 0x824AB0C8  # ()
 # vehicle and physics frame steps, in src/common/fps_fixes.cpp and mp/run_frame.cpp
+Game_CarryVehicle                    = 0  # by a cutscene, single player only
 Game_MakeRagdoll                     = 0x824245D8  # (ragdoll, entity)
 Game_PhysicsFrame                    = 0x8242C900  # f1 seconds: physics objects, constraints and ragdolls
 Game_PhysicsObjects                  = 0x82426B08  # f1 seconds: each physics step

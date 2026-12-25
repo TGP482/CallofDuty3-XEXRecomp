@@ -8,6 +8,7 @@
 #include <iterator>
 #include <span>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -1041,6 +1042,7 @@ constexpr uint32_t kMatrix = 0x170;  // 4x4, set from its body each step
 constexpr uint32_t kWheelBones = 0x24;  // the bones each step writes, negative unused
 constexpr uint32_t kPhysicsEntity = 0x270;
 constexpr uint32_t kWheels = 8;
+constexpr uint32_t kBoneHeight = 56;  // in its matrix
 
 struct RagdollSteps {
     BoneSteps bones;
@@ -1072,6 +1074,7 @@ uint32_t g_step = 0;  // game thread only
 std::unordered_map<uint32_t, RagdollSteps> g_ragdolls;  // by entity
 std::unordered_map<uint32_t, ObjectSteps> g_objects;    // by entity
 std::unordered_map<uint32_t, WheelSteps> g_wheels;      // by entity
+std::unordered_set<uint32_t> g_carried;  // vehicles a cutscene's animation moved this frame
 
 void PlaceObject(PPCContext& ctx, uint32_t entity, const uint8_t* matrix) {
     std::memcpy(Host(entity + kMatrix), matrix, kMatrixBytes);
@@ -1162,6 +1165,7 @@ void ShowPhysics(PPCContext& ctx) {
         ShowBones(entity, r.bones, t);
     }
     for (auto& [entity, w] : g_wheels) ShowWheels(entity, w, t);
+    g_carried.clear();
 }
 
 }  // namespace cod3
@@ -1210,11 +1214,31 @@ PPC_FUNC(GUEST(Game_PhysicsObjects)) {
     }
 }
 
+#if HAS_Game_CarryVehicle
+PPC_EXTERN_FUNC(GUEST_ORIG(Game_CarryVehicle));
+
+// (physics vehicle, origin, angles, velocity): each frame a cutscene's animation moves it
+PPC_FUNC(GUEST(Game_CarryVehicle)) {
+    g_carried.insert(R32(uint32_t(ctx.r[3]) + kPhysicsEntity));
+    GUEST_ORIG(Game_CarryVehicle)(ctx, base);
+}
+#endif
+
 // (physics vehicle) f1 seconds: each physics step, its wheel and suspension bones
 PPC_FUNC(GUEST(Game_WheelStep)) {
     uint32_t physics = uint32_t(ctx.r[3]);
     uint32_t entity = R32(physics + kPhysicsEntity);
+    BoneSpan span = BonesOf(entity);
+    std::vector<std::pair<uint32_t, uint32_t>> heights;  // address and value, as the animation has them
+    if (g_carried.contains(entity)) {
+        for (uint32_t i = 0; i < kWheels; i++) {
+            uint32_t at = WheelAt(int32_t(R32(physics + kWheelBones + i * 4)));
+            if (at < span.bytes) heights.push_back({span.at + at + kBoneHeight, R32(span.at + at + kBoneHeight)});
+        }
+    }
     GUEST_ORIG(Game_WheelStep)(ctx, base);
+    // the body is put back every frame but its spin is not, which throws its suspension from one end to the other
+    for (auto [at, height] : heights) W32(at, height);
     WheelSteps& w = g_wheels[entity];
     if (w.handle != HandleOf(entity) || w.step + 1 != g_step) w = {};
     w.handle = HandleOf(entity);
