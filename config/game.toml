@@ -176,7 +176,7 @@ Game_WorldHeads                      = 0  # (widget) icons over the world
 Game_WorldItems                      = 0  # (widget) icons over the world
 Game_WorldObjectives                 = 0  # (widget) icons over the world
 # the recomp's rows and pages in the game's menus, in src/common: options_page.cpp, panel_rows.cpp and
-# menu_slider.cpp; in src/mp: options_menu.cpp, pause_menu.cpp and dialog.cpp
+# menu_slider.cpp; in src/mp: main_menu.cpp, options_menu.cpp, pause_menu.cpp and dialog.cpp
 Game_AddAnswer                       = 0x824C4428  # (menu, text, callback), which returns whether the dialog closes
 Game_Alloc                           = 0x820CC1D0  # (bytes)
 Game_DeleteMenu                      = 0x824D74E8  # (menu) with its rows, the memory stays
@@ -185,6 +185,9 @@ Game_FindPanelPicture                = 0x824DFC70  # (panel, name)
 Game_FindPanelText                   = 0x824D07D0  # (panel, name)
 Game_Free                            = 0x820CC468  # (memory)
 Game_ListBox                         = 0  # (list, lines, columns, rows, wraps) UIListBox
+Game_MainMenuDown                    = 0  # (main menu, port) MPMainMenuXBox
+Game_MainMenuPanel                   = 0  # (main menu, panel)
+Game_MainMenuUp                      = 0  # (main menu, port)
 Game_MakeMenu                        = 0x824CE638  # (menu, menu system, rows, x, y, 8, 0) FEMenu
 Game_NewPicture                      = 0x824C8498  # (memory)
 Game_OpenDialog                      = 0x824D31E0  # (dialogs, message, 0, 0, title, 1)
