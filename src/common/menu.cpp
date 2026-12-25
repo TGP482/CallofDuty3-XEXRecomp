@@ -314,6 +314,7 @@ constexpr int kDebugPage = 3;
 int PageCount() { return diag::kDebug && !kMultiplayer ? int(std::size(kPages)) : kDebugPage; }
 
 bool DisplayRow(int id) { return id == kMonitor || id == kDisplayMode || id == kResolution; }
+bool WaitsForApply(int id) { return DisplayRow(id) || id == kRenderer; }
 
 std::string g_display_monitor;  // the held monitor, beside the held display settings
 
@@ -380,7 +381,7 @@ app::Mode StepResolution(app::Settings& s, int step) {
     return m;
 }
 
-// one the PC can't start reads (NOT SUPPORTED); the next frame draws with the one picked
+// one the PC can't start reads (NOT SUPPORTED); once applied the next frame draws with it
 void StepRenderer(app::Settings& s, int step, char (&text)[64]) {
     int count = int(std::size(kRenderers));
     int i = int(std::find(std::begin(kRenderers), std::end(kRenderers), s.renderer) - std::begin(kRenderers));
@@ -949,9 +950,15 @@ void DrawBind(const Row& r) {
     }
 }
 
-// on F10 the monitor, display mode and resolution wait for Apply, as Windows' display settings do; closing drops them
+// the monitor, display mode, resolution and renderer wait for Apply; closing drops them
 bool g_display_held = false;
 app::Settings g_display;
+
+bool DisplayDiffers() {
+    const app::Settings& s = app::Get();
+    return g_display_monitor != Get().monitor || g_display.display_mode != s.display_mode ||
+           g_display.width != s.width || g_display.height != s.height;
+}
 
 void HoldDisplay(int id, int step) {
     const app::Settings& s = app::Get();
@@ -960,26 +967,28 @@ void HoldDisplay(int id, int step) {
         g_display.display_mode = s.display_mode;
         g_display.width = s.width;
         g_display.height = s.height;
+        g_display.renderer = s.renderer;
     }
     RowText(id, step, g_display);
-    g_display_held = g_display_monitor != Get().monitor || g_display.display_mode != s.display_mode ||
-                     g_display.width != s.width || g_display.height != s.height;
+    g_display_held = DisplayDiffers() || g_display.renderer != s.renderer;
 }
 
 void Apply() {
     app::Settings& s = app::Get();
+    bool display = DisplayDiffers();
     Get().monitor = g_display_monitor;
     s.display_mode = g_display.display_mode;
     s.width = g_display.width;
     s.height = g_display.height;
+    s.renderer = g_display.renderer;
     g_display_held = false;
-    Changed(true);
+    Changed(display);
 }
 
-std::string ShownText(int id) { return RowText(id, 0, g_display_held && DisplayRow(id) ? g_display : app::Get()); }
+std::string ShownText(int id) { return RowText(id, 0, g_display_held && WaitsForApply(id) ? g_display : app::Get()); }
 
 void StepShown(int id, int step) {
-    if (DisplayRow(id)) HoldDisplay(id, step);
+    if (WaitsForApply(id)) HoldDisplay(id, step);
     else RowText(id, step);
 }
 
