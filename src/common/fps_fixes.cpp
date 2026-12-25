@@ -8,6 +8,7 @@
 #include "common/play.h"
 #include "common/think_steps.h"
 
+PPC_EXTERN_FUNC(GUEST_ORIG(Game_ScaleMsec));
 PPC_EXTERN_FUNC(GUEST_ORIG(Game_ShockEffect));
 PPC_EXTERN_FUNC(GUEST_ORIG(Game_ShockShake));
 
@@ -147,3 +148,19 @@ void ScaleFlareFade(PPCContext& ctx, uint8_t*) { ctx.f[17] *= kernel::R32(kFrame
 
 // how many seconds it drops this frame, always a 60th on the console
 void TimeNetworkCountdown(PPCContext& ctx, uint8_t*) { ctx.f[31] = kernel::R32(kFrameMs) * 0.001; }
+
+// Slow motion's speed
+
+// (ms): the frame's ms in slow motion, 0 while paused. The game drops the part of a ms left over, more of the time the
+// shorter the frame, so it is kept for the next one
+PPC_FUNC(GUEST(Game_ScaleMsec)) {
+    static double left = 0.0;
+    double exact = int32_t(ctx.r[3]) * double(Timescale());
+    GUEST_ORIG(Game_ScaleMsec)(ctx, base);
+    int msec = int32_t(ctx.r[3]);
+    if (!msec) return;
+    left = std::clamp(left + exact - msec, 0.0, 2.0);
+    if (left < 1.0) return;
+    left -= 1.0;
+    ctx.r[3] = msec + 1;
+}

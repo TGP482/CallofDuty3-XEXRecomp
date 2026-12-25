@@ -17,6 +17,7 @@ namespace cod3 {
 
 inline constexpr uint32_t kLevelTime = ByImage(0x82A4E82C, 0x82C2826C);
 inline constexpr uint32_t kFrameCount = ByImage(0x825F4E08, 0x825FEBD8);
+inline constexpr uint32_t kTimescale = ByImage(0x829BAB0C, 0x82B36B7C);  // its dvar
 inline constexpr int kLongestFrameMs = 100;  // the game's own physics clamp, so a hitch never runs a burst of steps
 
 // gentity
@@ -30,6 +31,9 @@ inline constexpr uint32_t kOldOrigin = 0x20;  // where the frame started, drawn 
 inline constexpr uint32_t kOldAngles = 0x48;
 inline constexpr uint32_t kOrigin = 0x150;
 inline constexpr uint32_t kAngles = 0x160;
+
+// 1 but in slow motion
+inline float Timescale() { return GF(kernel::R32(kTimescale) + 0x1C); }
 
 struct Pose {
     float origin[3];
@@ -49,7 +53,7 @@ struct Clock {
     int waiting_ms = 0;  // since the last step
     int phase = 0;
     std::vector<int> due;  // this frame's steps in ms
-    double uncounted_ms = 0.0;  // real time the game's whole ms frames have not counted yet
+    double uncounted_ms = 0.0;  // time the game's whole ms frames have not counted yet
     std::chrono::steady_clock::time_point last{};
 };
 
@@ -64,8 +68,8 @@ inline void AdvanceClock(int msec, Clock& clock = g_clock) {
     auto now = std::chrono::steady_clock::now();
     double real_ms = std::chrono::duration<double, std::milli>(now - clock.last).count();
     clock.last = now;
-    // held within a ms, so a hitch, a pause or a timescale only saturates it
-    clock.uncounted_ms = std::clamp(clock.uncounted_ms + real_ms - msec, 0.0, 1.0);
+    // held within a ms, so a hitch or a pause only saturates it
+    clock.uncounted_ms = std::clamp(clock.uncounted_ms + real_ms * Timescale() - msec, 0.0, 1.0);
     clock.due.clear();
     clock.waiting_ms += std::min(msec, kLongestFrameMs);
     while (clock.waiting_ms >= NextStep(clock)) {

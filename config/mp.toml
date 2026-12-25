@@ -220,6 +220,7 @@ Game_QueueGrass                      = 0x8240C840  # (grass)
 Game_ReadSticks                      = 0x82543340
 Game_RestoreDepth                    = 0x82169F08  # (depth texture)
 Game_RunCommands                     = 0x824A27E8
+Game_ScaleMsec                       = 0x825445D0  # (ms) by the timescale
 Game_SceneDepthAt                    = 0x82438DF0  # (x, y)
 Game_ScreenTarget                    = 0x8214D938
 Game_SetDepthOfField                 = 0x82573E58
