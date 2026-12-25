@@ -457,6 +457,12 @@ PPC_FUNC(GUEST(Game_ScaleMsec)) {
     ctx.r[3] = msec;
 }
 
+// the real ms a frame lasts at least, r30, single player only. Slow motion takes a whole ms of game time from the
+// shortest frame, so past a frame rate it ran too fast
+void HoldSlowFrames(PPCContext& ctx, uint8_t*) {
+    ctx.r[30] = std::max(int32_t(ctx.r[30]), int32_t(std::ceil(1.0 / GameSpeed())));
+}
+
 // Sounds. A new one that finds every voice taken tries again each frame and is dropped after ten, and a playing one is
 // stopped once it stood still for five. Only the console's frames count
 

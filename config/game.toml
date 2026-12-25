@@ -569,6 +569,12 @@ at = 0x8250F7AC
 call = "LimitCrankTurn"
 regs = ["f0"]
 
+# the shortest a frame gets in slow motion, in src/common/fps_fixes.cpp
+[[hook]]
+at = 0x82536EE0
+call = "HoldSlowFrames"
+regs = ["r30"]
+
 # the level's motion vectors for TAA and FSR 3, in src/game/motion_vectors.cpp: a scene (8214F770) with its targets
 # set, before they are cleared (8214F2A0), then before its last pass
 [[hook]]
