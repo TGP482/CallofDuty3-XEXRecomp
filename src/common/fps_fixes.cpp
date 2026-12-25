@@ -1235,3 +1235,32 @@ PPC_FUNC(GUEST(Game_VehicleThink)) {
     // its pose after the frame's steps is taken once the physics moved it too
     if (!s.stepped) W32(entity + kNextThink, R32(kLevelTime) + 1);
 }
+
+// The player walking around an ally
+
+PPC_EXTERN_FUNC(GUEST_ORIG(Game_HoldAtAlly));
+
+namespace {
+
+constexpr uint32_t kSpeed = 0x10;  // x then y
+constexpr float kFriction = 100.0f * 5.5f;  // what the ground takes of a slow walk a second
+
+}  // namespace
+
+// (player, ally): for the first second it takes all the player's speed but a push away, each frame. A short one takes
+// its share, less what the next loses to friction, so the player gets around as fast as on the console
+PPC_FUNC(GUEST(Game_HoldAtAlly)) {
+    uint32_t at = R32(uint32_t(ctx.r[3]) + kClient) + kSpeed;
+    float x = GF(at);
+    float y = GF(at + 4);
+    GUEST_ORIG(Game_HoldAtAlly)(ctx, base);
+    bool held = GF(at) != x || GF(at + 4) != y;
+    float speed = std::hypot(x, y);
+    if (!held || speed == 0.0f) return;
+    auto [longer, shorter] = ConsoleFrameMs();
+    float ms = float(R32(kMoveMs));
+    float taken = std::min(ms * 3.0f / (2 * longer + shorter), 1.0f);
+    float kept = std::min(1.0f - taken + kFriction * ms * 0.001f / speed, 1.0f);
+    StoreFloat(at, GF(at) + x * kept);
+    StoreFloat(at + 4, GF(at + 4) + y * kept);
+}

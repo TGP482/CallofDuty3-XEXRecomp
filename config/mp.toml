@@ -125,6 +125,7 @@ Game_DrawMenuRow                     = 0  # its rows are found by their texts
 Game_DrawMode                        = 0x82142DE8  # (modes, count)
 Game_FrameView                       = 0x8245CDC0  # the frame's fov, look speed and model detail
 Game_HitIndicator                    = 0x82459658
+Game_HoldAtAlly                      = 0x8255E010  # (player, ally)
 Game_HudAmmo                         = 0x824D9338  # (widget)
 Game_HudCompass                      = 0x824F0630  # (widget)
 Game_HudGrenades                     = 0x824F2738  # (widget)
