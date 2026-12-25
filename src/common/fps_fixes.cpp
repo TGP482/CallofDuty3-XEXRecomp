@@ -180,18 +180,25 @@ namespace {
 
 using Point = std::array<float, 3>;
 
-constexpr uint32_t kGroundTrace = 0x8248EFF8;  // () finds what the player stands on
-constexpr uint32_t kPmoveTime = 0x4;           // its command's, after its player
+// () parts of a pmove
+constexpr uint32_t kFindGround = 0x8248EFF8;
+constexpr uint32_t kSlideDead = 0x824719C0;
+constexpr uint32_t kFindLadder = 0x8248CA28;
+
+constexpr uint32_t kPmoveTime = 0x4;  // its command's, after its player
 constexpr uint32_t kPmoveBytes = 0x150;
 
 // what a pmove works out for itself
 constexpr uint32_t kLocals = 0x82A922B0;
 constexpr uint32_t kLocalsBytes = 0xC0;
+constexpr uint32_t kViewAxesBytes = 0x24;  // first in them
 constexpr uint32_t kMoveSeconds = kLocals + 0x24;
 constexpr uint32_t kOnGround = kLocals + 0x2C;
 
 // player state, its place first
 constexpr uint32_t kPlayerBytes = 0x540;
+constexpr uint32_t kMoveType = 0x24;
+constexpr uint32_t kDead = 4;
 constexpr uint32_t kPlayerFlags = 0x2C;
 constexpr uint32_t kOnLadder = 0x10;
 constexpr uint32_t kEventCount = 0xD4;
@@ -208,6 +215,7 @@ struct Walk {
     Point shown{};
     bool walked = false;  // this pmove moved it
     bool moving = false;
+    uint8_t view_axes[kViewAxesBytes]{};  // this pmove's
 };
 Walk g_walk;
 
@@ -235,10 +243,14 @@ float SteppedUp(uint32_t player, uint32_t event) {
 
 // (what a move is given): walks, falls or climbs, whichever the player does by now
 void MoveOn(uint32_t arg, float seconds, PPCContext& ctx, uint8_t* base) {
+    std::memcpy(Host(kLocals), g_walk.view_axes, kViewAxesBytes);  // the move before it flattened them
     StoreFloat(kMoveSeconds, seconds);
-    CallGuest(ctx, kGroundTrace, {});
+    uint32_t player = R32(R32(kMove));
+    CallGuest(ctx, kFindGround, {});
+    if (R32(player + kMoveType) == kDead) CallGuest(ctx, kSlideDead, {});
+    CallGuest(ctx, kFindLadder, {});
     ctx.r[3] = arg;
-    if (R32(R32(R32(kMove)) + kPlayerFlags) & kOnLadder) {
+    if (R32(player + kPlayerFlags) & kOnLadder) {
         GUEST_ORIG(Game_LadderMove)(ctx, base);
     } else if (R32(kOnGround)) {
         GUEST_ORIG(Game_WalkMove)(ctx, base);
@@ -271,6 +283,7 @@ void StepPlayer(PPCFunc* move, PPCContext& ctx, uint8_t* base) {
     if (g_walk.moving) return move(ctx, base);  // one move going on as another, as a jump does
     g_walk.moving = g_walk.walked = true;
     uint32_t arg = uint32_t(ctx.r[3]);
+    std::memcpy(g_walk.view_axes, Host(kLocals), kViewAxesBytes);
     uint32_t frame = R32(kMoveSeconds);
     bool first = true;
     for (int step : g_walk.clock.due) {
@@ -370,8 +383,10 @@ void CountTurretTime(PPCContext& ctx, uint8_t*) {
 // A dead player's slide
 
 #if HAS_Game_Pmove
-// the speed a move takes off, f0: 20 each step
-void StepDeadSlide(PPCContext& ctx, uint8_t*) { ctx.f[0] *= double(g_walk.clock.due.size()); }
+// the speed a move takes off, f0: 20, none on a frame without a step
+void StepDeadSlide(PPCContext& ctx, uint8_t*) {
+    if (!g_walk.moving && g_walk.clock.due.empty()) ctx.f[0] = 0.0;
+}
 #else
 namespace {
 
@@ -789,7 +804,7 @@ double EmitterStep() {
 
 // how many of the console's steps end in a frame of seconds that ends now
 double StepsPassed(double seconds) {
-    double now = GF(kEffectTime);
+    double now = GF(kEffectTime) - 0.0005;  // between whole ms, so rounding never loses a step that ends on one
     double step = EmitterStep();
     return std::floor(now / step) - std::floor((now - seconds) / step);
 }
