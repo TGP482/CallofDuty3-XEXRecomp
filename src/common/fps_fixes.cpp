@@ -1104,6 +1104,7 @@ constexpr uint32_t kVehicleOrigin = 0xC0;
 constexpr uint32_t kVehicleAngles = 0xE0;
 constexpr uint32_t kVehicleVelocity = 0x100;
 constexpr uint32_t kDefIndex = 0x178;  // short
+constexpr uint32_t kRecoil = ByImage(0x398, 0x37C);  // seconds left of the gun's
 // the aim Game_AimBones draws: turret, barrel, gunner turret, gunner barrel, steering; multiplayer's two more after
 constexpr uint32_t kSinglePlayerAim[] = {0x410, 0x414, 0x420, 0x424, 0x430};
 constexpr uint32_t kMultiplayerAim[] = {0x3F0, 0x3F4, 0x400, 0x404, 0x410, 0x414, 0x418};
@@ -1163,6 +1164,17 @@ void Place(PPCContext& ctx, uint32_t entity, uint32_t vehicle) {
     uint32_t origin = vehicle + kVehicleOrigin;
     CallGuest(ctx, SYM(Game_PlaceVehicle), {entity, origin, vehicle + kVehicleAngles, vehicle + kVehicleVelocity});
 }
+
+// Game_AimBones moves a recoiling barrel on from where it is, so never on one that is drawn recoiled already
+class NoRecoil {
+public:
+    explicit NoRecoil(uint32_t vehicle) : at_(vehicle + kRecoil), left_(R32(at_)) { W32(at_, 0); }
+    ~NoRecoil() { W32(at_, left_); }
+
+private:
+    uint32_t at_;
+    uint32_t left_;
+};
 
 Aim ReadAim(uint32_t vehicle) {
     Aim aim{};
@@ -1231,7 +1243,11 @@ void Show(uint32_t entity, VehicleSteps& s, PPCContext& ctx) {
     }
     s.drawn = s.shown;
     ShowBones(entity, s.bones, t);
+    // two steps in a frame leave its wheels a step behind there
+    auto wheels = g_wheels.find(entity);
+    if (wheels != g_wheels.end()) ShowWheels(entity, wheels->second, Between());
 
+    NoRecoil no_recoil(s.vehicle);
     Aim drawn{};
     for (size_t i = 0; i < kAimAngles.size(); i++) drawn[i] = LerpAngle(s.aim_before[i], s.aim_after[i], t);
     WriteAim(s.vehicle, drawn);
@@ -1347,6 +1363,7 @@ void ShowRiders(PPCContext& ctx) {
         uint32_t link = entity ? R32(entity + kLinkedTo) : 0;
         auto parent = link ? g_vehicles.find(R32(link)) : g_vehicles.end();
         if (parent == g_vehicles.end() || !parent->second.shown_now) continue;
+        NoRecoil no_recoil(parent->second.vehicle);
         RiderSteps r;
         r.handle = HandleOf(entity);
         SaveReal(entity, r.real);
@@ -1392,7 +1409,15 @@ PPC_FUNC(GUEST(Game_VehicleThink)) {
     const std::vector<int>& due = kMultiplayer ? s.clock.due : g_clock.due;
     s.stepped = (kMultiplayer && again && s.stepped) || !due.empty();
     uint32_t frame_number = R32(kFrameNumber);
+    BoneSpan span = BonesOf(entity);
+    std::vector<uint8_t> built(Host(span.at), Host(span.at) + span.bytes);  // by the frame, each step moves these
+    bool first = true;
     for (int step : due) {
+        if (!first && BonesOf(entity).at == span.at) {
+            KeepBones(entity, s.bones);
+            std::memcpy(Host(span.at), built.data(), span.bytes);
+        }
+        first = false;
         s.before = VehiclePose(vehicle);
         StepTiming timing(step);
         W32(kFrameNumber, ++s.steps);

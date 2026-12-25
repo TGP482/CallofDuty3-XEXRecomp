@@ -194,8 +194,8 @@ void StepAnims(uint32_t entity, ActorSteps& s, PPCContext& ctx, uint8_t* base) {
     s.passed = BonesHash(entity);
 }
 
-// drawn between its last two steps, as the frame's snapshot takes it from here
-void Show(uint32_t entity, ActorSteps& s, PPCContext& ctx, uint8_t* base) {
+// (msec): drawn between its last two steps, as the frame's snapshot takes it from here
+void Show(uint32_t entity, ActorSteps& s, int msec, PPCContext& ctx, uint8_t* base) {
     float t = Between();
     SaveReal(entity, s.real);
     s.shown = Lerp(s.before, s.after, t);
@@ -206,6 +206,15 @@ void Show(uint32_t entity, ActorSteps& s, PPCContext& ctx, uint8_t* base) {
     CallGuest(ctx, kLinkEntity, {entity});
     // posed bones stay, as the console draws what the frame's last builder left
     if (!s.posed) DrawBones(entity, s);
+    if (!s.looks) return;
+    // turned each frame, on from the drawn bones
+    ctx.r[3] = R32(entity + kActor);
+    ctx.f[1] = msec * 0.001;
+    __imp__sub_823D6958(ctx, base);
+    if (s.posed || s.bones.shown.empty()) return;
+    // what the next frame finds drawn, to put it back
+    BoneSpan span = BonesOf(entity);
+    s.bones.shown.assign(Host(span.at), Host(span.at) + span.bytes);
 }
 
 // everything drawn between steps back where it really is, once per frame, before anything reads or moves it
@@ -309,7 +318,7 @@ PPC_FUNC(sub_8256D3E0) {
     }
     for (auto& [entity, s] : g_actors) {
         bool placed_by_steps = R32(entity + kThink) == kActorThink && !Ragdolled(entity);
-        if (s.thought == frame && placed_by_steps) Show(entity, s, ctx, base);
+        if (s.thought == frame && placed_by_steps) Show(entity, s, msec, ctx, base);
     }
     // step bones kept before physics draws its wheels, which RestorePhysics puts back after the vehicles' own
     KeepVehicleBones();
@@ -404,14 +413,4 @@ PPC_FUNC(sub_823E8F60) {
     if (g_clock.due.empty()) W32(entity + kNextThink, R32(kLevelTime) + 1);
     s.anims.clear();
     if (!g_clock.due.empty()) s.after = EntityPose(entity);
-    if (s.looks) {
-        // turned each frame from where it is drawn, then put back
-        RealState real;
-        SaveReal(entity, real);
-        SetActorPose(entity, Lerp(s.before, s.after, Between()));
-        ctx.r[3] = R32(entity + kActor);
-        ctx.f[1] = msec * 0.001;
-        __imp__sub_823D6958(ctx, base);
-        LoadReal(entity, real);
-    }
 }
