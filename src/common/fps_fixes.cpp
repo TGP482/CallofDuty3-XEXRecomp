@@ -872,12 +872,15 @@ namespace {
 constexpr uint32_t kEffectTime = ByImage(0x82A2ACD8, 0x82BCCA20);  // the effects' seconds
 constexpr uint32_t kThinning = ByImage(0x8290A988, 0x82A87618);  // 0 to 1, by how many pixels they cover
 
-// parts of a step that change a particle's speed: a force, drag on its flight and its spin, turbulence
-constexpr uint32_t kForces[] = {
+// parts of a step that go by how often it comes: a force, drag on a particle's flight and its spin, turbulence, the
+// effects it leaves behind it and what it hits in the level
+constexpr uint32_t kStepParts[] = {
     ByImage(0x82101CB0, 0x82113B08),
     ByImage(0x82101F38, 0x82113D90),
     ByImage(0x82101FC0, 0x82113E18),
     ByImage(0x821031A0, 0x82114FF8),
+    ByImage(0x82103610, 0x82115468),
+    ByImage(0x821041F8, 0x82116018),
 };
 
 // emitter
@@ -907,11 +910,12 @@ PPC_FUNC(GUEST(Game_EmitterInterval)) { ctx.f[1] = 0.0; }
 // (distance, index out): the interval for an emitter off screen or after a long frame
 PPC_FUNC(GUEST(Game_EmitterIntervalFar)) { ctx.f[1] = 0.0; }
 
-// before a part of an emitter's step, r11, runs for the frame's seconds, f29, on particles r4 to r5. A force waits for
-// the console's step and takes all of it, then moves them for the time since as if it came on time; true skips it
+// before a part of an emitter's step, r11, runs for the frame's seconds, f29, on particles r4 to r5. A step part waits
+// for the console's step and takes all of it. A force then moves them for the time since as if it came on time. True
+// skips it
 bool StepForces(PPCContext& ctx, uint8_t*) {
     uint32_t part = uint32_t(ctx.r[11]);
-    if (std::find(std::begin(kForces), std::end(kForces), part) == std::end(kForces)) return false;
+    if (std::find(std::begin(kStepParts), std::end(kStepParts), part) == std::end(kStepParts)) return false;
     double steps = StepsPassed(ctx.f[29]);
     if (steps == 0.0) return true;
     uint32_t first = uint32_t(ctx.r[4]);
