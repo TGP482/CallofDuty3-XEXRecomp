@@ -137,7 +137,8 @@ PPC_FUNC(sub_82508238) {
 
 // before the game holds a frame's turn, f0, to the most it allows, however short the frame
 void LimitCrankTurn(PPCContext& ctx, uint8_t*) {
-    double most = kMostTurn * std::min(R32(kFrameMs) / 16.0, 1.0);
+    uint32_t ms = R32(kFrameMs);
+    double most = ms < 16 ? kMostTurn * ms / ConsoleFrames::kMs : kMostTurn;
     ctx.f[0] = std::clamp(ctx.f[0], -most, most);
 }
 
