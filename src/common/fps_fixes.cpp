@@ -117,7 +117,7 @@ namespace {
 constexpr uint32_t kMove = ByImage(0x829F1040, 0x82B922C8);  // the player's state first
 constexpr uint32_t kMoveEnd = 0x20;  // ms
 
-double g_bob_left = 0.0;  // the part of a count after the last move
+std::unordered_map<uint32_t, double> g_bob_left;  // the part of a count after the last move, by player state
 
 }  // namespace
 
@@ -125,15 +125,16 @@ double g_bob_left = 0.0;  // the part of a count after the last move
 // of the time the shorter the frame, so each move adds its share of what the console does
 void KeepBobSpeed(PPCContext& ctx, uint8_t*) {
     double rate = CountedRate(ctx.f[0]);
-    double end = kernel::R32(kernel::R32(kernel::R32(kMove)) + kMoveEnd);
+    uint32_t player = kernel::R32(kernel::R32(kMove));
+    double end = kernel::R32(player + kMoveEnd);
     double start = end - ctx.f[13];
     ctx.f[12] += std::floor(end * rate) - std::floor(start * rate);
     ctx.f[0] = 0.0;
-    g_bob_left = end * rate - std::floor(end * rate);
+    g_bob_left[player] = end * rate - std::floor(end * rate);
 }
 
-// the bob drawn, f12, with the part of a count so it moves evenly
-void SmoothBob(PPCContext& ctx, uint8_t*) { ctx.f[12] += g_bob_left; }
+// the bob drawn, f12, of the player state at r11, with the part of a count so it moves evenly
+void SmoothBob(PPCContext& ctx, uint8_t*) { ctx.f[12] += g_bob_left[uint32_t(ctx.r[11])]; }
 
 // Moves that follow one another
 
@@ -708,7 +709,8 @@ void EaseHeight(PPCContext& ctx, uint32_t height) {
     double share = ctx.f[12];
     if (share <= 0.0) return;
     double target = ctx.f[0] + ctx.f[13];
-    double away = EaseAway(-ctx.f[13], Moved(height, target), share, RealFrames());
+    double moved = Moved(height + ClientIndex(), target);  // split screen players share the height
+    double away = EaseAway(-ctx.f[13], moved, share, RealFrames());
     ctx.f[13] = (target + away - ctx.f[0]) / share;
 }
 

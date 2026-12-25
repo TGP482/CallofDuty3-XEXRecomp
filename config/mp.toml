@@ -333,7 +333,7 @@ regs = ["f0", "f12", "f13"]
 [[hook]]
 at = 0x8244D2E8
 call = "SmoothBob"
-regs = ["f12"]
+regs = ["r11", "f12"]
 
 # how many rain splashes land, in the same file
 [[hook]]
