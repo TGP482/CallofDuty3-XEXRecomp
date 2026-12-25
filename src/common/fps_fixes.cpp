@@ -17,7 +17,8 @@ using namespace cod3;
 
 namespace {
 
-constexpr uint32_t kFrameMs = kFrameCount + 4;
+// real ms, as the console draws on in slow motion and pauses; multiplayer has neither and keeps no other
+constexpr uint32_t kFrameMs = kFrameCount + ByImage(8, 4);
 
 }  // namespace
 
@@ -88,14 +89,14 @@ double g_bob_left = 0.0;  // the part of a count after the last move
 }  // namespace
 
 // before a move adds its ms, f13, at f0 counts each to the bob, f12. The game drops the part of a count left over, more
-// of the time the shorter the frame, so each move adds its share of what the console's 17, 17 and 16 ms frames do
+// of the time the shorter the frame, so each move adds its share of what the console does
 void KeepBobSpeed(PPCContext& ctx, uint8_t*) {
-    int64_t counts = 2 * int64_t(ctx.f[0] * 17.0) + int64_t(ctx.f[0] * 16.0);  // in 50 ms
-    int64_t end = kernel::R32(kernel::R32(kernel::R32(kMove)) + kMoveEnd);
-    int64_t start = end - int64_t(ctx.f[13]);
-    ctx.f[12] += double(counts * end / 50 - counts * start / 50);
+    double rate = CountedRate(ctx.f[0]);
+    double end = kernel::R32(kernel::R32(kernel::R32(kMove)) + kMoveEnd);
+    double start = end - ctx.f[13];
+    ctx.f[12] += std::floor(end * rate) - std::floor(start * rate);
     ctx.f[0] = 0.0;
-    g_bob_left = double(counts * end % 50) / 50.0;
+    g_bob_left = end * rate - std::floor(end * rate);
 }
 
 // the bob drawn, f12, with the part of a count so it moves evenly
@@ -113,7 +114,11 @@ struct Slide {
 };
 
 // console frames begun this far into a slide, the first as it starts; a 60th in whole ms may last 17
-int FramesBegun(int ms) { return (std::max(ms - 1, 0) * 60 + 999) / 1000; }
+int FramesBegun(int ms) {
+    auto [longer, shorter] = ConsoleFrameMs();
+    int three = 2 * longer + shorter;
+    return (std::max(ms - 1, 0) * 3 + three - 1) / three;
+}
 
 }  // namespace
 
@@ -143,7 +148,8 @@ constexpr float kGrainStep = 1.0f / 30.0f;
 constexpr uint32_t kViewClient = 0x28;
 
 struct Shock {
-    Clock clock;
+    ConsoleFrames frames;
+    int passed = 0;
     double shake[2]{};  // across and down
 };
 Shock g_shocks[4];  // split screen
@@ -158,9 +164,9 @@ PPC_FUNC(GUEST(Game_ShockEffect)) {
     uint32_t client = kMultiplayer && view ? kernel::R32(view + kViewClient) : 0;
     g_drawn = &g_shocks[client];
     g_axis = 0;
-    AdvanceClock(int(kernel::R32(kFrameMs)), g_drawn->clock);
+    g_drawn->passed = g_drawn->frames.Pass(kernel::R32(kFrameMs));
     if (kernel::R32(kShocked + client * 4)) {
-        int extra = int(g_drawn->clock.due.size()) - 1;  // the game takes one itself
+        int extra = g_drawn->passed - 1;  // the game takes one itself
         uint32_t step = kFadeStep + client * 4;
         kernel::W32(step, kernel::R32(step) + extra);
         StoreFloat(kGrainTime, GF(kGrainTime) + extra * kGrainStep);
@@ -168,10 +174,10 @@ PPC_FUNC(GUEST(Game_ShockEffect)) {
     GUEST_ORIG(Game_ShockEffect)(ctx, base);
 }
 
-// (from, to): a random shake, asked for across then down, held between steps
+// (from, to): a random shake, asked for across then down, held between console frames
 PPC_FUNC(GUEST(Game_ShockShake)) {
     double& shake = g_drawn->shake[g_axis++];
-    if (!g_drawn->clock.due.empty()) {
+    if (g_drawn->passed) {
         GUEST_ORIG(Game_ShockShake)(ctx, base);
         shake = ctx.f[1];
     }
@@ -218,35 +224,25 @@ void ScaleFlareFade(PPCContext& ctx, uint8_t*) { ctx.f[17] *= kernel::R32(kFrame
 
 // Flickering lights
 
-namespace {
-
-constexpr uint32_t kRealMs = kFrameCount + ByImage(8, 4);  // the console flickers on in slow motion and pauses
-constexpr double kConsoleFrame = 1000.0 / 60.0;
-
-}  // namespace
-
 // before a light may pick a new brightness: true keeps the last one, for all lights until a console frame has passed
 bool HoldFlicker(PPCContext&, uint8_t*) {
+    static ConsoleFrames frames;
     static uint32_t frame = 0;
-    static double waiting = 0.0;
     static bool hold = true;
     uint32_t now = kernel::R32(kFrameCount);
-    if (now == frame) return hold;
+    if (now != frame) hold = !frames.Pass(kernel::R32(kFrameMs));
     frame = now;
-    waiting = std::min(waiting + kernel::R32(kRealMs), 2.0 * kConsoleFrame);
-    hold = waiting < kConsoleFrame - 2.0;  // frames are whole ms, so one may last 16
-    if (!hold) waiting -= kConsoleFrame;
     return hold;
 }
 
 // Rain splashes
 
-constexpr double kSplashes = 340.0;  // a second: 6, 6 and 5 in the console's 17, 17 and 16 ms frames
+constexpr double kSplashes = 0.36;  // a ms
 
 // how many land this frame, f0, of its seconds in f26. The game drops the part of one left over, kept here for the next
 void KeepSplashes(PPCContext& ctx, uint8_t*) {
     static double left = 0.0;
-    left += ctx.f[26] * kSplashes;
+    left += ctx.f[26] * 1000.0 * CountedRate(kSplashes);
     ctx.f[0] = std::floor(left);
     left -= ctx.f[0];
 }
@@ -259,15 +255,16 @@ void TimeNetworkCountdown(PPCContext& ctx, uint8_t*) { ctx.f[31] = kernel::R32(k
 // Slow motion's speed
 
 // (ms): the frame's ms in slow motion, 0 while paused. The game drops the part of a ms left over, more of the time the
-// shorter the frame, so it is kept for the next one
+// shorter the frame, so frames add up to the console's speed instead
 PPC_FUNC(GUEST(Game_ScaleMsec)) {
     static double left = 0.0;
-    double exact = int32_t(ctx.r[3]) * double(Timescale());
+    left += int32_t(ctx.r[3]) * GameSpeed();
     GUEST_ORIG(Game_ScaleMsec)(ctx, base);
-    int msec = int32_t(ctx.r[3]);
-    if (!msec) return;
-    left = std::clamp(left + exact - msec, 0.0, 2.0);
-    if (left < 1.0) return;
-    left -= 1.0;
-    ctx.r[3] = msec + 1;
+    if (Timescale() == 1.0f || !int32_t(ctx.r[3])) {
+        left = 0.0;
+        return;
+    }
+    int msec = std::clamp(int(left), 1, kLongestFrameMs);  // the game's own limits
+    left = std::clamp(left - msec, -1.0, 1.0);
+    ctx.r[3] = msec;
 }

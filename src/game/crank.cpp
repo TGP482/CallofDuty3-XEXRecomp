@@ -8,6 +8,7 @@
 #include "common/mouse.h"
 #include "common/play.h"
 #include "common/settings.h"
+#include "common/think_steps.h"
 #include "xdk/hle.h"
 
 using kernel::CallGuest;
@@ -29,7 +30,7 @@ constexpr uint32_t kPitch = 0x1664;
 constexpr uint32_t kYaw = 0x1668;
 
 constexpr uint32_t kFrameMs = 0x829C41E4;
-constexpr uint32_t kSpinStepMs = 16;
+constexpr float kMostTurn = 0.08f;  // a console frame's
 constexpr float kKeyDegrees = 15.0f;  // a second
 
 // the tutorial shows a hint for each stick until the player gets its event
@@ -65,15 +66,25 @@ void NoteTurned(PPCContext& ctx, uint32_t stick) {
 
 }  // namespace
 
-// (out cosine, out direction, stick): how far a stick spun since the last call. More steps in a spin add up to less,
-// so guns turned slower at high frame rates; steps are taken 60 times a second
+// (out cosine, out direction, stick): how far a stick spun since the last call. The game squares it, so more calls in a
+// spin add up to less; it is called once a console frame and made up to what one of its frames would give
 PPC_FUNC(sub_8250C6D8) {
-    static uint32_t waited[2];
-    uint32_t& ms = waited[uint32_t(ctx.r[5])];
-    ms += R32(kFrameMs);
-    if (ms < kSpinStepMs) return;
-    ms = std::min(ms - kSpinStepMs, kSpinStepMs);
+    static ConsoleFrames frames[2];
+    static uint32_t since[2];
+    uint32_t cosine = uint32_t(ctx.r[3]);
+    uint32_t stick = uint32_t(ctx.r[5]);
+    since[stick] += R32(kFrameMs);
+    if (!frames[stick].Pass(R32(kFrameMs))) return;
     __imp__sub_8250C6D8(ctx, base);
+    float share = float(ConsoleFrames::kMs / std::max(since[stick], 1u));
+    StoreFloat(cosine, 1.0f - (1.0f - GF(cosine)) * share);
+    since[stick] = 0;
+}
+
+// before the game holds a frame's turn, f0, to the most it allows, however short the frame
+void LimitCrankTurn(PPCContext& ctx, uint8_t*) {
+    double most = kMostTurn * std::min(R32(kFrameMs) / 16.0, 1.0);
+    ctx.f[0] = std::clamp(ctx.f[0], -most, most);
 }
 
 // (stick): turns the gun its way, called for the left stick, then the right

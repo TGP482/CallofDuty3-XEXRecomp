@@ -44,7 +44,7 @@ constexpr uint32_t kMouseLookHeld = ByImage(0x829C9118, 0x82B540D0);
 // multiplayer turns both axes by one
 constexpr uint32_t kCrankYawScale = ByImage(0x829C9194, 0x82BCBE90);
 constexpr uint32_t kCrankPitchScale = ByImage(0x829C9198, 0x82BCBE90);
-constexpr float kCrankLimit = 0.08f;  // a frame's turn
+constexpr float kCrankLimit = 0.08f;  // a console frame's turn
 // the options, bytes in each profile: single player's one, multiplayer's four players'
 constexpr uint32_t kInvertLook = ByImage(0x82A8E651, 0x82C6B771);
 constexpr uint32_t kAimAssist = ByImage(0x82A8E653, 0x82C6B773);
@@ -74,8 +74,11 @@ float Limited(float turn, float limit) { return limit > 0 ? std::clamp(turn, -li
 
 // the most an axis turns this frame, 0 for no limit
 float TurnLimit(uint32_t rate, uint32_t crank_scale) {
-    if (R32(Client() + kMoveState) == kStateCranking) return std::max(kCrankLimit * std::abs(GF(crank_scale)), FLT_MIN);
-    return GF(Client() + rate) * float(R32(kFrameMs)) * 0.001f;
+    float ms = float(R32(kFrameMs));
+    if (R32(Client() + kMoveState) == kStateCranking) {
+        return std::max(kCrankLimit * std::min(ms / 16.0f, 1.0f) * std::abs(GF(crank_scale)), FLT_MIN);
+    }
+    return GF(Client() + rate) * ms * 0.001f;
 }
 
 void Look(PPCContext& ctx, uint32_t command) {

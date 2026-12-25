@@ -3,6 +3,7 @@
 
 #include "common/guest_float.h"
 #include "common/image.h"
+#include "d3d/fsr.h"
 #include "kernel/memory.h"
 #include "xdk/hle.h"
 
@@ -23,6 +24,9 @@ constexpr uint32_t kPictureShiftY = ByImage(0x82001900, 0x820019A0);
 
 // the console's 1.9374 halved, as the source is now the size of the screen
 constexpr float kPictureShift = 0.9687f;
+
+constexpr uint32_t kScreen = ByImage(0x8291100C, 0x82A8DF18);  // its width and height
+constexpr double kConsolePixels = 520.0 * 312.0;  // the particles', half of 1040x624
 
 bool g_making_targets = false;
 
@@ -46,4 +50,12 @@ PPC_FUNC(GUEST(Game_ScreenTarget)) {
     W32(doubled, R32(screen) * 2);
     W32(doubled + 4, R32(screen + 4) * 2);
     ctx.r[3] = doubled;
+}
+
+// the pixels the particles drew last frame, r11, which thin them out past a number: as many as on the console
+void CountConsolePixels(PPCContext& ctx, uint8_t*) {
+    uint32_t height = R32(kScreen + 4);
+    double scale = fsr::SceneScale(height);
+    double pixels = double(R32(kScreen)) * height * scale * scale;
+    ctx.r[11] = uint32_t(uint32_t(ctx.r[11]) * kConsolePixels / pixels);
 }

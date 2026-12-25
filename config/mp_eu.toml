@@ -349,6 +349,32 @@ call = "ScaleFlareFade"
 after = true
 regs = ["f17"]
 
+# how many pixels the particles drew last frame, in src/common/particles.cpp
+[[hook]]
+at = 0x82430184
+call = "CountConsolePixels"
+after = true
+regs = ["r11"]
+
+# particles thinned out when they draw too many, those there and new ones, in src/common/particle_steps.cpp
+[[hook]]
+at = 0x821111D0
+call = "HurryOnSteps"
+after = true
+regs = ["f1", "f29"]
+
+[[hook]]
+at = 0x82112FEC
+call = "ThinEmission"
+on_true = 0x82112FF0
+regs = ["r31", "f1", "f29", "f30", "f31"]
+
+# what bends a particle's path, in the same file
+[[hook]]
+at = 0x82111234
+call = "StepForces"
+on_true = 0x8211123C
+
 # the countdown on a network error, in the same file
 [[hook]]
 at = 0x8250BE70

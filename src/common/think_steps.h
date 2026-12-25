@@ -35,6 +35,44 @@ inline constexpr uint32_t kAngles = 0x160;
 // 1 but in slow motion
 inline float Timescale() { return GF(kernel::R32(kTimescale) + 0x1C); }
 
+struct FrameMs {
+    int longer;
+    int shorter;
+};
+
+// the console's 17, 17 and 16 ms frames in game time; slow motion drops the part of a ms left over in each
+inline FrameMs ConsoleFrameMs() {
+    float scale = Timescale();
+    auto scaled = [&](float ms) { return std::max(int(ms * scale), 1); };
+    return {scaled(17.0f), scaled(16.0f)};
+}
+
+// how fast game time runs on the console, 1 but in slow motion
+inline double GameSpeed() {
+    auto [longer, shorter] = ConsoleFrameMs();
+    return (2 * longer + shorter) / 50.0;
+}
+
+// what the console adds a ms to something counted in whole numbers, dropping the part left over each frame
+inline double CountedRate(double rate) {
+    auto [longer, shorter] = ConsoleFrameMs();
+    return double(2 * int(rate * longer) + int(rate * shorter)) / (2 * longer + shorter);
+}
+
+// counts the console's frames in ours, for what happens once in each
+struct ConsoleFrames {
+    static constexpr double kMs = 1000.0 / 60.0;
+    double waiting = 0.0;
+
+    // how many pass in a frame of real ms
+    int Pass(uint32_t ms) {
+        waiting += ms;
+        int frames = int((waiting + 2.0) / kMs);  // frames are whole ms, so one may last 16
+        waiting -= frames * kMs;
+        return frames;
+    }
+};
+
 struct Pose {
     float origin[3];
     float angles[3];
@@ -69,7 +107,7 @@ inline void AdvanceClock(int msec, Clock& clock = g_clock) {
     double real_ms = std::chrono::duration<double, std::milli>(now - clock.last).count();
     clock.last = now;
     // held within a ms, so a hitch or a pause only saturates it
-    clock.uncounted_ms = std::clamp(clock.uncounted_ms + real_ms * Timescale() - msec, 0.0, 1.0);
+    clock.uncounted_ms = std::clamp(clock.uncounted_ms + real_ms * GameSpeed() - msec, 0.0, 1.0);
     clock.due.clear();
     clock.waiting_ms += std::min(msec, kLongestFrameMs);
     while (clock.waiting_ms >= NextStep(clock)) {
