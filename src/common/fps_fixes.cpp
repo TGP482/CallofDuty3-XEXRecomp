@@ -536,7 +536,7 @@ void EaseIntoAction(PPCContext& ctx, uint8_t*) {
 // A struggle with a soldier
 
 // what his strength grows by each frame while he wins, f0 for one of the console's, in the frame's f29 seconds
-void GrowStruggle(PPCContext& ctx, uint8_t*) { ctx.f[0] = std::pow(ctx.f[0], ctx.f[29] * 60.0); }
+void GrowStruggle(PPCContext& ctx, uint8_t*) { ctx.f[0] = std::pow(ctx.f[0], ctx.f[29] * 60.0 / GameSpeed()); }
 
 // how much of the way its rumble goes to its new strength each frame, f11 for one of the console's
 void EaseStruggleRumble(PPCContext& ctx, uint8_t*) {
@@ -569,20 +569,22 @@ void TimeFocus(PPCContext& ctx, uint8_t*) {
 
 // r3 a random number for how far the view shakes, picked in turn for each axis
 void HoldShake(PPCContext& ctx, uint8_t* base) {
-    static uint64_t picks[3];
+    static uint64_t picks[4][3];  // split screen
     static int axis = 0;
-    if (!HoldFrame(ctx, base)) picks[axis] = ctx.r[3];
-    ctx.r[3] = picks[axis];
+    uint64_t& pick = picks[ClientIndex()][axis];
+    if (!HoldFrame(ctx, base)) pick = ctx.r[3];
+    ctx.r[3] = pick;
     axis = (axis + 1) % 3;
 }
 
 // a mounted gun's barrel as it fires, two random angles at r4
 void HoldBarrelShake(PPCContext& ctx, uint8_t* base) {
-    static float angles[2];
+    static float angles[4][2];  // split screen
     uint32_t at = uint32_t(ctx.r[4]);
     for (uint32_t i = 0; i < 2; i++) {
-        if (!HoldFrame(ctx, base)) angles[i] = GF(at + i * 4);
-        StoreFloat(at + i * 4, angles[i]);
+        float& angle = angles[ClientIndex()][i];
+        if (!HoldFrame(ctx, base)) angle = GF(at + i * 4);
+        StoreFloat(at + i * 4, angle);
     }
 }
 
@@ -716,13 +718,14 @@ void EaseHeight(PPCContext& ctx, uint32_t height) {
 void EaseViewHeight(PPCContext& ctx, uint8_t*) { EaseHeight(ctx, kViewHeight); }
 void EaseChaseHeight(PPCContext& ctx, uint8_t*) { EaseHeight(ctx, kChaseHeight); }
 
-// before the driver's view goes f1 of the way from the angles at r5 to those at r6
+// before the driver's view goes f1 of the way from the angles at r4 to those at r5
 void EaseDriverView(PPCContext& ctx, uint8_t*) {
     double frames = GameFrames();
     double share = ctx.f[1] / frames;
+    if (share <= 0.0) return;
     for (uint32_t i = 0; i < 12; i += 4) {
-        uint32_t from = uint32_t(ctx.r[5]) + i;
-        uint32_t to = uint32_t(ctx.r[6]) + i;
+        uint32_t from = uint32_t(ctx.r[4]) + i;
+        uint32_t to = uint32_t(ctx.r[5]) + i;
         double target = GF(to);
         double away = std::remainder(GF(from) - target, 360.0);
         double moved = std::remainder(Moved(from, target), 360.0);

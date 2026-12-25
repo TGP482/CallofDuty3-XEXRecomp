@@ -457,7 +457,7 @@ regs = ["f0", "f12", "f13"]
 [[hook]]
 at = 0x82466BA0
 call = "EaseDriverView"
-regs = ["r5", "r6", "f1"]
+regs = ["r4", "r5", "f1"]
 
 # how a gun sways as the view turns, in the same file
 [[hook]]

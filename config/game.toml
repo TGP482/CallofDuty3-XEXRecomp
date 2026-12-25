@@ -486,7 +486,7 @@ regs = ["f0", "f12", "f13"]
 [[hook]]
 at = 0x8244FB68
 call = "EaseDriverView"
-regs = ["r5", "r6", "f1"]
+regs = ["r4", "r5", "f1"]
 
 # how fast a tank's view pulls back, in the same file
 [[hook]]
