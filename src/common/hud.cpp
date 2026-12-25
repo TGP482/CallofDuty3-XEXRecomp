@@ -51,6 +51,7 @@ constexpr uint32_t kHintIconCount = ByImage(133, 138);
 constexpr uint32_t kHintText = ByImage(540, 564);
 constexpr uint32_t kHintIcon = ByImage(544, 568);  // the one shown
 constexpr float kHintTextScale = 0.6f;  // Call of Duty 2's 0.21 over the console's 0.35
+constexpr double kNameScale = 0.4 * 48 / (0.54 * 40);  // Call of Duty 2's over the console's, by their fonts' heights
 
 // FEText
 constexpr uint32_t kTextScaleX = 56;
@@ -340,9 +341,10 @@ PPC_FUNC(GUEST(Game_HudTankHealth)) {
     DrawAt(InView({590, 426, FromRight(7), 455}, Split::Unmoved), GUEST_ORIG(Game_HudTankHealth), ctx, base);
 }
 
-// weapon name, left of the ammo
+// weapon name, over the smoke grenade as on the console and ending where its picture does
 PPC_FUNC(GUEST(Game_HudWeaponName)) {
-    DrawAt(InView({545, 375, FromRight(100), 455}, Split::High), GUEST_ORIG(Game_HudWeaponName), ctx, base);
+    Place place = {537, 375, FromRight(cod3::ByImage(78, 70)), 404, kNameScale};
+    DrawAt(InView(place, Split::High), GUEST_ORIG(Game_HudWeaponName), ctx, base);
 }
 
 // grenades, over the ammo as on the console; multiplayer's own widget moves as one

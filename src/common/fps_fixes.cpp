@@ -1020,6 +1020,7 @@ bool ThinEmission(PPCContext& ctx, uint8_t*) {
 // the wheels of every physics vehicle are put between their last two steps.
 
 PPC_EXTERN_FUNC(GUEST_ORIG(Game_PhysicsFrame));
+PPC_EXTERN_FUNC(GUEST_ORIG(Game_MakeRagdoll));
 PPC_EXTERN_FUNC(GUEST_ORIG(Game_RagdollStep));
 PPC_EXTERN_FUNC(GUEST_ORIG(Game_PhysicsObjects));
 PPC_EXTERN_FUNC(GUEST_ORIG(Game_WheelStep));
@@ -1164,6 +1165,15 @@ void ShowPhysics(PPCContext& ctx) {
 }
 
 }  // namespace cod3
+
+// (ragdoll, entity): stands the skeleton with its arms out to measure it and leaves it like that. The console's physics
+// moves it before it is drawn, but here a frame can come without a step
+PPC_FUNC(GUEST(Game_MakeRagdoll)) {
+    BoneSpan span = BonesOf(uint32_t(ctx.r[4]));
+    std::vector<uint8_t> bones(Host(span.at), Host(span.at) + span.bytes);
+    GUEST_ORIG(Game_MakeRagdoll)(ctx, base);
+    std::copy(bones.begin(), bones.end(), Host(span.at));
+}
 
 // (ragdoll, entity) f1 seconds: the entity and its bones follow the ragdoll's bodies, blended in from the animation at
 // first
