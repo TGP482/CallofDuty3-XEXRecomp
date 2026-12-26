@@ -197,6 +197,7 @@ Game_StartSound                      = 0x824AFD70  # (handle out, entity, name, 
 Game_AddLight                        = 0x82167E28  # (type, light, lists)
 Game_AgeLights                       = 0x82432B30  # (lights, seconds)
 Game_AirMove                         = 0x824A9798  # ()
+Game_DeliverEvent                    = 0  # (entity, event) one a script raised
 Game_DrawFlares                      = 0x82476FD0
 Game_DrawLevel                       = 0x824483C0
 Game_DrawScene                       = 0x82448A18  # (view)
@@ -239,6 +240,7 @@ Game_VehicleCamera                   = 0x824588B8  # (camera, player)
 Game_VehicleControl                  = 0x824829C0  # (layout, port, control)
 Game_VehicleSteer                    = 0x82482930  # (layout, port, steering, x out, y out)
 Game_Wait                            = 0x824C4840  # (seconds) a level script's wait
+Game_WaitEvent                       = 0  # (entity, zone, event) the same for an event or a zone
 Game_WaitFrames                      = 0  # (frames) the same by frames
 Game_WalkMove                        = 0x824AB0C8  # ()
 # vehicle and physics frame steps, in src/common/fps_fixes.cpp and mp/run_frame.cpp

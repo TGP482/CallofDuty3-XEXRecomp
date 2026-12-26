@@ -111,6 +111,42 @@ PPC_FUNC(GUEST(Game_WaitFrames)) {
 }
 #endif
 
+// Hostage's courtyard checkpoint waits .1 s, then for its hostages to be in. They take a few drawn frames each, so at a
+// high frame rate the last was in before it listened and the loading screen stayed up
+
+#if HAS_Game_WaitEvent
+PPC_EXTERN_FUNC(GUEST_ORIG(Game_DeliverEvent));
+PPC_EXTERN_FUNC(GUEST_ORIG(Game_WaitEvent));
+
+namespace {
+
+constexpr uint32_t kHostagesIn = 0x38BBA4FC;
+constexpr uint32_t kEventName = 0x8;
+
+bool g_hostages_in = false;
+uint32_t g_event_time = 0;  // goes back when a level loads
+
+}  // namespace
+
+// (entity, event)
+PPC_FUNC(GUEST(Game_DeliverEvent)) {
+    uint32_t now = R32(kLevelTime);
+    if (now < g_event_time) g_hostages_in = false;
+    g_event_time = now;
+    if (R32(uint32_t(ctx.r[4]) + kEventName) == kHostagesIn) g_hostages_in = true;
+    GUEST_ORIG(Game_DeliverEvent)(ctx, base);
+}
+
+// (entity, zone, event): ends the script's turn
+PPC_FUNC(GUEST(Game_WaitEvent)) {
+    if (uint32_t(ctx.r[4]) == 0 && uint32_t(ctx.r[5]) == kHostagesIn && g_hostages_in) {
+        ctx.r[3] = 1;
+        return GUEST_ORIG(Game_WaitFrames)(ctx, base);
+    }
+    GUEST_ORIG(Game_WaitEvent)(ctx, base);
+}
+#endif
+
 // The player's footsteps, and the view and gun's bob
 
 namespace {
