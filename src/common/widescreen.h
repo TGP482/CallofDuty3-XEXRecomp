@@ -12,6 +12,10 @@ namespace cod3 {
 
 inline constexpr uint32_t kWidescreen = ByImage(0x82A0DEDC, 0x82B9F0DC);
 
+// FEText
+inline constexpr uint32_t kTextScaleX = 56;
+inline constexpr uint32_t kTextScaleY = 60;
+
 // how much narrower
 inline double Narrow() { return kernel::R32(kWidescreen) ? 0.75 : 1; }
 

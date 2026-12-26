@@ -8,6 +8,7 @@
 
 #include "app/app.h"
 #include "common/achievement_icons.h"
+#include "common/aspect.h"
 #include "common/game_text.h"
 #include "common/guest_float.h"
 #include "common/image.h"
@@ -53,7 +54,6 @@ constexpr double kPanelZ = -9997;
 // (quad): untextured, white, corners' uv the whole texture
 constexpr uint32_t kInitQuad = cod3::ByImage(0x8212A7B0, 0x821424E0);
 constexpr uint32_t kAddQuad = cod3::ByImage(0x8212AC58, 0x82142988);  // (quad): copied into the frame
-constexpr uint32_t kCornerBytes = 20;
 constexpr uint32_t kCornerColour = 16;
 constexpr uint32_t kQuadZ = 0x50;
 constexpr uint32_t kQuadTexture = 0x60;
@@ -120,7 +120,7 @@ void AddQuad(PPCContext& ctx, const Box& box, uint32_t colour, double z, uint32_
     double xs[] = {box.x, box.x + box.width, box.x, box.x + box.width};
     double ys[] = {box.y, box.y, box.y + box.height, box.y + box.height};
     for (uint32_t i = 0; i < 4; i++) {
-        uint32_t corner = quad + i * kCornerBytes;
+        uint32_t corner = quad + i * cod3::kCornerBytes;
         cod3::StoreFloat(corner, float(xs[i]));
         cod3::StoreFloat(corner + 4, float(ys[i]));
         W32(corner + kCornerColour, colour);

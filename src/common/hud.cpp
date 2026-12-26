@@ -6,6 +6,7 @@
 #include <unordered_map>
 
 #include "common/aspect.h"
+#include "common/game_text.h"
 #include "common/guest_float.h"
 #include "common/hud_text.h"
 #include "common/image.h"
@@ -38,6 +39,10 @@ PPC_EXTERN_FUNC(GUEST_ORIG(Game_HudCompass));
 namespace {
 
 using cod3::ByImage;
+using cod3::kCornerBytes;
+using cod3::kFontHeight;
+using cod3::kTextScaleX;
+using cod3::kTextScaleY;
 using cod3::StoreFloat;
 
 constexpr uint32_t kCheckpointReached = 0x8207714C;  // its name, INGAME_CHECKPOINT_REACHED
@@ -53,10 +58,6 @@ constexpr uint32_t kHintIcon = ByImage(544, 568);  // the one shown
 constexpr float kHintTextScale = 0.6f;  // Call of Duty 2's 0.21 over the console's 0.35
 constexpr double kNameScale = 0.4 * 48 / (0.54 * 40);  // Call of Duty 2's over the console's, by their fonts' heights
 
-// FEText
-constexpr uint32_t kTextScaleX = 56;
-constexpr uint32_t kTextScaleY = 60;
-
 struct TextScale {
     float x;
     float y;
@@ -71,7 +72,6 @@ std::unordered_map<uint32_t, HudText> g_hud_texts;  // the texts the PC HUD shri
 constexpr uint32_t kQuadParts = 32;
 constexpr uint32_t kQuadPartCount = 40;
 constexpr uint32_t kPartCorners = 16;
-constexpr uint32_t kCornerBytes = 20;
 
 // where a point of the console HUD goes on the 640x480 screen, and the scale around it
 struct Place {
@@ -89,7 +89,6 @@ constexpr uint32_t kMessageLines = 4;
 constexpr uint32_t kFirstMessage = 8;
 constexpr uint32_t kMessageBytes = 380;
 constexpr uint32_t kMessageRow = 376;  // 3 is the newest
-constexpr uint32_t kFontHeight = 28;
 constexpr double kMessageX = 6;
 constexpr double kMessageY = 100;
 constexpr double kMessageHeight = 12;

@@ -31,13 +31,8 @@ constexpr uint32_t kRowsShown = 0x28;  // 16 bit, eight unless set; a menu with 
 constexpr uint32_t kRowsOnPanel = 0x58;
 constexpr uint32_t kRowsOnSplitPanel = 0x60;
 
-constexpr uint32_t kAddRow = 0x10;    // a menu's vtable slot, (index, text, delete the text with the row)
 constexpr uint32_t kRowAbove = 0x08;  // in a row, 16 bit
 constexpr uint32_t kRowBelow = 0x0A;
-constexpr uint32_t kRowText = 0x10;
-constexpr uint32_t kSetRowText = 0x30;  // vtable slots, (name, or the text itself)
-constexpr uint32_t kShow = 0x3C;
-constexpr uint32_t kSetTextY = 0x9C;
 
 // nine rows where a split screen's panel has room for eight
 constexpr double kSplitTop = 80;
@@ -79,8 +74,8 @@ PPC_FUNC(GUEST(Game_PausePanel)) {
     uint32_t menu = uint32_t(ctx.r[3]);
     GUEST_ORIG(Game_PausePanel)(ctx, base);
     uint32_t panel = R32(menu + kPanel);
-    PanelRow seventh{FindPanelText(ctx, panel, "slot_07_text_option"), {FindPanelPicture(ctx, panel, "bkg_line_06")}};
-    PanelRow eighth{FindPanelText(ctx, panel, "slot_08_text_option"), {FindPanelPicture(ctx, panel, "bkg_line_07")}};
+    PanelRow seventh = FindPanelRow(ctx, panel, "slot_07_text_option", "bkg_line_06");
+    PanelRow eighth = FindPanelRow(ctx, panel, "slot_08_text_option", "bkg_line_07");
     AddRows(ctx, menu, panel, kRowsOnPanel, seventh, eighth);
 }
 

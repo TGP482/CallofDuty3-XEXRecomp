@@ -1,4 +1,4 @@
-// The draw distance option: world meshes, trees and the far plane; fov.cpp scales the models' detail, grass.cpp the grass.
+// The draw distance option for world meshes, trees and the far plane; fov.cpp has the models, grass.cpp the grass
 
 #include "common/guest_float.h"
 #include "common/image.h"

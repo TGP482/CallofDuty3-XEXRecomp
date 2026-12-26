@@ -66,8 +66,6 @@ constexpr uint32_t kFirstKeyNumber = 300;  // past the game's own, a command tel
 constexpr uint32_t kFreeLook = ByImage(0x829C91F0, 0x82B57824);  // dvar pointer
 constexpr uint32_t kDvarValue = 0x20;
 constexpr uint32_t kUseHoldTime = ByImage(0x829B7ABC, 0x82B33DFC);  // g_useholdtime in ms, 250 from the configs
-constexpr uint32_t kBinocularFlags = 0x82A578F4;  // single player's
-constexpr uint32_t kBinocularsUp = 2;
 
 // the console's commands, each {next, name, kind, handler of (key number, time)} (8246CAA0)
 constexpr uint32_t kCommandList = ByImage(0x829EBA10, 0x82B8CC88);
@@ -93,7 +91,7 @@ void Run(PPCContext& ctx, const char* command, uint32_t key, bool down) {
 void Send(PPCContext& ctx, int action, int slot, bool down) {
     uint32_t key = kFirstKeyNumber + uint32_t(action * keys::kSlots + slot);
     // a press raises or lowers the binoculars, as in Call of Duty 2; multiplayer's command toggles them itself
-    bool raised = action == keys::kBinoculars && !kMultiplayer && kernel::R32(kBinocularFlags) & kBinocularsUp;
+    bool raised = action == keys::kBinoculars && !kMultiplayer && BinocularsUp();
     if (raised) {
         if (!down) return;
         down = false;

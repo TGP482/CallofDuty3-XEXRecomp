@@ -43,6 +43,7 @@ bool BothTriggers();
 inline constexpr const char* kBattleToken = "[BATTLE_ACTION_BUTTON]";
 // the game bound attack to the left trigger, as its swapped controller layouts do
 bool AttackOnLeft();
+bool BinocularsUp();
 
 bool Driving();  // a vehicle read its steering in the last 250 ms
 void NoteDriving();

@@ -7,6 +7,13 @@ struct PPCContext;
 namespace cod3 {
 
 inline constexpr double kTextMargin = 8;
+inline constexpr uint32_t kFontHeight = 28;  // a font's, in texels
+
+struct TextSize {
+    double width;
+    double height;
+};
+TextSize MeasureText(PPCContext& ctx, uint32_t font, uint32_t characters, double x_scale, double y_scale);
 
 // characters in guest memory, kept until the frame is shown; the top left corner on the 640x480 screen
 void AddGameText(PPCContext& ctx, uint32_t characters, double x, double y);

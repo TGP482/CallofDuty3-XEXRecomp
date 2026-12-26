@@ -26,27 +26,10 @@ namespace {
 using namespace cod3;
 using kernel::W32;
 
-constexpr uint32_t kCornerBytes = 20;
-
-// FEText
-constexpr uint32_t kTextScaleX = 56;
-constexpr uint32_t kTextScaleY = 60;
-
 // what the pictures being drawn are narrowed around
 enum class Around { Nothing, Themselves, ViewCentre };
 Around g_around = Around::Nothing;
 float g_narrow = 1;
-
-// single player keeps a flag, multiplayer a dvar
-constexpr uint32_t kBinocularFlags = 0x82A578F4;
-constexpr uint32_t kBinocularsUp = 2;
-constexpr uint32_t kBinocularDvar = 0x82B53DFC;
-constexpr uint32_t kDvarValue = 0x20;
-
-bool BinocularsUp() {
-    if (kMultiplayer) return kernel::R32(kernel::R32(kBinocularDvar) + kDvarValue);
-    return kernel::R32(kBinocularFlags) & kBinocularsUp;
-}
 
 // the x scale a text is drawn at over the x scale it is measured with, 0 outside a text's measuring
 double g_text_ratio = 0;

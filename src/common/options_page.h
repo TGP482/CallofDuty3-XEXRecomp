@@ -10,6 +10,11 @@ struct PPCContext;
 
 namespace cod3 {
 
+// the bars of the main menu's controls page
+inline constexpr const char* kFrontBars[] = {"slot_03_gauge_back", "slot_03_gauge_fill", "slot_03_gauge_edge",
+                                             "slot_04_gauge_back", "slot_04_gauge_fill", "slot_04_gauge_edge"};
+inline constexpr SliderParts kFrontSlider = {"slot_03_gauge_edge", "slot_03_gauge_back", "slot_03_gauge_fill"};
+
 struct PageLayout {
     uint32_t panel;  // in the menu, as the numbers below; 0 for what it lacks
     int shown;  // lines a list fills

@@ -1,5 +1,5 @@
-// What the game ties to the frame rate, kept as at the console's 60 a second. First what it counts or eases in drawn
-// frames, then particles, physics and vehicles, which go by the console's steps (soldiers are in game/ai_steps.cpp)
+// What the game ties to the frame rate, kept as at the console's 60 a second: what it counts or eases in drawn frames,
+// then particles, physics and vehicles (soldiers are in game/ai_steps.cpp)
 #include <algorithm>
 #include <array>
 #include <chrono>
@@ -22,7 +22,9 @@ PPC_EXTERN_FUNC(GUEST_ORIG(Game_ShockShake));
 
 using namespace cod3;
 using kernel::CallGuest;
+using kernel::R16;
 using kernel::R32;
+using kernel::R8;
 using kernel::W32;
 
 namespace {
@@ -54,9 +56,9 @@ int FramesIn(float seconds) {
 // ends the script's turn for this many console frames. What its last wait ran over comes off this one
 void WaitConsoleFrames(PPCContext& ctx, uint8_t* base, int frames) {
     static std::unordered_map<uint32_t, double> ends;  // by script, in level ms
-    double before = kernel::R32(kLevelTime);  // scripts run before the level's time moves on
-    double now = before + kernel::R32(kGameMs);
-    double& end = ends[kernel::R32(kScript)];
+    double before = R32(kLevelTime);  // scripts run before the level's time moves on
+    double now = before + R32(kGameMs);
+    double& end = ends[R32(kScript)];
     if (end <= before || end > now + 2 * kEarlyMs) end = now;
     end += frames * ConsoleFrames::kMs * GameSpeed();
     ctx.f[1] = (end - now - kEarlyMs) * 0.001;
@@ -105,7 +107,7 @@ bool CountsFrames(uint32_t script) {
 // (frames): ends the script's turn. None or one is the next frame drawn, which scripts that move things need
 PPC_FUNC(GUEST(Game_WaitFrames)) {
     int frames = int(ctx.r[3]);
-    uint32_t script = kernel::R32(uint32_t(ctx.r[1]) + kReturnAddress);
+    uint32_t script = R32(uint32_t(ctx.r[1]) + kReturnAddress);
     if (frames < 2 && !CountsFrames(script)) return GUEST_ORIG(Game_WaitFrames)(ctx, base);
     WaitConsoleFrames(ctx, base, std::max(frames, 1));
 }
@@ -162,8 +164,8 @@ std::unordered_map<uint32_t, double> g_bob_left;  // the part of a count after t
 // of the time the shorter the frame, so each move adds its share of what the console does
 void KeepBobSpeed(PPCContext& ctx, uint8_t*) {
     double rate = CountedRate(ctx.f[0]);
-    uint32_t player = kernel::R32(kernel::R32(kMove));
-    double end = kernel::R32(player + kMoveEnd);
+    uint32_t player = R32(R32(kMove));
+    double end = R32(player + kMoveEnd);
     double start = end - ctx.f[13];
     ctx.f[12] += std::floor(end * rate) - std::floor(start * rate);
     ctx.f[0] = 0.0;
@@ -197,9 +199,9 @@ struct Move {
 };
 
 Move CurrentMove() {
-    uint32_t player = kernel::R32(kernel::R32(kMove));
-    int end = int(kernel::R32(player + kMoveEnd));
-    return {player, end - int(kernel::R32(kMoveMs)), end};
+    uint32_t player = R32(R32(kMove));
+    int end = int(R32(player + kMoveEnd));
+    return {player, end - int(R32(kMoveMs)), end};
 }
 
 }  // namespace
@@ -423,8 +425,8 @@ void CountHeldDelay(PPCContext& ctx, uint8_t*) { ctx.r[11] = WeaponMs(); }
 // r11 off a mounted gun's time until the next shot, r10, which goes on below 0. The gun is r31
 void CountTurretTime(PPCContext& ctx, uint8_t*) {
     if (int16_t(ctx.r[10]) <= 0) return;
-    int end = int(kernel::R32(kLevelTime));
-    ctx.r[11] = TimerMs(uint32_t(ctx.r[31]), end - int(kernel::R32(kGameMs)), end);
+    int end = int(R32(kLevelTime));
+    ctx.r[11] = TimerMs(uint32_t(ctx.r[31]), end - int(R32(kGameMs)), end);
 }
 
 // A dead player's slide
@@ -479,14 +481,14 @@ int g_axis = 0;
 // (view): draws a client's screen effects
 PPC_FUNC(GUEST(Game_ShockEffect)) {
     uint32_t view = uint32_t(ctx.r[3]);
-    uint32_t client = kMultiplayer && view ? kernel::R32(view + kViewClient) : 0;
+    uint32_t client = kMultiplayer && view ? R32(view + kViewClient) : 0;
     g_drawn = &g_shocks[client];
     g_axis = 0;
-    g_drawn->passed = g_drawn->frames.Pass(kernel::R32(kFrameMs));
-    if (kernel::R32(kShocked + client * 4)) {
+    g_drawn->passed = g_drawn->frames.Pass(R32(kFrameMs));
+    if (R32(kShocked + client * 4)) {
         int extra = g_drawn->passed - 1;  // the game takes one itself
         uint32_t step = kFadeStep + client * 4;
-        kernel::W32(step, kernel::R32(step) + extra);
+        W32(step, R32(step) + extra);
         StoreFloat(kGrainTime, GF(kGrainTime) + extra * kGrainStep);
     }
     GUEST_ORIG(Game_ShockEffect)(ctx, base);
@@ -538,7 +540,7 @@ void KeepTrailLength(PPCContext& ctx, uint8_t*) {
 // Lens flares fading as something hides or shows them
 
 // how much a flare fades this frame, a tenth on the console
-void ScaleFlareFade(PPCContext& ctx, uint8_t*) { ctx.f[17] *= kernel::R32(kFrameMs) * 0.06; }
+void ScaleFlareFade(PPCContext& ctx, uint8_t*) { ctx.f[17] *= R32(kFrameMs) * 0.06; }
 
 // The start of a battle action
 
@@ -568,7 +570,7 @@ void EaseIntoAction(PPCContext& ctx, uint8_t*) {
     double seconds = ctx.f[kMultiplayer ? 0 : 12];
     double& last = lasts[uint32_t(ctx.r[31])];
     double ms = seconds * 1000.0;
-    bool console_frame = kernel::R32(kFrameMs) >= 16;  // right as it is
+    bool console_frame = R32(kFrameMs) >= 16;  // right as it is
     if (ms > 0.0 && !console_frame) rate = (1.0 - ActionWayLeft(ms) / ActionWayLeft(last)) / seconds;
     last = ms;
 }
@@ -580,7 +582,7 @@ void GrowStruggle(PPCContext& ctx, uint8_t*) { ctx.f[0] = std::pow(ctx.f[0], ctx
 
 // how much of the way its rumble goes to its new strength each frame, f11 for one of the console's
 void EaseStruggleRumble(PPCContext& ctx, uint8_t*) {
-    ctx.f[11] = 1.0 - std::pow(1.0 - ctx.f[11], kernel::R32(kFrameMs) * 0.06);
+    ctx.f[11] = 1.0 - std::pow(1.0 - ctx.f[11], R32(kFrameMs) * 0.06);
 }
 
 // What the game picks or samples afresh every frame
@@ -591,8 +593,8 @@ bool HoldFrame(PPCContext&, uint8_t*) {
     static ConsoleFrames frames;
     static uint32_t frame = 0;
     static bool hold = true;
-    uint32_t now = kernel::R32(kFrameCount);
-    if (now != frame) hold = !frames.Pass(kernel::R32(kFrameMs));
+    uint32_t now = R32(kFrameCount);
+    if (now != frame) hold = !frames.Pass(R32(kFrameMs));
     frame = now;
     return hold;
 }
@@ -630,8 +632,8 @@ void HoldBarrelShake(PPCContext& ctx, uint8_t* base) {
 
 // The gamma screen's bar and sounds that start late, which move a set amount each frame
 
-void ScaleGamma(PPCContext& ctx, uint8_t*) { ctx.f[0] *= kernel::R32(kFrameMs) * 0.06; }
-void ScaleSoundDelay(PPCContext& ctx, uint8_t*) { ctx.f[28] *= kernel::R32(kFrameMs) * 0.06; }
+void ScaleGamma(PPCContext& ctx, uint8_t*) { ctx.f[0] *= R32(kFrameMs) * 0.06; }
+void ScaleSoundDelay(PPCContext& ctx, uint8_t*) { ctx.f[28] *= R32(kFrameMs) * 0.06; }
 
 // Rain splashes
 
@@ -648,7 +650,7 @@ void KeepSplashes(PPCContext& ctx, uint8_t*) {
 // Multiplayer's countdown on a network error
 
 // how many seconds it drops this frame, always a 60th on the console
-void TimeNetworkCountdown(PPCContext& ctx, uint8_t*) { ctx.f[31] = kernel::R32(kFrameMs) * 0.001; }
+void TimeNetworkCountdown(PPCContext& ctx, uint8_t*) { ctx.f[31] = R32(kFrameMs) * 0.001; }
 
 // Slow motion's speed
 
@@ -791,7 +793,7 @@ PPC_EXTERN_FUNC(GUEST_ORIG(Game_SwayMountedGun));
 
 namespace {
 
-using Angles = std::array<float, 3>;
+using Angles = Point;
 using Swayed = std::array<float, 4>;  // moved then turned, across and up
 
 struct SwayAt {
@@ -815,12 +817,6 @@ constexpr uint32_t kViewBytes = ByImage(0x16D0, 0x18E0);
 constexpr uint32_t kViewMs = ByImage(0x82A95240, 0x82BA13E4);  // its frame's
 constexpr uint32_t kPlayerAngles = ByImage(0xAC, 0xCC);
 
-Angles ReadAngles(uint32_t at) { return {GF(at), GF(at + 4), GF(at + 8)}; }
-
-void WriteAngles(uint32_t at, const Angles& a) {
-    for (uint32_t i = 0; i < 3; i++) StoreFloat(at + i * 4, a[i]);
-}
-
 Swayed ReadSway(const SwayAt& at) { return {GF(at.moved), GF(at.moved + 4), GF(at.turned), GF(at.turned + 4)}; }
 
 void WriteSway(const SwayAt& at, const Swayed& s) {
@@ -842,7 +838,7 @@ template <typename Sway>
 void StepSway(const SwayAt& at, int msec, bool mounted, Sway sway) {
     static std::unordered_map<uint32_t, SwaySteps> guns;  // by where the game keeps them
     SwaySteps& s = guns[at.moved];
-    Angles before = ReadAngles(at.before);
+    Angles before = ReadPoint(at.before);
     if (before == s.seen && ReadSway(at) == s.shown) {
         WriteSway(at, s.after);
         before = s.before;
@@ -854,24 +850,24 @@ void StepSway(const SwayAt& at, int msec, bool mounted, Sway sway) {
     double since = waiting;
     for (int step : s.clock.due) since += step;
     if (since == 0.0) return;
-    Angles view = ReadAngles(at.view);
+    Angles view = ReadPoint(at.view);
     Angles turned;
     for (size_t i = 0; i < 3; i++) turned[i] = float(std::remainder(view[i] - before[i], 360.0));
     for (int step : s.clock.due) {
-        WriteAngles(at.before, TurnedBack(view, turned, step / since));
+        WritePoint(at.before, TurnedBack(view, turned, step / since));
         sway(step);
     }
     s.after = ReadSway(at);
     s.before = TurnedBack(view, turned, waiting / since);
     if (waiting) {
-        WriteAngles(at.before, TurnedBack(view, turned, (mounted ? NextStep(s.clock) : waiting) / since));
+        WritePoint(at.before, TurnedBack(view, turned, (mounted ? NextStep(s.clock) : waiting) / since));
         sway(waiting);
     }
     s.shown = ReadSway(at);
     s.seen = view;
     // it does not sway down the sights
-    if (ReadAngles(at.before) == view) return;
-    WriteAngles(at.before, before);
+    if (ReadPoint(at.before) == view) return;
+    WritePoint(at.before, before);
     s.before = s.seen = before;
     s.clock = {};
 }
@@ -901,10 +897,8 @@ PPC_FUNC(GUEST(Game_SwayMountedGun)) {
     });
 }
 
-// Particles, which step every frame. The console steps an emitter only once a delay for its distance has passed, from
-// 1/30 of a second near the view to 0.3 far off, so smoke and fire moved at 20 fps or less however fast the game ran.
-// What bends a particle's path, and what thins particles out when there are too many, still go by the console's steps,
-// so paths run through the console's own points.
+// Particles. The console steps an emitter every 1/30 of a second near the view and every 0.3 far off, so smoke and fire
+// moved at 20 fps or less. They step every frame here, but what bends their paths or thins them out keeps those steps
 
 namespace {
 
@@ -1005,8 +999,8 @@ bool StepForces(PPCContext& ctx, uint8_t*) {
     uint32_t end = uint32_t(ctx.r[5]);
     uint32_t emitter = uint32_t(ctx.r[6]);
     uint32_t bytes = R32(emitter + kParticleBytes);
-    uint32_t age_at = kernel::R8(emitter + kAgeAt);
-    uint32_t changes = step->floats ? kernel::R8(emitter + step->changes) : 0;
+    uint32_t age_at = R8(emitter + kAgeAt);
+    uint32_t changes = step->floats ? R8(emitter + step->changes) : 0;
     struct Before {
         float age;
         float values[3];
@@ -1051,10 +1045,8 @@ bool ThinEmission(PPCContext& ctx, uint8_t*) {
     return true;
 }
 
-// Physics. The world takes the shared steps of a 60th of a second whatever the frame rate, as hinged gates and doors
-// pushed by a tank and ragdolls behave differently in short frames. A ragdoll writes its bones only on steps while the
-// corpse's animation is built into the same bones every frame, so after the game frame they, every physics object and
-// the wheels of every physics vehicle are put between their last two steps.
+// Physics, in the shared 60th of a second steps, as gates a tank pushes and ragdolls act up in short frames. After the
+// game frame ragdolls, physics objects and physics vehicles' wheels are drawn between their last two steps
 
 PPC_EXTERN_FUNC(GUEST_ORIG(Game_PhysicsFrame));
 PPC_EXTERN_FUNC(GUEST_ORIG(Game_MakeRagdoll));
@@ -1295,12 +1287,8 @@ PPC_FUNC(GUEST(Game_PhysicsFrame)) {
     }
 }
 
-// Vehicles, which think in the shared steps of a 60th of a second whatever the frame rate, as their driving breaks with
-// short frames. The game frame sees them where they really are, as the vehicle's own push of what it overlaps runs
-// every frame before its think. Only after the frame, once the physics moved them too, are they put between their last
-// two poses to be drawn, their bones (wheels and suspension the think sets) between the last two step frames and their
-// turrets between their last two aims, and put back before the next. What rides them, the player too, is put on them as
-// drawn the same way.
+// Vehicles think in the same steps, as short frames break their driving. The game frame sees them where they really
+// are, then they and their riders are drawn between the last two steps and put back before the next
 
 PPC_EXTERN_FUNC(GUEST_ORIG(Game_AimBones));
 PPC_EXTERN_FUNC(GUEST_ORIG(Game_VehicleThink));
@@ -1443,8 +1431,8 @@ void WriteTreads(uint32_t vehicle, const Treads& treads) {
 
 // placed by its body and drawn between steps as a physics object
 bool Physical(uint32_t vehicle) {
-    uint32_t def = R32(kVehicleDefs + uint32_t(int16_t(kernel::R16(vehicle + kDefIndex))) * 4);
-    return kernel::R8(def + kDefPhysics) != 0;
+    uint32_t def = R32(kVehicleDefs + uint32_t(int16_t(R16(vehicle + kDefIndex))) * 4);
+    return R8(def + kDefPhysics) != 0;
 }
 
 // still the vehicle its steps are for
@@ -1666,7 +1654,7 @@ PPC_FUNC(GUEST(Game_VehicleThink)) {
     int msec = int32_t(ctx.r[4]);
     uint32_t vehicle = R32(entity + kVehicle);
     // the player's vehicle thinks in the client frame, its turn in the entity loop does nothing
-    bool loop_turn = kernel::R8(entity + kDriveMode) == kPlayerDrives && !R32(kInClientFrame);
+    bool loop_turn = R8(entity + kDriveMode) == kPlayerDrives && !R32(kInClientFrame);
     if (msec <= 0 || !vehicle || loop_turn) return GUEST_ORIG(Game_VehicleThink)(ctx, base);
     VehicleSteps& s = g_vehicles[entity];
     if (kMultiplayer && s.drawn_since && Current(entity, s)) PutBack(entity, s, ctx);

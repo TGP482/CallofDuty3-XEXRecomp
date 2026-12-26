@@ -10,7 +10,6 @@
 #include <utility>
 
 #include "common/aspect.h"
-#include "common/image.h"
 #include "common/menu.h"
 #include "common/menu_parts.h"
 #include "common/mouse.h"
@@ -24,15 +23,15 @@ using kernel::W32;
 namespace {
 
 using cod3::CallSlot;
+using cod3::kShow;
 
 constexpr uint32_t kFromLeft = 2;
 constexpr double kFull = 100;
 constexpr float kScreenCentre = 320;
 constexpr float kGrabMargin = 4;
 
-// a picture, vtable slots
-constexpr uint32_t kShow = 0x3C;
-constexpr uint32_t kMoveBy = cod3::ByImage(0xC8, 0xD0);  // (x, y)
+// a picture
+constexpr uint32_t kMoveBy = cod3::ByImage(0xC8, 0xD0);  // vtable slot, (x, y)
 constexpr uint32_t kFillScale = 0x34;
 
 using Pictures = std::array<uint32_t, 3>;  // edge, track, fill

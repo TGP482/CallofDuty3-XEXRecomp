@@ -1,6 +1,7 @@
 // SPRINT's meter, as in multiplayer: the stance figure is drawn faint, the sprint left filled in solid from its feet.
 #include <algorithm>
 
+#include "common/aspect.h"
 #include "common/guest_float.h"
 #include "common/play.h"
 #include "common/settings.h"
@@ -27,9 +28,7 @@ constexpr uint32_t kFlashing = 0x30;  // the figure shows a moment after a stanc
 constexpr uint32_t kDraw = 0x04;
 constexpr uint32_t kSetAlpha = 0x88;
 
-// nglListAddQuad's quad: four corners of x, y, u, v, colour
-constexpr uint32_t kCorners = 4;
-constexpr uint32_t kCornerBytes = 20;
+// a quad's corner
 constexpr uint32_t kY = 4;
 constexpr uint32_t kV = 12;
 

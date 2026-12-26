@@ -41,30 +41,11 @@ PPC_EXTERN_FUNC(__imp__sub_824ED298);
 namespace {
 
 namespace O = cod3::options;
-using cod3::AddRowBelow;
-using cod3::CallSlot;
-using cod3::FindPanelPicture;
-using cod3::FindPanelText;
-using cod3::GameWords;
-using cod3::GuestText;
-using cod3::kPageNames;
-using cod3::kPageNotes;
-using cod3::PanelRow;
-using cod3::RowAt;
-using cod3::Selected;
-using cod3::TextY;
+using namespace cod3;
 
 constexpr uint32_t kControlsPage = 4;  // menus of the front end
 constexpr uint32_t kLevelOptions = 1;  // and of a level
 constexpr uint32_t kChangeMenu = 0x10;  // its vtable slot, (menu, player)
-
-// a menu
-constexpr uint32_t kSystem = 0x08;
-constexpr uint32_t kHeld = 0x32;  // a byte, the button held
-constexpr uint32_t kAddRow = 0x10;  // vtable slots, (index, text, delete the text with the row)
-constexpr uint32_t kSelect = 0xA4;  // (row, 1)
-
-constexpr uint32_t kMenus = 0x04;  // a menu system's
 
 // the options menu
 constexpr uint32_t kOptionsRows = 4;  // the game's, the recomp's rows come after them, one a page
@@ -74,30 +55,11 @@ constexpr uint32_t kHubRows = kOptionsRows + kPageRows;
 constexpr uint32_t kOptionsPanel = 0x3C;
 constexpr uint32_t kOptionsSelected = 0x48;  // the text naming the selected row
 constexpr uint32_t kOptionsInstructions = 0x50;
-constexpr const char* kSparePictures[] = {"bkg_line_04", "bkg_row_05"};
-// the panel has parts for five rows; the sixth and seventh copy the fifth's, a row lower each
-constexpr const char* kFourthParts[] = {"text_option_04", "bkg_row_04", "bkg_line_03"};
-constexpr const char* kFifthParts[] = {"text_option_05", "bkg_row_05", "bkg_line_04"};
-// under the rows, a row lower to make room for the seventh
-constexpr const char* kDescriptionTexts[] = {"text_option_selected", "text_option_instructions"};
-constexpr const char* kDescriptionPicture = "bkg_detail_02";
 
-constexpr const char* kFrontBars[] = {"slot_03_gauge_back", "slot_03_gauge_fill", "slot_03_gauge_edge",
-                                      "slot_04_gauge_back", "slot_04_gauge_fill", "slot_04_gauge_edge"};
 constexpr const char* kLevelBars[] = {"HSensProgbar1", "HSensProgbar2", "VSensProgBar1",
                                       "VSensProgbar2", "MusicVolProgbar", "MusicVolumeProgbar2",
                                       "bkg_detail_07"};  // the three bars' tracks
 constexpr uint32_t kPanel = 0x38;
-
-constexpr uint32_t kSetRowText = 0x30;  // a row's
-
-// texts and pictures, vtable slots
-constexpr uint32_t kShow = 0x3C;
-constexpr uint32_t kSetText = 0x84;  // (name, or the text itself), copied
-constexpr uint32_t kSetTextY = 0x9C;
-constexpr uint32_t kSetPictureAt = 0x9C;  // (x, y)
-constexpr uint32_t kPictureX = 0xAC;
-constexpr uint32_t kPictureY = 0xB0;
 
 constexpr uint8_t kLeft = 0x10;  // buttons
 constexpr uint8_t kRight = 0x20;
@@ -113,36 +75,21 @@ void ChangeMenu(PPCContext& ctx, uint32_t from, uint32_t to) { CallSlot(ctx, R32
 
 // Options menu
 
-PanelRow FindRow(PPCContext& ctx, uint32_t panel, const char* const (&parts)[3]) {
-    return {FindPanelText(ctx, panel, parts[0]),
-            {FindPanelPicture(ctx, panel, parts[1]), FindPanelPicture(ctx, panel, parts[2])}};
-}
-
-// the text and box under the rows, lowered by a row
-void MoveDescription(PPCContext& ctx, uint32_t panel, double row) {
-    for (const char* name : kDescriptionTexts) {
-        uint32_t text = FindPanelText(ctx, panel, name);
-        ctx.f[1] = TextY(ctx, text) + row;
-        CallSlot(ctx, text, kSetTextY);
-    }
-    uint32_t box = FindPanelPicture(ctx, panel, kDescriptionPicture);
-    CallSlot(ctx, box, kPictureY);
-    double y = ctx.f[1] + row;
-    CallSlot(ctx, box, kPictureX);
-    ctx.f[2] = y;
-    CallSlot(ctx, box, kSetPictureAt);
-}
-
+// the panel has parts for five rows; the sixth and seventh copy the fifth's, a row lower each
 void AddRecompRows(PPCContext& ctx, uint32_t menu) {
     uint32_t panel = R32(menu + kOptionsPanel);
-    PanelRow fourth = FindRow(ctx, panel, kFourthParts);
-    PanelRow fifth = FindRow(ctx, panel, kFifthParts);
+    PanelRow fourth = FindPanelRow(ctx, panel, "text_option_04", "bkg_row_04", "bkg_line_03");
+    PanelRow fifth = FindPanelRow(ctx, panel, "text_option_05", "bkg_row_05", "bkg_line_04");
     CallSlot(ctx, menu, kAddRow, kRecompRow, fifth.text, 0);
     CallSlot(ctx, RowAt(menu, kRecompRow), kSetRowText, GuestText(GameWords(kPageNames[0])));
-    for (const char* name : kSparePictures) CallSlot(ctx, FindPanelPicture(ctx, panel, name), kShow, 1);
+    for (uint32_t picture : fifth.pictures) CallSlot(ctx, picture, kShow, 1);
     PanelRow sixth = AddRowBelow(ctx, menu, panel, fifth, fourth, kRecompRow + 1, GameWords(kPageNames[1]).c_str());
     AddRowBelow(ctx, menu, panel, sixth, fifth, kRecompRow + 2, GameWords(kPageNames[2]).c_str());
-    MoveDescription(ctx, panel, TextY(ctx, fifth.text) - TextY(ctx, fourth.text));
+    // the text and box under the rows make room for the seventh
+    double row = TextY(ctx, fifth.text) - TextY(ctx, fourth.text);
+    LowerText(ctx, FindPanelText(ctx, panel, "text_option_selected"), row);
+    LowerText(ctx, FindPanelText(ctx, panel, "text_option_instructions"), row);
+    LowerPicture(ctx, FindPanelPicture(ctx, panel, "bkg_detail_02"), row);
 }
 
 void DescribeRecompRows(PPCContext& ctx, uint32_t menu) {
@@ -156,14 +103,14 @@ void DescribeRecompRows(PPCContext& ctx, uint32_t menu) {
 template <uint32_t kHome, uint32_t kHomeRow>
 void Leave(PPCContext& ctx, uint32_t menu) {
     uint32_t system = R32(menu + kSystem);
-    cod3::ClosePage(ctx, menu);
+    ClosePage(ctx, menu);
     ChangeMenu(ctx, menu, kHome);
     if (!std::exchange(g_open, false)) return;  // the options menu's own enter selected it
     CallSlot(ctx, R32(R32(system + kMenus) + kHome * 4), kSelect, kHomeRow + uint32_t(g_open_page), 1);
 }
 
 // the controls page of the options menu; the panel has no arrows for lines 0 to 3
-constexpr cod3::PageLayout kFront{
+constexpr PageLayout kFront{
     .panel = kPanel,
     .shown = 8,
     .values = 0x50,
@@ -179,11 +126,11 @@ constexpr cod3::PageLayout kFront{
     .label_names = 0x82064810,
     .bars = kFrontBars,
     .frame_bottom = 300,
-    .slider = {"slot_03_gauge_edge", "slot_03_gauge_back", "slot_03_gauge_fill"},
+    .slider = kFrontSlider,
     .leave = Leave<0xE, 4>,
 };
 // the pause menu's options, its last two lines are Reset and Back further down
-constexpr cod3::PageLayout kLevel{
+constexpr PageLayout kLevel{
     .panel = kPanel,
     .shown = 9,
     .values = 0x3C,
@@ -213,7 +160,7 @@ void cod3::OpenRecompPage(PPCContext& ctx, uint32_t pause_menu, int page) {
 PPC_FUNC(sub_824DA8A8) {
     uint32_t menu = uint32_t(ctx.r[3]);
     __imp__sub_824DA8A8(ctx, base);
-    cod3::MakeRoom(ctx, menu, kHubRows);
+    MakeRoom(ctx, menu, kHubRows);
 }
 
 // (options menu, panel): makes its rows
@@ -258,17 +205,17 @@ PPC_FUNC(sub_824BC070) {
 
 namespace {
 
-bool Taken(PPCContext& ctx) { return cod3::RecompValues(uint32_t(ctx.r[3])) != 0; }
+bool Taken(PPCContext& ctx) { return RecompValues(uint32_t(ctx.r[3])) != 0; }
 
 // (page, menu before): opens, the recomp's if asked for
-void Enter(PPCContext& ctx, uint8_t* base, const cod3::PageLayout& layout, PPCFunc* own) {
+void Enter(PPCContext& ctx, uint8_t* base, const PageLayout& layout, PPCFunc* own) {
     uint32_t menu = uint32_t(ctx.r[3]);
     uint64_t before = ctx.r[4];
-    if (Taken(ctx)) cod3::ClosePage(ctx, menu);  // left some other way
+    if (Taken(ctx)) ClosePage(ctx, menu);  // left some other way
     ctx.r[3] = menu;
     ctx.r[4] = before;
     own(ctx, base);
-    if (g_open) cod3::OpenPage(ctx, menu, layout, g_open_page);
+    if (g_open) OpenPage(ctx, menu, layout, g_open_page);
 }
 
 // a held button's repeat: up and down move, left and right step any value
@@ -276,7 +223,18 @@ void Repeat(PPCContext& ctx, uint8_t* base, PPCFunc* own) {
     uint32_t menu = uint32_t(ctx.r[3]);
     uint8_t held = R8(menu + kHeld);
     if (!Taken(ctx) || (held != kLeft && held != kRight)) return own(ctx, base);
-    cod3::StepPage(ctx, menu, held == kRight ? 1 : -1);
+    StepPage(ctx, menu, held == kRight ? 1 : -1);
+}
+
+void Up(PPCContext& ctx, uint32_t menu) { MovePage(ctx, menu, -1); }
+void Down(PPCContext& ctx, uint32_t menu) { MovePage(ctx, menu, 1); }
+void Left(PPCContext& ctx, uint32_t menu) { StepPage(ctx, menu, -1); }
+void Right(PPCContext& ctx, uint32_t menu) { StepPage(ctx, menu, 1); }
+
+// ours while the page shows the recomp's, else the game's own
+void Press(PPCContext& ctx, uint8_t* base, PPCFunc* own, void (*ours)(PPCContext& ctx, uint32_t menu)) {
+    if (!Taken(ctx)) return own(ctx, base);
+    ours(ctx, uint32_t(ctx.r[3]));
 }
 
 }  // namespace
@@ -287,69 +245,32 @@ PPC_FUNC(sub_824E6588) { Enter(ctx, base, kLevel, __imp__sub_824E6588); }
 PPC_FUNC(sub_824C3D90) { Repeat(ctx, base, __imp__sub_824C3D90); }
 PPC_FUNC(sub_824C4278) { Repeat(ctx, base, __imp__sub_824C4278); }
 
-// up, then down
-PPC_FUNC(sub_824C3C08) {
-    if (!Taken(ctx)) return __imp__sub_824C3C08(ctx, base);
-    cod3::MovePage(ctx, uint32_t(ctx.r[3]), -1);
-}
+PPC_FUNC(sub_824C3C08) { Press(ctx, base, __imp__sub_824C3C08, Up); }
+PPC_FUNC(sub_824C4218) { Press(ctx, base, __imp__sub_824C4218, Up); }
 
-PPC_FUNC(sub_824C3A80) {
-    if (!Taken(ctx)) return __imp__sub_824C3A80(ctx, base);
-    cod3::MovePage(ctx, uint32_t(ctx.r[3]), 1);
-}
-
-PPC_FUNC(sub_824C4218) {
-    if (!Taken(ctx)) return __imp__sub_824C4218(ctx, base);
-    cod3::MovePage(ctx, uint32_t(ctx.r[3]), -1);
-}
-
-PPC_FUNC(sub_824C41B8) {
-    if (!Taken(ctx)) return __imp__sub_824C41B8(ctx, base);
-    cod3::MovePage(ctx, uint32_t(ctx.r[3]), 1);
-}
+PPC_FUNC(sub_824C3A80) { Press(ctx, base, __imp__sub_824C3A80, Down); }
+PPC_FUNC(sub_824C41B8) { Press(ctx, base, __imp__sub_824C41B8, Down); }
 
 // (page, right): left or right
-PPC_FUNC(sub_824CCD40) {
-    if (!Taken(ctx)) return __imp__sub_824CCD40(ctx, base);
-    cod3::StepPage(ctx, uint32_t(ctx.r[3]), uint8_t(ctx.r[4]) ? 1 : -1);
-}
-
-PPC_FUNC(sub_824DC1C0) {
-    if (!Taken(ctx)) return __imp__sub_824DC1C0(ctx, base);
-    cod3::StepPage(ctx, uint32_t(ctx.r[3]), uint8_t(ctx.r[4]) ? 1 : -1);
-}
+PPC_FUNC(sub_824CCD40) { Press(ctx, base, __imp__sub_824CCD40, uint8_t(ctx.r[4]) ? Right : Left); }
+PPC_FUNC(sub_824DC1C0) { Press(ctx, base, __imp__sub_824DC1C0, uint8_t(ctx.r[4]) ? Right : Left); }
 
 // (page, row): the row picked
-PPC_FUNC(sub_824CCC10) {
-    if (!Taken(ctx)) return __imp__sub_824CCC10(ctx, base);
-    cod3::PickOnPage(ctx, uint32_t(ctx.r[3]));
-}
+PPC_FUNC(sub_824CCC10) { Press(ctx, base, __imp__sub_824CCC10, PickOnPage); }
+PPC_FUNC(sub_824E6020) { Press(ctx, base, __imp__sub_824E6020, PickOnPage); }
 
-PPC_FUNC(sub_824E6020) {
-    if (!Taken(ctx)) return __imp__sub_824E6020(ctx, base);
-    cod3::PickOnPage(ctx, uint32_t(ctx.r[3]));
-}
-
-// back
-PPC_FUNC(sub_824CCC68) {
-    if (!Taken(ctx)) return __imp__sub_824CCC68(ctx, base);
-    cod3::BackOnPage(ctx, uint32_t(ctx.r[3]));
-}
-
-PPC_FUNC(sub_824F07B0) {
-    if (!Taken(ctx)) return __imp__sub_824F07B0(ctx, base);
-    cod3::BackOnPage(ctx, uint32_t(ctx.r[3]));
-}
+PPC_FUNC(sub_824CCC68) { Press(ctx, base, __imp__sub_824CCC68, BackOnPage); }
+PPC_FUNC(sub_824F07B0) { Press(ctx, base, __imp__sub_824F07B0, BackOnPage); }
 
 // (page, f1 seconds): its frame
 PPC_FUNC(sub_824CD1A0) {
     uint32_t menu = uint32_t(ctx.r[3]);
     __imp__sub_824CD1A0(ctx, base);
-    if (cod3::RecompValues(menu)) cod3::UpdatePage(ctx, menu);
+    if (RecompValues(menu)) UpdatePage(ctx, menu);
 }
 
 PPC_FUNC(sub_824EE128) {
     uint32_t menu = uint32_t(ctx.r[3]);
     __imp__sub_824EE128(ctx, base);
-    if (cod3::RecompValues(menu)) cod3::UpdatePage(ctx, menu);
+    if (RecompValues(menu)) UpdatePage(ctx, menu);
 }

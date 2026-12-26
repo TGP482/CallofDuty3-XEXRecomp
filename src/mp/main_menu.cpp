@@ -23,7 +23,6 @@ constexpr uint32_t kLast = 3;
 constexpr uint32_t kDownload = 4;
 
 // main menu
-constexpr uint32_t kLocked = 0x30;  // a byte
 constexpr uint32_t kList = 0x94;    // UIListBox, its rows
 constexpr uint32_t kRow = 0x168;    // the selected one
 
@@ -32,8 +31,6 @@ constexpr uint32_t kLines = 0x04;
 constexpr uint32_t kLineBytes = 0x10;
 constexpr uint32_t kCellTexts = 0x0C;
 constexpr uint32_t kSelectRow = 0x10;  // vtable slot
-
-constexpr uint32_t kShow = 0x3C;  // a picture's vtable slot
 
 // the bands and lines of the fourth and fifth rows
 constexpr const char* kSparePictures[] = {"bkg_btn_back_04", "bkg_btn_back_05", "bkg_btn_line_03", "bkg_btn_line_04"};

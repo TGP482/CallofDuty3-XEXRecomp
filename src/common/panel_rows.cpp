@@ -3,7 +3,6 @@
 
 #include <cstring>
 
-#include "common/image.h"
 #include "common/menu_parts.h"
 
 using kernel::CallGuest;
@@ -15,26 +14,13 @@ namespace {
 
 using namespace cod3;
 
-constexpr uint32_t kAddRow = 0x10;  // a menu's vtable slot, (index, text, delete the text with the row)
-
-constexpr uint32_t kSetRowText = 0x30;  // a row's, (name, or the text itself)
-
-// texts and pictures, vtable slots
+// vtable slots
 constexpr uint32_t kTextY = 0x30;
-constexpr uint32_t kShow = 0x3C;
-constexpr uint32_t kSetTextY = 0x9C;
-constexpr uint32_t kSetPictureAt = 0x9C;  // (x, y)
-constexpr uint32_t kPictureX = 0xAC;
-constexpr uint32_t kPictureY = 0xB0;
 constexpr uint32_t kCopyPicture = 0x48;  // (from)
-constexpr uint32_t kCloneText = ByImage(0x120, 0x130);
+constexpr uint32_t kSetStyle = ByImage(0xBC, 0xD8);  // a menu's
 
-constexpr uint32_t kSystem = 0x08;  // a menu's
 constexpr uint32_t kMenuBytes = ByImage(0x38, 0x4C);
-constexpr uint32_t kSetStyle = ByImage(0xBC, 0xD8);  // its vtable slot
-
 constexpr uint32_t kPictureBytes = 80;
-constexpr uint32_t kQuadCount = 0x28;  // a picture's
 // vectors of the panel's parts, which it draws and deletes
 constexpr uint32_t kPanelPictures = 0x0;
 constexpr uint32_t kPanelPictureCount = 0x8;
@@ -85,7 +71,17 @@ double cod3::TextY(PPCContext& ctx, uint32_t text) {
     return ctx.f[1];
 }
 
-uint32_t cod3::QuadCount(uint32_t picture) { return R32(picture + kQuadCount); }
+void cod3::LowerText(PPCContext& ctx, uint32_t text, double by) {
+    ctx.f[1] = TextY(ctx, text) + by;
+    CallSlot(ctx, text, kSetTextY);
+}
+
+void cod3::LowerPicture(PPCContext& ctx, uint32_t picture, double by) {
+    double y = PictureY(ctx, picture) + by;
+    CallSlot(ctx, picture, kPictureX);
+    ctx.f[2] = y;
+    CallSlot(ctx, picture, kSetPictureAt);
+}
 
 uint32_t cod3::FindPanelText(PPCContext& ctx, uint32_t panel, const char* name) {
     return uint32_t(CallGuest(ctx, SYM(Game_FindPanelText), {panel, GuestText(name)}));
@@ -93,6 +89,12 @@ uint32_t cod3::FindPanelText(PPCContext& ctx, uint32_t panel, const char* name) 
 
 uint32_t cod3::FindPanelPicture(PPCContext& ctx, uint32_t panel, const char* name) {
     return uint32_t(CallGuest(ctx, SYM(Game_FindPanelPicture), {panel, GuestText(name)}));
+}
+
+cod3::PanelRow cod3::FindPanelRow(PPCContext& ctx, uint32_t panel, const char* text, const char* picture,
+                                  const char* second) {
+    return {FindPanelText(ctx, panel, text),
+            {FindPanelPicture(ctx, panel, picture), second ? FindPanelPicture(ctx, panel, second) : 0}};
 }
 
 uint32_t cod3::SwapRows(PPCContext& ctx, uint32_t menu, int count) {

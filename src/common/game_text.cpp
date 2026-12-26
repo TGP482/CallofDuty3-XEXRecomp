@@ -9,12 +9,12 @@ using kernel::CallGuest;
 namespace {
 
 using cod3::ByImage;
+using cod3::kFontHeight;
 
 // (font, text, x, y, z, colour, x scale, y scale)
 constexpr uint32_t kAddString = ByImage(0x82134F70, 0x8214CE30);
 // (font, characters, width out, height out, x scale, y scale)
 constexpr uint32_t kMeasure = ByImage(0x82134B90, 0x8214CA50);
-constexpr uint32_t kFontHeight = 28;
 
 constexpr double kSize = 15;
 constexpr double kFront = -9999;
@@ -41,6 +41,15 @@ void AddText(PPCContext& ctx, uint32_t font, uint32_t text, double x, double y, 
 
 }  // namespace
 
+cod3::TextSize cod3::MeasureText(PPCContext& ctx, uint32_t font, uint32_t characters, double x_scale,
+                                 double y_scale) {
+    static const uint32_t size = mem::AllocSystem(8);
+    ctx.f[1] = x_scale;
+    ctx.f[2] = y_scale;
+    CallGuest(ctx, kMeasure, {font, characters, size, size + 4});
+    return {double(kernel::R32(size)), double(kernel::R32(size + 4))};
+}
+
 void cod3::AddGameText(PPCContext& ctx, uint32_t characters, double x, double y) {
     uint32_t font = Font(ctx);
     if (!font) return;
@@ -54,12 +63,8 @@ void cod3::AddGameText(PPCContext& ctx, uint32_t characters, double x, double y,
 }
 
 double cod3::GameTextWidth(PPCContext& ctx, uint32_t characters, double size) {
-    static const uint32_t out = mem::AllocSystem(8);
     uint32_t font = Font(ctx);
-    if (!font || !out) return 0;
+    if (!font) return 0;
     double scale = Scale(font, size);
-    ctx.f[1] = scale;
-    ctx.f[2] = scale;
-    CallGuest(ctx, kMeasure, {font, characters, out, out + 4});
-    return double(kernel::R32(out));
+    return MeasureText(ctx, font, characters, scale, scale).width;
 }

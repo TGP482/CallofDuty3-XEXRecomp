@@ -1,8 +1,6 @@
-// Soldiers think in the shared steps of a 60th of a second whatever the frame rate, as their pathing breaks with short
-// frames.
-// A soldier moves by its animation, so every animation pass of the frame is run in its steps instead, by each
-// step's time before its think, as at 60 fps. The level scripts and the game frame see where soldiers really are and
-// how they stand; only after the frame are they and their bones put between their last two steps to be drawn.
+// Soldiers think in 60th of a second steps, as short frames break their pathing. Their animation moves them, so its
+// passes run in those steps too. Scripts and the game frame see them where they really are, then they are drawn between
+// their last two steps
 #include <string_view>
 #include <unordered_map>
 #include <vector>
@@ -35,7 +33,7 @@ namespace {
 
 constexpr uint32_t kRunSkeletonJobs = 0x824F38E8;  // () builds the bones of every queued skeleton
 constexpr uint32_t kLinkEntity = 0x82513198;  // (entity)
-constexpr uint32_t kSkeletonJobs = 0x82A2A228;  // count; the passes queue jobs, work through them at their end, clear it
+constexpr uint32_t kSkeletonJobs = 0x82A2A228;  // how many the passes queued, 0 once they ran them
 
 // gentity
 constexpr uint32_t kNewOrigin = 0x2C;  // where it ended, drawn to

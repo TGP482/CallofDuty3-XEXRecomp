@@ -28,9 +28,11 @@ constexpr float kFullStick = 32767.0f;
 constexpr uint64_t kWheelTapMs = 50;  // a notch holds the d-pad this long, then lets go as long
 constexpr float kStickCounts = 200.0f;  // mouse counts from the virtual stick's centre to its edge
 constexpr float kSwingCounts = 40.0f;  // the same while swinging it, so a short shake counts
-constexpr float kStrokeCounts = 400.0f;  // rowing: mouse counts in a full stroke
-constexpr float kStrokeStart = 100.0f;  // a smaller swing starts no stroke
-constexpr float kStrokeFadeMs = 300.0f;  // how fast a swing between strokes is forgotten
+// rowing
+constexpr float kRowFadeMs = 100.0f;  // how fast the way the mouse went is forgotten
+constexpr float kRowCounts = 70.0f;  // less movement than this has no direction
+constexpr float kWrongWayCounts = 100.0f;  // to the left partway, past this the oars slip
+constexpr uint64_t kRowRestMs = 600;  // so do they without progress for this long
 
 // keys that work the menus whatever they are bound to
 struct MenuKey {
@@ -143,18 +145,40 @@ void PushStick(int16_t& stick_x, int16_t& stick_y, Motion push) {
     stick_y = int16_t(push.y * scale);
 }
 
-// rowing: a swing of the mouse in any direction takes the stick through a stroke, from up round the right to down
+// rowing: the stick points where the mouse goes, up to start, then round the right to down. It never turns back by
+// itself, but the wrong way or a long rest points it left, which slips
 Motion RowStroke(Motion m, uint64_t since) {
-    static float swing = 0;
+    static Motion way{};
+    static float turn = 0;  // degrees from up
+    static float wrong = 0;
+    static uint64_t rest = 0;
     static bool was_in_stroke = false;
     bool in_stroke = InStroke();
-    if (was_in_stroke && !in_stroke) swing = 0;
+    if (in_stroke != was_in_stroke) {
+        turn = wrong = 0;
+        rest = 0;
+    }
     was_in_stroke = in_stroke;
-    if (!in_stroke) swing *= std::exp(-float(since) / kStrokeFadeMs);
-    swing = std::min(swing + std::hypot(m.x, m.y), kStrokeCounts);
-    if (!in_stroke && swing < kStrokeStart) return {};
-    float turn = in_stroke ? swing / kStrokeCounts * std::numbers::pi_v<float> : 0;
-    return {std::sin(turn), std::cos(turn)};
+    float keep = std::exp(-float(since) / kRowFadeMs);
+    way = {way.x * keep + m.x, way.y * keep - m.y};
+    bool moving = std::hypot(way.x, way.y) >= kRowCounts;
+    float angle = std::atan2(way.x, way.y) * 180 / std::numbers::pi_v<float>;
+    if (!in_stroke) return {0, moving && std::abs(angle) < 60 ? 1.0f : 0.0f};
+    if (turn >= 180) return {0, -1};
+    rest += since;
+    if (moving) {
+        bool down = std::abs(angle) > 150 || (turn >= 120 && angle < 0);
+        if (down) angle = 180;
+        if (angle > turn + 1) {
+            turn = angle;
+            rest = 0;
+        } else if (angle < -30) {
+            wrong += std::max(-m.x, 0.0f);
+        }
+    }
+    if (rest > kRowRestMs || wrong > kWrongWayCounts) return {-1, 0};
+    float radians = turn * std::numbers::pi_v<float> / 180;
+    return {std::sin(radians), std::cos(radians)};
 }
 
 // the move keys, else the mouse as a stick that stays where it was pushed, on both sticks; the controller keeps its

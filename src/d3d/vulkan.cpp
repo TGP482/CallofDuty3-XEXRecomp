@@ -1,10 +1,9 @@
-// The native Vulkan renderer. The title's draws record into a frame's command buffer, uploads into one run before it;
-// its shaders are translated for DXC's SPIR-V; the vertex shader decodes the title's raw vertex bytes from a storage
-// buffer; constants go up through chunks of host memory bound by dynamic offset, so a draw writes no descriptors
-// unless its textures changed.
+// The native Vulkan renderer. Draws record into the frame's command buffer, uploads into one run before it. Vertex
+// shaders read the title's raw vertex bytes, and constants are bound by offset, so only new textures write descriptors
 #include "gpu/backend.h"
 #include "gpu/backend_common.h"
 #include "gpu/compiler.h"
+#include "gpu/gamma.h"
 #include "gpu/latency.h"
 #include "gpu/shaders.h"
 #include "gpu/texturedumper.h"
@@ -43,7 +42,6 @@
 #include "common/ssao.h"
 #include "d3d/cas.h"
 #include "d3d/fsr.h"
-#include "d3d/gamma.h"
 #include "d3d/motion.h"
 #include "d3d/shader_list.h"
 #include "d3d/smaa.h"

@@ -80,6 +80,12 @@ constexpr uint32_t kKeyBytes = 8;
 constexpr uint32_t kKeyBinding = 0x04;
 constexpr uint32_t kKeyLeftTrigger = 0xCF + 9;
 
+// single player keeps a flag, multiplayer a dvar
+constexpr uint32_t kBinocularFlags = 0x82A578F4;
+constexpr uint32_t kBinocularsUp = 2;
+constexpr uint32_t kBinocularDvar = 0x82B53DFC;
+constexpr uint32_t kDvarValue = 0x20;
+
 constexpr uint64_t kDrivingMs = 250;
 std::atomic<uint64_t> g_driving_ms{0};
 
@@ -212,6 +218,11 @@ bool AttackOnLeft() {
     uint32_t key = kKeyTable + ClientIndex() * kKeyTableBytes + kKeyLeftTrigger * kKeyBytes;
     uint32_t binding = R32(key + kKeyBinding);
     return binding && !std::strcmp(reinterpret_cast<const char*>(kernel::HostPtr(binding)), "+attack");
+}
+
+bool BinocularsUp() {
+    if (kMultiplayer) return R32(R32(kBinocularDvar) + kDvarValue);
+    return R32(kBinocularFlags) & kBinocularsUp;
 }
 
 bool Driving() { return NowMs() - g_driving_ms < kDrivingMs; }

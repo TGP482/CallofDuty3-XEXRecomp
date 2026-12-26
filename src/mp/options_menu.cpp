@@ -37,7 +37,6 @@ constexpr uint32_t kDialogs = 0x82C6B2BC;  // one per client
 constexpr uint32_t kDialogShown = 0x5C;  // its vtable slot
 
 // a menu system
-constexpr uint32_t kMenus = 0x04;
 constexpr uint32_t kFrontControls = 0x15;  // menus of the front end
 constexpr uint32_t kFrontOptions = 0x1C;
 constexpr uint32_t kLevelOptions = 7;  // and of a level
@@ -46,8 +45,6 @@ constexpr uint32_t kChangeMenu = 0x1C;  // (menu)
 constexpr uint32_t kOpenMenu = 0x28;    // (menu), Back returns to the one open now
 
 // a menu
-constexpr uint32_t kSystem = 0x08;
-constexpr uint32_t kHeld = 0x32;    // a byte, the button held
 constexpr uint32_t kHelp = 0x3C;
 constexpr uint32_t kPanel = 0x48;
 constexpr uint32_t kSplit = 0x4C;   // not 0 in a split screen, which has a panel of its own
@@ -55,22 +52,17 @@ constexpr uint32_t kClient = 0x50;
 constexpr uint32_t kSplitPanel = 0x54;
 
 // its vtable slots
-constexpr uint32_t kAddRow = 0x10;  // (index, text, delete the text with the row)
 constexpr uint32_t kDraw = 0x50;
 constexpr uint32_t kFrame = 0x5C;   // f1 seconds
 constexpr uint32_t kLeave = 0x74;   // (menu after)
 constexpr uint32_t kVtableBytes = 0x104;
 
 constexpr uint32_t kDelete = 0x00;  // a row's, (1)
-constexpr uint32_t kCloneText = 0x130;  // a text's
-constexpr uint32_t kSetText = 0x84;
 
 constexpr uint32_t kFrontTitle = 0x8206E66C;  // FEMENU_OP_CONTROLS_TITLE
 constexpr uint32_t kLevelTitle = 0x8206D95C;  // MPGAME_CONTROLLER
 constexpr uint32_t kHelpName = 0x8206D92C;   // MPFRONTEND_HELP_SELECT_BACK_MOVEUD
 
-constexpr const char* kFrontBars[] = {"slot_03_gauge_back", "slot_03_gauge_fill", "slot_03_gauge_edge",
-                                      "slot_04_gauge_back", "slot_04_gauge_fill", "slot_04_gauge_edge"};
 constexpr const char* kLevelBars[] = {"slot_03_gauge_use", "slot_03_gauge_back_a", "slot_03_gauge_back_b",
                                       "slot_04_gauge_use", "slot_04_gauge_back_a", "slot_04_gauge_back_b"};
 constexpr const char* kSplitBars[] = {"scroll_detail_01", "scroll_detail_02", "scroll_indicator_reference",
@@ -190,7 +182,7 @@ constexpr Host kFront{{
     .title_name = kFrontTitle,
     .bars = kFrontBars,
     .frame_bottom = 300,
-    .slider = {"slot_03_gauge_edge", "slot_03_gauge_back", "slot_03_gauge_fill"},
+    .slider = kFrontSlider,
     .leave = LeaveFront,
 }, "slot_%02d_text_a", 8};
 constexpr Host kLevel{{
@@ -240,7 +232,6 @@ void TakeMenu(PPCContext& ctx, uint32_t menu, const Host& host) {
 constexpr int kOptionsRows = 4;  // the game's, the recomp's come after them
 constexpr int kPageRows = 3;
 constexpr int kHubRows = kOptionsRows + kPageRows;
-constexpr uint32_t kLocked = 0x30;  // a byte
 constexpr uint32_t kOptionName = 0x58;  // texts under the rows
 constexpr uint32_t kOptionNote = 0x60;
 constexpr uint32_t kNoteWidth = 0x208;
@@ -260,13 +251,7 @@ constexpr uint32_t kListSelect = 0x10;  // vtable slots
 constexpr uint32_t kListUp = 0x14;
 constexpr uint32_t kListDown = 0x18;
 
-// texts and pictures, vtable slots
-constexpr uint32_t kShow = 0x3C;
-constexpr uint32_t kSetTextY = 0x9C;
-constexpr uint32_t kSetPictureAt = 0x9C;  // (x, y)
-constexpr uint32_t kPictureX = 0xAC;
-constexpr uint32_t kPictureY = 0xB0;
-constexpr uint32_t kWrapText = 0x184;  // (string, width), f1 -1, it frees the string
+constexpr uint32_t kWrapText = 0x184;  // a text's vtable slot, (string, width), f1 -1, it frees the string
 constexpr uint32_t kMakeString = 0x821E0E48;  // (string out, characters)
 
 bool g_making_options = false;
@@ -299,25 +284,6 @@ void StepOption(PPCContext& ctx, uint8_t* base, int step, uint32_t menu_step, ui
     DescribePageRow(ctx, menu);
 }
 
-PanelRow FindRow(PPCContext& ctx, uint32_t panel, const char* text, const char* band, const char* line) {
-    return {FindPanelText(ctx, panel, text), {FindPanelPicture(ctx, panel, band), FindPanelPicture(ctx, panel, line)}};
-}
-
-// the text and box under the rows, lower to make room for the seventh
-void MoveDescription(PPCContext& ctx, uint32_t menu, double by) {
-    for (uint32_t place : {kOptionName, kOptionNote}) {
-        uint32_t text = R32(menu + place);
-        ctx.f[1] = TextY(ctx, text) + by;
-        CallSlot(ctx, text, kSetTextY);
-    }
-    uint32_t box = FindPanelPicture(ctx, R32(menu + kPanel), "bkg_detail_02");
-    CallSlot(ctx, box, kPictureY);
-    double y = ctx.f[1] + by;
-    CallSlot(ctx, box, kPictureX);
-    ctx.f[2] = y;
-    CallSlot(ctx, box, kSetPictureAt);
-}
-
 }  // namespace
 
 void cod3::OpenRecompPage(PPCContext& ctx, uint32_t pause_menu, int page) {
@@ -347,8 +313,8 @@ PPC_FUNC(GUEST(Game_ListBox)) {
 PPC_FUNC(GUEST(Game_OptionsPanel)) {
     uint32_t menu = uint32_t(ctx.r[3]);
     uint32_t panel = uint32_t(ctx.r[4]);
-    PanelRow fourth = FindRow(ctx, panel, "text_option_04", "bkg_row_04", "bkg_line_03");
-    PanelRow rows[kPageRows] = {FindRow(ctx, panel, "text_option_05", "bkg_row_05", "bkg_line_04")};
+    PanelRow fourth = FindPanelRow(ctx, panel, "text_option_04", "bkg_row_04", "bkg_line_03");
+    PanelRow rows[kPageRows] = {FindPanelRow(ctx, panel, "text_option_05", "bkg_row_05", "bkg_line_04")};
     rows[1] = CopyRowBelow(ctx, panel, rows[0], fourth);
     rows[2] = CopyRowBelow(ctx, panel, rows[1], rows[0]);
     for (int i = 0; i < kPageRows; i++) {
@@ -364,7 +330,11 @@ PPC_FUNC(GUEST(Game_OptionsPanel)) {
         CallGuest(ctx, SYM(Game_SetListRow), {menu + kList, kOptionsRows + i, 0, name});
     }
     for (uint32_t picture : rows[0].pictures) CallSlot(ctx, picture, kShow, 1);
-    MoveDescription(ctx, menu, TextY(ctx, rows[0].text) - TextY(ctx, fourth.text));
+    // the text and box under the rows make room for the seventh
+    double row = TextY(ctx, rows[0].text) - TextY(ctx, fourth.text);
+    LowerText(ctx, R32(menu + kOptionName), row);
+    LowerText(ctx, R32(menu + kOptionNote), row);
+    LowerPicture(ctx, FindPanelPicture(ctx, R32(menu + kPanel), "bkg_detail_02"), row);
 }
 
 // (options menu, menu before): opens on the row it was left on, the recomp's are unknown to it

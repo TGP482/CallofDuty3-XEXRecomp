@@ -4,14 +4,14 @@
 #include <atomic>
 
 #include "app/app.h"
+#include "common/game_text.h"
 #include "common/guest_float.h"
-#include "common/image.h"
 #include "common/play.h"
 #include "common/win32.h"
-#include "kernel/memory.h"
 #include "xdk/hle.h"
 
-using kernel::CallGuest;
+using cod3::kCornerBytes;
+using cod3::kCorners;
 using kernel::R32;
 
 PPC_EXTERN_FUNC(GUEST_ORIG(Game_ViewAspect));
@@ -27,13 +27,8 @@ constexpr double kWidth = 640;
 constexpr double kCentre = kWidth / 2;
 constexpr double kEdge = 1;  // a quad this close to a side reaches it
 
-// nglListAddQuad's quad: four corners of x, y, u, v, colour
-constexpr uint32_t kCorners = 4;
-constexpr uint32_t kCornerBytes = 20;
-constexpr uint32_t kTexture = 0x60;
+constexpr uint32_t kTexture = 0x60;  // a quad's
 
-// (font, characters, width out, height out, x scale, y scale)
-constexpr uint32_t kMeasure = cod3::ByImage(0x82134B90, 0x8214CA50);
 constexpr uint64_t kCheckMs = 250;  // the output's shape is looked up again after this
 
 bool g_widget = false;
@@ -55,13 +50,10 @@ double Fit(double x, double anchor, double k) { return anchor + (x - anchor) * k
 
 // the arguments survive the measuring
 double TextWidth(PPCContext& ctx) {
-    static const uint32_t size = mem::AllocSystem(8);
     PPCContext saved = ctx;
-    ctx.f[1] = saved.f[4];
-    ctx.f[2] = saved.f[5];
-    CallGuest(ctx, kMeasure, {uint32_t(saved.r[3]), uint32_t(saved.r[4]), size, size + 4});
+    double width = cod3::MeasureText(ctx, uint32_t(ctx.r[3]), uint32_t(ctx.r[4]), ctx.f[4], ctx.f[5]).width;
     ctx = saved;
-    return double(R32(size));
+    return width;
 }
 
 }  // namespace

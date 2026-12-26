@@ -18,15 +18,19 @@ struct PanelRow {
 
 uint32_t FindPanelText(PPCContext& ctx, uint32_t panel, const char* name);
 uint32_t FindPanelPicture(PPCContext& ctx, uint32_t panel, const char* name);
+PanelRow FindPanelRow(PPCContext& ctx, uint32_t panel, const char* text, const char* picture,
+                      const char* second = nullptr);
 
 bool OnPanel(uint32_t panel, uint32_t picture);
 
 double TextY(PPCContext& ctx, uint32_t text);
+void LowerText(PPCContext& ctx, uint32_t text, double by);
+void LowerPicture(PPCContext& ctx, uint32_t picture, double by);
 
 // a panel picture's quads
 inline constexpr uint32_t kVertexColour = 16;
-uint32_t QuadCount(uint32_t picture);
 inline constexpr uint32_t kPictureQuads = 0x20;
+inline uint32_t QuadCount(uint32_t picture) { return kernel::R32(picture + 0x28); }
 // of four, its x, y, u, v and colour
 inline uint32_t QuadVertex(uint32_t picture, uint32_t quad, uint32_t vertex) {
     constexpr uint32_t kVertices = 0x10;

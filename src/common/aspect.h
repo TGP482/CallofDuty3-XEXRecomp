@@ -1,11 +1,15 @@
-// the frame at the output's shape: the view follows it, the game's 640x480 screen is drawn narrower or wider to keep its
-// shapes, the HUD by the frame's sides in play and everything else about its centre
+// the frame at the output's shape. The view follows it, and the game's 640x480 screen is drawn narrower or wider so
+// nothing stretches: the HUD by the frame's sides in play, everything else about its centre
 #pragma once
 #include <cstdint>
 
 struct PPCContext;
 
 namespace cod3 {
+
+// nglListAddQuad's quad: four corners of x, y, u, v, colour
+inline constexpr uint32_t kCorners = 4;
+inline constexpr uint32_t kCornerBytes = 20;
 
 float GameAspect();  // any thread: the console's, 16:9 or 4:3, as the game draws its view for
 float FrameAspect();  // any thread: the output's, 4:3 at the narrowest

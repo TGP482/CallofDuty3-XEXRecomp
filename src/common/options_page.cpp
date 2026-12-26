@@ -17,6 +17,7 @@
 #include "common/achievement_popup.h"
 #include "common/achievement_sync.h"
 #include "common/dialog.h"
+#include "common/game_text.h"
 #include "common/guest_float.h"
 #include "common/image.h"
 #include "common/keys.h"
@@ -40,26 +41,10 @@ using kernel::W32;
 namespace {
 
 namespace O = cod3::options;
-using cod3::ByImage;
-using cod3::CallSlot;
-using cod3::FindPanelPicture;
-using cod3::FindPanelText;
-using cod3::GameWords;
-using cod3::GuestText;
-using cod3::kPageNames;
-using cod3::OnPanel;
-using cod3::PageLayout;
-using cod3::RowAt;
-using cod3::RowCount;
-using cod3::Selected;
-using cod3::StoreFloat;
-using cod3::TextY;
+using namespace cod3;
 
 // a menu
 constexpr uint32_t kStyle = 0x33;  // a byte
-constexpr uint32_t kAddRow = 0x10;  // vtable slots, (index, text, delete the text with the row)
-constexpr uint32_t kPlaySound = 0x1C;
-constexpr uint32_t kSelect = ByImage(0xA4, 0xC0);  // (row, 1)
 
 constexpr uint32_t kControlsMenu = ByImage(0x82072094, 0);  // single player's, vtable
 constexpr int kLayoutRows = 2;  // stick and button layout, the game's rows that open a page
@@ -67,27 +52,16 @@ constexpr int kLayoutRows = 2;  // stick and button layout, the game's rows that
 constexpr uint32_t kSelectHelp = ByImage(0x8206FC3C, 0x8206D92C);
 constexpr uint32_t kChangeHelp = ByImage(0x8206FFE4, 0x8206D92C);
 
-// a row
-constexpr uint32_t kRowText = 0x10;
-constexpr uint32_t kSetDisabled = ByImage(0x20, 0x40);
-constexpr uint32_t kSetRowText = 0x30;
+constexpr uint32_t kSetDisabled = ByImage(0x20, 0x40);  // a row's vtable slot
 
 // texts and pictures, vtable slots
 constexpr uint32_t kShown = 0x38;
-constexpr uint32_t kShow = 0x3C;
-constexpr uint32_t kSetText = 0x84;  // (name, or the text itself), copied
-constexpr uint32_t kSetAlpha = 0x88;
-constexpr uint32_t kSetTextY = 0x9C;
 constexpr uint32_t kTextWidth = 0xF0;
 constexpr uint32_t kAlign = ByImage(0x124, 0x134);  // (x, y): from where a text is placed to its corner, f1 x scale
-constexpr uint32_t kSetPictureAt = 0x9C;  // (x, y)
-constexpr uint32_t kPictureX = 0xAC;
-constexpr uint32_t kCloneText = ByImage(0x120, 0x130);
 constexpr uint32_t kSetMostLines = ByImage(0x164, 0x17C);  // of a text of several lines, which cuts those past them
 
 // a text
 constexpr uint32_t kTextX = 0x2C;
-constexpr uint32_t kTextScaleX = 0x38;
 
 // a text of several lines
 constexpr uint32_t kTextLineHeight = 0x7C;
@@ -149,14 +123,14 @@ void PlayChangeSound(PPCContext& ctx) {
     static const uint32_t handle = mem::AllocSystem(4);
     for (int i = 1; i <= 4; i++) ctx.f[i] = GF(kSoundDefault);
     uint32_t entity = R32(kSoundEntity);
-    CallGuest(ctx, SYM(Game_StartSound), {handle, entity, kChangeSound, 0, cod3::kMultiplayer, 0, kNowhere, kNowhere});
+    CallGuest(ctx, SYM(Game_StartSound), {handle, entity, kChangeSound, 0, kMultiplayer, 0, kNowhere, kNowhere});
 }
 
 std::vector<O::Row> Categories() {
     std::vector<O::Row> out;
     for (const O::Row& r : O::Rows(g_page))
         if (r.kind == O::Row::Heading) out.push_back(r);
-    if (!cod3::kMultiplayer && g_page == O::Page::Settings) out.push_back(kAchievements);
+    if (!kMultiplayer && g_page == O::Page::Settings) out.push_back(kAchievements);
     out.push_back(kReset);
     return out;
 }
@@ -173,7 +147,7 @@ const xam::Achievement* AchievementOf(const O::Row& row) {
 
 // the count, the earned ones first, then the reset
 std::vector<O::Row> AchievementRows() {
-    g_achievements = cod3::GameAchievements();
+    g_achievements = GameAchievements();
     std::erase_if(g_achievements, [](const xam::Achievement& a) {
         return std::find(std::begin(kMultiplayerIds), std::end(kMultiplayerIds), a.id) != std::end(kMultiplayerIds);
     });
@@ -182,7 +156,7 @@ std::vector<O::Row> AchievementRows() {
     g_achievement_names.clear();
     for (const xam::Achievement& a : g_achievements) {
         std::string name = a.name;
-        for (char& c : name) c = cod3::Capital(c);
+        for (char& c : name) c = Capital(c);
         g_achievement_names.push_back(std::move(name));
     }
     std::vector<O::Row> out{kAchievementCount};
@@ -318,7 +292,7 @@ void EnsureArrows(PPCContext& ctx, uint32_t menu) {
     arrows.assign(size_t(g_layout->shown), ArrowPair{});
     for (ArrowPair& pair : arrows) {
         for (int side = 0; side < 2; side++) {
-            pair[size_t(side)] = cod3::CopyPanelPicture(ctx, panel, Arrow(ctx, menu, g_layout->arrow_line, side));
+            pair[size_t(side)] = CopyPanelPicture(ctx, panel, Arrow(ctx, menu, g_layout->arrow_line, side));
         }
     }
 }
@@ -403,15 +377,15 @@ int SliderLine() {
 void UpdateSlider(PPCContext& ctx, uint32_t menu) {
     uint32_t panel = Panel(menu);
     int line = SliderLine();
-    if (line < 0) return cod3::HideSlider(ctx, panel);
+    if (line < 0) return HideSlider(ctx, panel);
     double y = TextY(ctx, R32(RowAt(menu, line) + kRowText));
-    cod3::PlaceSlider(ctx, panel, g_layout->slider, y, O::Slider(g_rows[size_t(g_first + line)]));
+    PlaceSlider(ctx, panel, g_layout->slider, y, O::Slider(g_rows[size_t(g_first + line)]));
 }
 
 // a value text for each line, copied from the page's first
 uint32_t MakeValues(PPCContext& ctx, uint32_t menu) {
     const PageLayout& l = *g_layout;
-    uint32_t values = cod3::MakeRowsMenu(ctx, menu, l.shown, R8((l.values ? g_page_values : menu) + kStyle));
+    uint32_t values = MakeRowsMenu(ctx, menu, l.shown, R8((l.values ? g_page_values : menu) + kStyle));
     uint32_t model = l.value_name ? PanelText(ctx, menu, l.value_name) : R32(menu + l.value_text);
     g_value_drop = l.value_name ? TextY(ctx, model) - TextY(ctx, R32(RowAt(menu, 0) + kRowText)) : 0;
     for (int i = 0; i < l.shown; i++) {
@@ -469,13 +443,13 @@ void FadeBelow(PPCContext& ctx, uint32_t menu, float last_row) {
     for (uint32_t i = 0; i < R32(panel + 8); i++) {
         uint32_t picture = R32(R32(panel) + i * 4);
         if (!Shown(ctx, picture)) continue;
-        for (uint32_t q = 0; q < cod3::QuadCount(picture); q++) {
-            cod3::Bounds b = cod3::QuadBounds(picture, q);
+        for (uint32_t q = 0; q < QuadCount(picture); q++) {
+            Bounds b = QuadBounds(picture, q);
             bool line = b.bottom - b.top <= kLineHeight;
             bool band = b.bottom - b.top <= kBandHeight && b.right - b.left >= kBandWidth;
             if (!(line || band) || b.top <= last_row || b.bottom >= g_layout->frame_bottom) continue;
             for (uint32_t v = 0; v < 4; v++) {
-                uint32_t at = cod3::QuadVertex(picture, q, v) + cod3::kVertexColour;
+                uint32_t at = QuadVertex(picture, q, v) + kVertexColour;
                 g_faded.push_back({at, R32(at)});
                 W32(at, R32(at) & 0x00FFFFFF);
             }
@@ -562,15 +536,15 @@ void cod3::OpenPage(PPCContext& ctx, uint32_t menu, const PageLayout& layout, O:
 
 void cod3::ClosePage(PPCContext& ctx, uint32_t menu) {
     const PageLayout& l = *g_layout;
-    if (g_capture != Capture::Idle) cod3::keys::TakeKeys(false);
+    if (g_capture != Capture::Idle) keys::TakeKeys(false);
     g_capture = Capture::Idle;
     for (const Hidden& h : g_hidden) CallSlot(ctx, h.picture, kShow, h.shown);
     g_hidden.clear();
     RestoreFaded();
     HideArrows(ctx, menu);
-    cod3::HideSlider(ctx, Panel(menu));
+    HideSlider(ctx, Panel(menu));
     if (l.values) W32(menu + l.values, g_page_values);
-    cod3::DeleteRowsMenu(ctx, g_values);
+    DeleteRowsMenu(ctx, g_values);
     for (int i = 0; l.label_names && i < RowCount(menu); i++) {
         CallSlot(ctx, RowAt(menu, i), kSetRowText, R32(l.label_names + uint32_t(i) * 4));
         CallSlot(ctx, RowAt(menu, i), kSetDisabled, 0);
@@ -601,7 +575,7 @@ namespace {
 
 // the mouse on the bar selects its row and sets it
 void DragSlider(PPCContext& ctx, uint32_t menu) {
-    int percent = cod3::DraggedSlider(Panel(menu));
+    int percent = DraggedSlider(Panel(menu));
     int line = SliderLine();
     if (percent < 0 || line < 0) return;
     const O::Row& row = g_rows[size_t(g_first + line)];
@@ -613,16 +587,16 @@ void DragSlider(PPCContext& ctx, uint32_t menu) {
 
 // as Call of Duty 2 binds: the first key, then the alternate, a third starts over
 void Bind(int action, uint8_t vk) {
-    uint8_t first = cod3::keys::Key(action, 0);
-    uint8_t second = cod3::keys::Key(action, 1);
+    uint8_t first = keys::Key(action, 0);
+    uint8_t second = keys::Key(action, 1);
     bool clear = vk == VK_BACK;
-    if (!clear && first && !second && vk != first) return cod3::keys::Bind(action, vk, 1);
-    if (clear || first) cod3::keys::Bind(action, 0, 1);
-    cod3::keys::Bind(action, clear ? 0 : vk, 0);
+    if (!clear && first && !second && vk != first) return keys::Bind(action, vk, 1);
+    if (clear || first) keys::Bind(action, 0, 1);
+    keys::Bind(action, clear ? 0 : vk, 0);
 }
 
 void StartCapture(PPCContext& ctx, uint32_t menu) {
-    cod3::keys::TakeKeys(true);
+    keys::TakeKeys(true);
     g_capture = Capture::Starting;
     Show(ctx, menu);
 }
@@ -634,12 +608,12 @@ void EndCapture(PPCContext& ctx, uint32_t menu) {
 }
 
 void PollCapture(PPCContext& ctx, uint32_t menu) {
-    if (g_capture == Capture::Idle || cod3::MenuOpen()) return;
+    if (g_capture == Capture::Idle || MenuOpen()) return;
     if (GetForegroundWindow() != static_cast<HWND>(app::Window())) return;
-    int notches = cod3::TakeWheel();
-    uint8_t vk = cod3::keys::PressedKey();
+    int notches = TakeWheel();
+    uint8_t vk = keys::PressedKey();
     if (g_capture == Capture::Waiting) {
-        if (notches) vk = notches > 0 ? cod3::keys::kWheelUp : cod3::keys::kWheelDown;
+        if (notches) vk = notches > 0 ? keys::kWheelUp : keys::kWheelDown;
         if (!vk) return;
         if (vk != VK_ESCAPE) {
             Bind(Current(menu).id, vk);
@@ -652,8 +626,8 @@ void PollCapture(PPCContext& ctx, uint32_t menu) {
         g_capture = Capture::Waiting;
         return;
     }
-    cod3::TakeClick();  // the one that bound a mouse button
-    cod3::keys::TakeKeys(false);
+    TakeClick();  // the one that bound a mouse button
+    keys::TakeKeys(false);
     g_capture = Capture::Idle;
     Show(ctx, menu);
 }
@@ -670,12 +644,12 @@ void AskToReset(PPCContext& ctx, uint32_t menu) {
     static const uint32_t reset = dispatch::HostThunk(ResetPage);
     g_asking = menu;
     std::string question = GameWords("Each setting will be restored to its default value. Are you sure?");
-    cod3::AskYesNo(ctx, GuestText(question), reset);
+    AskYesNo(ctx, GuestText(question), reset);
 }
 
 void ResetAchievementsPage(PPCContext& ctx, uint8_t*) {
     xam::ResetAchievements();
-    cod3::ForgetAwardedAchievements();
+    ForgetAwardedAchievements();
     ShowRows(ctx, g_asking, AchievementRows(), int(g_achievements.size()) + 1);
     ctx.r[3] = 1;
 }
@@ -683,7 +657,7 @@ void ResetAchievementsPage(PPCContext& ctx, uint8_t*) {
 void AskToResetAchievements(PPCContext& ctx, uint32_t menu) {
     static const uint32_t reset = dispatch::HostThunk(ResetAchievementsPage);
     g_asking = menu;
-    cod3::AskYesNo(ctx, GuestText(GameWords("Every achievement will be locked again. Are you sure?")), reset);
+    AskYesNo(ctx, GuestText(GameWords("Every achievement will be locked again. Are you sure?")), reset);
 }
 
 }  // namespace
@@ -740,7 +714,6 @@ bool cod3::ValueOpens(uint32_t page, int line) {
 
 namespace {
 
-constexpr uint32_t kFontHeight = 28;  // a font's, in texels
 constexpr double kIconGap = 0.25;  // of the picture's width, between it and the label
 constexpr uint32_t kLockedGrey = 0x707070;
 
@@ -753,7 +726,7 @@ int LineOfRow(uint32_t row) {
 }
 
 const xam::Achievement* AchievementDrawn(bool& first) {
-    uint32_t row = cod3::DrawingRow(first);
+    uint32_t row = DrawingRow(first);
     int line = row && g_taken ? LineOfRow(row) : -1;
     int at = g_first + line;
     if (line < 0 || line >= g_layout->shown || at >= ListSize()) return nullptr;

@@ -11,6 +11,7 @@
 #include <utility>
 
 #include "common/aspect.h"
+#include "common/game_text.h"
 #include "common/image.h"
 #include "common/menu_parts.h"
 #include "common/mouse.h"
@@ -34,7 +35,6 @@ namespace {
 using namespace cod3;
 
 // FEMenuEntry, a row
-constexpr uint32_t kRowText = 0x10;  // multiplayer's, the value on a row with both
 constexpr uint32_t kRowDisabled = ByImage(0x24, 0x44);  // vtable slot
 
 // multiplayer's rows that hold a value, by vtable
@@ -68,15 +68,12 @@ constexpr uint32_t kListTop = 0x60;  // the row on its first line
 constexpr uint32_t kListLine = 0x64;  // the selected one
 
 // FEMenu
-constexpr uint32_t kLocked = 0x30;  // a byte
 constexpr uint32_t kControlValues = 0x50;   // the controls page's values, a menu beside its own
 constexpr uint32_t kGameplayValues = 0x60;  // the gameplay page's
 
 // its vtable slots
-constexpr uint32_t kPlaySound = 0x1C;
 constexpr uint32_t kUp = ByImage(0x64, 0x80);
 constexpr uint32_t kDown = ByImage(0x68, 0x84);
-constexpr uint32_t kSelect = ByImage(0xA4, 0xC0);
 constexpr uint32_t kLeft = 0x88;  // multiplayer's
 constexpr uint32_t kRight = 0x8C;
 constexpr uint32_t kStepUp = ByImage(0xCC, 0xE8);
@@ -84,7 +81,6 @@ constexpr uint32_t kNothing = ByImage(0x82144CA8, 0x8215CA98);
 constexpr uint32_t kOwnRowsUp = 0x820BC918;  // multiplayer's kUp in menus with no list
 
 // FEMenuSystem
-constexpr uint32_t kMenus = 0x04;
 constexpr uint32_t kCurrent = ByImage(0x0C, 0x1C);  // below 0 for none; single player's is an index per player
 
 // DialogMenuSystem, its menu's answers are drawn by a box of their own
@@ -196,7 +192,7 @@ void ForRowTexts(uint32_t menu, See see) {
             if (!row) continue;
             bool choice = R32(row) == kChoiceRow;
             uint32_t label = choice ? R32(row + kChoiceLabel) : R32(row) == kPageRow ? R32(row + kPageLabel) : 0;
-            uint32_t text = R32(row + kRowText);
+            uint32_t text = R32(row + kRowText);  // the value on a row with both
             if (label) see(i, label, 0u);
             if (text) see(i, text, choice ? row : 0u);
         }
@@ -427,16 +423,11 @@ bool cod3::MenuRowsShown() { return GetTickCount64() - g_drawn_ms < kFreshMs; }
 
 void cod3::NoteMenuText(PPCContext& ctx, const DrawnText& text) {
     if (!g_drawing) return;
-    // (font, characters, width out, height out, x scale, y scale)
-    constexpr uint32_t kMeasure = ByImage(0x82134B90, 0x8214CA50);
-    static const uint32_t size = mem::AllocSystem(8);
-    ctx.f[1] = text.scale_x;
-    ctx.f[2] = text.scale_y;
-    CallGuest(ctx, kMeasure, {text.font, text.characters, size, size + 4});
+    TextSize size = MeasureText(ctx, text.font, text.characters, text.scale_x, text.scale_y);
     float left = float(text.x);
     float top = float(text.y);
-    float right = left + float(R32(size));
-    float bottom = top + float(R32(size + 4));
+    float right = left + float(size.width);
+    float bottom = top + float(size.height);
     uint64_t now = GetTickCount64();
     Box& box = g_boxes[g_drawing];
     if (!box.ms) {
