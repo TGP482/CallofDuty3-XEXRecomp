@@ -576,6 +576,18 @@ void StepMusicVolume(int step, char (&text)[64]) {
     std::snprintf(text, sizeof(text), "%u%%", v);
 }
 
+void StepDepthOfField(int step, char (&text)[64]) {
+    int& strength = Get().depth_of_field_strength;
+    if (kMultiplayer) {
+        bool enabled = strength != 0;
+        StepToggle(enabled, step, text, "YES", "NO");
+        if (step) strength = enabled ? 100 : 0;
+        return;
+    }
+    strength = std::clamp(strength + step * options::kSliderStep, 0, 100);
+    std::snprintf(text, sizeof(text), "%d%%", strength);
+}
+
 void StepVibration(int step, char (&text)[64]) {
     uint32_t& v = Get().vibration_strength;
     if (step) v = uint32_t(StepRange(int(v), int(kMinVibration), int(kMaxVibration), 10, step));
@@ -615,7 +627,7 @@ void StepRow(int id, int step, app::Settings& s, char (&text)[64]) {
         case kSmokeEdges: return StepToggle(g.soften_smoke_edges, step, text, "EVERYTHING", "OFF");
         case kCorpses: return StepValue(kCorpseCounts, kCorpseCountNames, g.corpses, step, text);
         case kGrass: return StepToggle(g.grass, step, text, "YES", "NO");
-        case kDepthOfField: return StepToggle(g.depth_of_field, step, text, "YES", "NO");
+        case kDepthOfField: return StepDepthOfField(step, text);
         case kFieldOfView: return StepFov(g.field_of_view, step, text);
         case kViewmodelFieldOfView: return StepFov(g.viewmodel_field_of_view, step, text);
         case kShowBlood: return StepToggle(g.show_blood, step, text, "YES", "NO");
@@ -1190,6 +1202,8 @@ void options::Step(const options::Row& row, int step) {
 }
 
 int options::Slider(const options::Row& row) {
+    if (!kMultiplayer && row.kind == options::Row::Value && row.id == kDepthOfField)
+        return Get().depth_of_field_strength;
     bool slider = row.kind == options::Row::Value && row.id == kMusicVolume;
     return slider ? int(Get().music_volume) : -1;
 }
@@ -1197,7 +1211,8 @@ int options::Slider(const options::Row& row) {
 void options::Slide(const options::Row& row, int percent) {
     std::lock_guard lock(app::UiLock());
     if (Slider(row) < 0) return;
-    Get().music_volume = uint32_t(percent);
+    if (row.id == kDepthOfField) Get().depth_of_field_strength = std::clamp(percent, 0, 100);
+    else Get().music_volume = uint32_t(percent);
     Changed(false);
 }
 

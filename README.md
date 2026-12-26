@@ -57,7 +57,7 @@ This port was created using the [Xbox 360 XEX Recomp](https://github.com/TGP482/
 - **Soften Smoke Edges** - Smooths out the hard lines where smoke meets walls, characters and weapons.
 - **Number of Corpses** - Sets how many bodies stay on the ground, from 3 up to 64.
 - **Grass** - Enables or disables the fields of grass.
-- **Depth of Field** - Enables or disables the depth of field effect while aiming down the sights and in cutscenes.
+- **Depth of Field** - Adjusts the intensity of depth of field while aiming down the sights and in cutscenes from 0% (off) to 100% (original) in single player. Multiplayer retains its on/off option.
 
 ### Field of View
 - **Field of View** - Sets the horizontal field of view during gameplay from 1 to 160 degrees, with 65 being the game's default. Cutscenes keep the original.

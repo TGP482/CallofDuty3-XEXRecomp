@@ -37,6 +37,7 @@
 #include "app/app.h"
 #include "common/screenshot.h"
 #include "common/settings.h"
+#include "d3d/dof_strength.h"
 #include "common/ssao.h"
 #include "d3d/cas.h"
 #include "d3d/motion.h"
@@ -1324,8 +1325,7 @@ Variant* D3D11Backend::FindVariant(Shader* s, const ShaderOptions& opt, const Fe
     if (v) return v.get();
     v = std::make_unique<Variant>();
     RecordVariant(ShaderTarget::Dxbc, s->hash, opt, layouts);
-    std::string hlsl = TranslateShader(s->stage, s->code.data(), s->code.size(), opt, v->info, ShaderTarget::Dxbc,
-                                       layouts);
+    std::string hlsl = cod3::dof::Translate(*s, opt, v->info, ShaderTarget::Dxbc, layouts);
     const wchar_t* profile = s->stage == ShaderStage::Vertex ? L"vs_5_0" : L"ps_5_0";
     g_perf.shaders++;
     if (FindHlsl(hlsl, profile, v->dxbc, ShaderTarget::Dxbc)) return v.get();
@@ -2335,6 +2335,7 @@ void D3D11Backend::Draw(const State& s, const DrawArgs& a) {
         bound.rt->draws++;
         bound.rt->soft_draws += soft;
     }
+    cod3::dof::SetDrawStrength(s.ps, c);
     BindConstants(s, c);
     // matched to last frame's in draw order, a batch's ahead of its lanes
     if (motion) BindMotion(batching_ ? batch_motion_[L().draw_at] : motion_view_.Match(s, a));
@@ -3493,8 +3494,7 @@ void D3D11Backend::CapShader(const Shader* sh, const ShaderOptions& opt, const V
                              const FetchLayouts& layouts) {
     if (!cap_shaders_.insert(v).second) return;
     ShaderInfo info;
-    std::string hlsl = TranslateShader(sh->stage, sh->code.data(), sh->code.size(), opt, info, ShaderTarget::Dxbc,
-                                       layouts);
+    std::string hlsl = cod3::dof::Translate(*sh, opt, info, ShaderTarget::Dxbc, layouts);
     std::filesystem::path dir = cap_dir_ / "shaders";
     std::error_code ec;
     std::filesystem::create_directories(dir, ec);
