@@ -303,14 +303,17 @@ const std::vector<Row>& DebugRows() {
     return rows;
 }
 
-const char* const kPages[] = {"RECOMP SETTINGS", "MOUSE AND KEYBOARD", "EXTENDED CONTROLS", "DEBUG"};
+const char* const kPages[] = {"RECOMP SETTINGS", "MOUSE AND KEYBOARD", "EXTENDED CONTROLS",
+                              kMultiplayer ? "DASHBOARD" : "DEBUG"};
 constexpr int kSettingsPage = 0;
 constexpr int kControlsPage = 1;
 constexpr int kExtendedPage = 2;
-constexpr int kDebugPage = 3;
+constexpr int kLastPage = 3;
+constexpr int kDashboardPage = kMultiplayer ? kLastPage : -1;
+constexpr int kDebugPage = kMultiplayer ? -1 : kLastPage;
 
-// the debug page is for debug builds, and single player's
-int PageCount() { return diag::kDebug && !kMultiplayer ? int(std::size(kPages)) : kDebugPage; }
+// the debug page is only for debug builds
+int PageCount() { return kMultiplayer || diag::kDebug ? int(std::size(kPages)) : kLastPage; }
 
 bool DisplayRow(int id) { return id == kMonitor || id == kDisplayMode || id == kResolution; }
 bool WaitsForApply(int id) { return DisplayRow(id) || id == kRenderer; }
@@ -781,14 +784,10 @@ int OptionRow(const char* label, const char* value) {
     return step;
 }
 
-// label left, the host's address typed where the arrows and value sit, saved as each key changes it
-void JoinRow(const char* label) {
-    static char typed[64] = {};
-    static std::string shown;
-    if (shown != app::Get().join_ip) {
-        shown = app::Get().join_ip;
-        std::snprintf(typed, sizeof(typed), "%s", shown.c_str());
-    }
+// label left, the setting typed where the arrows and value sit, saved as each key changes it
+void TextRow(const char* label, std::string& setting, ImGuiInputTextFlags flags = 0) {
+    char typed[64];
+    std::snprintf(typed, sizeof(typed), "%s", setting.c_str());
     const ImGuiStyle& style = ImGui::GetStyle();
     float row_w = ImGui::GetContentRegionAvail().x;
     float row_h = ImGui::GetFrameHeight();
@@ -803,9 +802,8 @@ void JoinRow(const char* label) {
     ImGui::SetCursorPos(ImVec2(row_x + row_w - box_w, row_y));
     ImGui::SetNextItemWidth(box_w);
     ImGui::PushID(label);
-    if (ImGui::InputText("##text", typed, sizeof(typed))) {
-        app::Get().join_ip = typed;
-        shown = typed;
+    if (ImGui::InputText("##text", typed, sizeof(typed), flags)) {
+        setting = typed;
         Changed(false);
     }
     ImGui::PopID();
@@ -1007,7 +1005,7 @@ void DrawRows(int page) {
             continue;
         }
         if (r.kind == Kind::Text) {
-            JoinRow(r.label);
+            TextRow(r.label, app::Get().join_ip);
             continue;
         }
         if (r.kind == Kind::Level) {
@@ -1022,6 +1020,22 @@ void DrawRows(int page) {
         int step = OptionRow(r.label, ShownText(r.id).c_str());
         if (step) StepShown(r.id, step);
     }
+}
+
+// CONNECT stays grey until the SDK can link players
+void DrawDashboard() {
+    app::Settings& s = app::Get();
+    Section("SERVER");
+    TextRow("SERVER NAME", s.server_name);
+    TextRow("PASSWORD", s.server_password, ImGuiInputTextFlags_Password);
+    ImGui::BeginDisabled();
+    LevelRow(Translate("CONNECT").c_str());
+    ImGui::EndDisabled();
+    Section("PLAYERS");
+    ImGui::SetCursorPosX(ImGui::GetCursorPosX() + ImGui::GetStyle().ItemInnerSpacing.x);
+    ImGui::PushStyleColor(ImGuiCol_Text, kDim);
+    ImGui::TextUnformatted(Translate("NOT CONNECTED").c_str());
+    ImGui::PopStyleColor();
 }
 
 // Set Default Controls, asked and answered in the footer
@@ -1097,6 +1111,7 @@ const char* Hint() {
     if (g_reset == Reset::Done) return "Your controls are now set to their original default values.";
     if (g_capture >= 0) return "Press a key or mouse button to bind, Escape cancels";
     if (g_page == kControlsPage && g_hovered_box >= 0) return "Right click or Delete clears the key";
+    if (g_page == kDashboardPage) return "Players who type the same server name and password meet";
     if (g_page == kDebugPage) {
         return CanLoadLevel() ? "Enter loads a level, Left and Right change, Escape closes"
                               : "Levels load from the main menu on, not at the title screen";
@@ -1112,7 +1127,7 @@ void DrawFooter() {
     ImGui::PopStyleColor();
     if (g_page == kControlsPage) return DrawControlsButtons();
     float bw = em * 8;
-    if (g_page == kDebugPage) {
+    if (g_page == kDebugPage || g_page == kDashboardPage) {
         static const char* const kBack[] = {"Back"};
         if (Buttons(kBack, bw) == 0) ToggleMenu();
         return;
@@ -1153,7 +1168,8 @@ void DrawPanel() {
         float footer = ImGui::GetTextLineHeightWithSpacing() + ImGui::GetFrameHeightWithSpacing() + em;
         ImGui::BeginChild("##rows", ImVec2(0, -footer), ImGuiChildFlags_NavFlattened);
         g_hovered_box = -1;
-        DrawRows(g_page);
+        if (g_page == kDashboardPage) DrawDashboard();
+        else DrawRows(g_page);
         ImGui::EndChild();
         DrawFooter();
     }
