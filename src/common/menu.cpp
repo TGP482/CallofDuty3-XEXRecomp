@@ -131,7 +131,7 @@ void StepName(uint32_t& value, const char* const (&names)[N], int step, char (&t
     std::snprintf(text, sizeof(text), "%s", names[value]);
 }
 
-enum class Kind : uint8_t { Heading, Value, Bind, Level, Text };
+enum class Kind : uint8_t { Heading, Value, Bind, Level };
 
 // a settings row only one executable's hooks carry out
 enum class Image : uint8_t { Both, Single, Multi };
@@ -202,7 +202,6 @@ enum RowId {
     kSensitivity,
     kInvincibility,
     kInfiniteAmmo,
-    kJoinIp,
 };
 
 constexpr Row kSettingsRows[] = {
@@ -247,8 +246,6 @@ constexpr Row kSettingsRows[] = {
     {Kind::Value, kLanguage, "LANGUAGE"},
     {Kind::Value, kAudioOutput, "AUDIO OUTPUT"},
     {Kind::Value, kMusicVolume, "MUSIC VOLUME"},
-    {Kind::Heading, -1, "SYSTEM LINK", Image::Multi},
-    {Kind::Text, kJoinIp, "JOIN IP", Image::Multi},
     {Kind::Heading, -1, "INPUT DEVICES"},
     {Kind::Value, kPlayer1, "PLAYER 1"},
     {Kind::Value, kPlayer2, "PLAYER 2"},
@@ -877,7 +874,6 @@ void DrawLevel(const Row& r) {
 void DrawRow(const Row& r) {
     if (r.kind == Kind::Heading) panel::Section(r.label);
     if (r.kind == Kind::Bind) DrawBind(r);
-    if (r.kind == Kind::Text) panel::TextRow(r.label, app::Get().join_ip);
     if (r.kind == Kind::Level) DrawLevel(r);
     if (r.kind != Kind::Value) return;
     if (int step = panel::OptionRow(r.label, RowText(r.id, 0).c_str())) RowText(r.id, step);
@@ -1007,7 +1003,7 @@ void SetUpMenu() {
     panel::AddRows({"ANISOTROPIC FILTERING", DrawSettings<kAmbientOcclusion, kViewmodelFieldOfView>, nullptr});
     panel::AddRows({"GENERAL", DrawSettings<kShowBlood, kSprint>, nullptr});
     panel::AddRows({"ACHIEVEMENT NOTIFICATION", DrawSettings<kAchievementNotification>, nullptr, true});
-    panel::AddRows({"AUDIO OUTPUT", DrawSettings<kMusicVolume, kJoinIp>, nullptr});
+    panel::AddRows({"AUDIO OUTPUT", DrawSettings<kMusicVolume>, nullptr});
     panel::AddTab({"MOUSE AND KEYBOARD", DrawControls, ResetControls});
     panel::AddTab({"EXTENDED CONTROLS", DrawExtended, SetDefaultExtended});
     panel::AddTab({"DASHBOARD", DrawDashboard, nullptr});

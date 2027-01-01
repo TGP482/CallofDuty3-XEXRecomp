@@ -107,7 +107,7 @@ This port was created using the [Xbox 360 XEX Recomp](https://github.com/TGP482/
 ## Playing Online
 System Link can be played online by connecting directly to the host's IP address. No third-party programs are needed.
 - Press F10 by default to open the Settings overlay.
-- Enter the host's IP address in **Join IP**.
+- On the **Dashboard** page, enter the host's IP address in **Friend's IP**.
 - From the System Link menu, join the host's session from the list.
 
 ### Hosting a Game Session
