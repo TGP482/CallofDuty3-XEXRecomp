@@ -981,6 +981,11 @@ void options::Reset(Page page) {
 
 bool MenuOpen() { return panel::IsOpen() || g_was_open; }
 
+void OpenDashboard() {
+    constexpr int kDashboard = 3;  // after the settings and the two tabs added before it
+    panel::OpenPage(kDashboard);
+}
+
 void SetUpMenu() {
     panel::SetColors({.background = kPanelBg,
                       .border = kBorder,

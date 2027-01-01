@@ -1,6 +1,7 @@
 #include "app/app.h"
 #include "app/panel.h"
 #include "common/aspect.h"
+#include "common/image.h"
 #include "common/key_pad.h"
 #include "common/keys.h"
 #include "common/menu.h"
@@ -47,6 +48,7 @@ const app::GameInfo app::kGame = {
     },
     .rumble = cod3::Rumble,
     .achievements = app::panel::ShowAchievements,
+    .live = cod3::kMultiplayer ? cod3::OpenDashboard : nullptr,
     .picture_font = cod3::MenuFont,
     // the main menu: black, cream text, its unselected rows, gold lines and button labels
     .compiler_colours = {.background = 0xFF0C0A08,

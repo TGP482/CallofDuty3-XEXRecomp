@@ -10,6 +10,7 @@ bool MenuOpen();  // the panel on F10; any thread
 
 // GameInfo hooks
 void SetUpMenu();
+void OpenDashboard();  // the page that links players, on the panel
 void DrawUi(double fps);
 bool MenuMessage(void* hwnd, uint32_t msg, uintptr_t wp, intptr_t lp, intptr_t* result);
 
