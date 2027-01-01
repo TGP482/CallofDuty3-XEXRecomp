@@ -11,6 +11,7 @@
 #include <mutex>
 #include <span>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include <imgui.h>
@@ -35,6 +36,7 @@
 #include "core/input.h"
 #include "d3d/fsr.h"
 #include "gpu/backend.h"
+#include "xam/system_ui.h"
 
 namespace cod3 {
 
@@ -907,6 +909,7 @@ void DrawExtended() {
 }
 
 void DrawDashboard() {
+    panel::DrawProfiles();
     panel::DrawServer();
     ImGui::Dummy(ImVec2(0, ImGui::GetFontSize() * 0.5f));
     ImGui::Separator();
@@ -1022,6 +1025,9 @@ void SetUpMenu() {
 }
 
 void DrawUi(double fps) {
+    // the game never asks for a profile itself
+    static bool asked = false;
+    if (!std::exchange(asked, true) && xam::Profiles().empty()) panel::ShowSignIn();
     bool open = panel::IsOpen();
     if (g_was_open && !open) keys::SpendAll();
     g_was_open = open;
