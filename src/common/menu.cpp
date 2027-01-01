@@ -18,7 +18,6 @@
 
 #include "app/app.h"
 #include "app/panel.h"
-#include "app/server_page.h"
 #include "audio/xaudio2.h"
 #include "common/achievement_popup.h"
 #include "common/achievement_sync.h"
@@ -908,14 +907,6 @@ void DrawExtended() {
     for (const Row& r : kExtendedRows) DrawRow(r);
 }
 
-void DrawDashboard() {
-    panel::DrawProfiles();
-    panel::DrawServer();
-    ImGui::Dummy(ImVec2(0, ImGui::GetFontSize() * 0.5f));
-    ImGui::Separator();
-    if (panel::ButtonRow("ACHIEVEMENTS")) panel::ShowAchievements();
-}
-
 void DrawDebug() {
     for (const Row& r : DebugRows()) DrawRow(r);
     if (!CanLoadLevel()) panel::SetHint("Levels load from the main menu on, not at the title screen");
@@ -984,11 +975,6 @@ void options::Reset(Page page) {
 
 bool MenuOpen() { return panel::IsOpen() || g_was_open; }
 
-void OpenDashboard() {
-    constexpr int kDashboard = 3;  // after the settings and the two tabs added before it
-    panel::OpenPage(kDashboard);
-}
-
 void SetUpMenu() {
     panel::SetColors({.background = kPanelBg,
                       .border = kBorder,
@@ -1014,7 +1000,6 @@ void SetUpMenu() {
     panel::AddRows({"AUDIO OUTPUT", DrawSettings<kMusicVolume>, nullptr});
     panel::AddTab({"MOUSE AND KEYBOARD", DrawControls, ResetControls});
     panel::AddTab({"EXTENDED CONTROLS", DrawExtended, SetDefaultExtended});
-    panel::AddTab({"DASHBOARD", DrawDashboard, nullptr});
     if (diag::kDebug && !kMultiplayer) panel::AddTab({"DEBUG", DrawDebug, nullptr});
     auto list = [] {
         std::vector<xam::Achievement> out = PanelAchievements();

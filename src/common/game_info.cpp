@@ -49,7 +49,7 @@ const app::GameInfo app::kGame = {
     .rumble = cod3::Rumble,
     .talk_key = cod3::kMultiplayer ? +[] { return cod3::keys::Held(cod3::keys::kTalk); } : nullptr,
     .achievements = app::panel::ShowAchievements,
-    .live = cod3::kMultiplayer ? cod3::OpenDashboard : nullptr,
+    .live = cod3::kMultiplayer ? app::panel::OpenDashboard : nullptr,
     .picture_font = cod3::MenuFont,
     // the main menu: black, cream text, its unselected rows, gold lines and button labels
     .compiler_colours = {.background = 0xFF0C0A08,
