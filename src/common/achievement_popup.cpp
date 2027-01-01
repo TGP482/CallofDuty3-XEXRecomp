@@ -4,6 +4,7 @@
 #include <chrono>
 #include <cstring>
 #include <deque>
+#include <iterator>
 #include <string>
 
 #include "app/app.h"
@@ -13,7 +14,6 @@
 #include "common/guest_float.h"
 #include "common/image.h"
 #include "common/language.h"
-#include "common/settings.h"
 #include "common/translations.h"
 #include "common/widescreen.h"
 #include "kernel/memory.h"
@@ -168,17 +168,32 @@ void DrawShown(PPCContext& ctx, double alpha) {
 
 }  // namespace
 
-std::vector<xam::Achievement> cod3::GameAchievements() {
+std::vector<xam::Achievement> cod3::PanelAchievements() {
     std::vector<xam::Achievement> list = xam::Achievements(app::BootLanguage());
     for (xam::Achievement& a : list) {
         for (std::string* text : {&a.name, &a.description, &a.locked_description}) {
             text->erase(text->find_last_not_of("\r\n ") + 1);
-            // no curly apostrophe in Latin-1
+            // no curly apostrophe in Latin-1 or the panel's font
             for (size_t at; (at = text->find("’")) != std::string::npos;) text->replace(at, std::strlen("’"), "'");
-            *text = Latin1(*text);
         }
     }
     return list;
+}
+
+std::vector<xam::Achievement> cod3::GameAchievements() {
+    std::vector<xam::Achievement> list = PanelAchievements();
+    for (xam::Achievement& a : list) {
+        for (std::string* text : {&a.name, &a.description, &a.locked_description}) *text = Latin1(*text);
+    }
+    return list;
+}
+
+void cod3::ArrangeAchievements(std::vector<xam::Achievement>& list) {
+    static constexpr uint16_t kRanked[] = {53, 54, 55, 56, 60, 63, 66, 68, 72};
+    std::erase_if(list, [](const xam::Achievement& a) {
+        return std::find(std::begin(kRanked), std::end(kRanked), a.id) != std::end(kRanked);
+    });
+    std::stable_partition(list.begin(), list.end(), [](const xam::Achievement& a) { return a.unlocked != 0; });
 }
 
 void cod3::AddAchievementPicture(PPCContext& ctx, uint32_t image, const ScreenBox& box, uint32_t colour, double z) {
@@ -188,7 +203,7 @@ void cod3::AddAchievementPicture(PPCContext& ctx, uint32_t image, const ScreenBo
 
 void cod3::DrawAchievementPopup(PPCContext& ctx) {
     // off, unlocks are dropped rather than shown once it is on again
-    if (!Get().achievement_notification) {
+    if (!app::Get().achievement_notification) {
         xam::TakeUnlocked();
         g_queue.clear();
         g_age = kShowSeconds;

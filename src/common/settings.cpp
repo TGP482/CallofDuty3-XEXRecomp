@@ -19,9 +19,6 @@ Settings& Get() {
 void LoadSettings(const void* table) {
     auto& t = *static_cast<const toml::table*>(table);
     Settings& s = Get();
-    s.monitor = t["monitor"].value_or(s.monitor);
-    s.fps_counter = t["fps_counter"].value_or(s.fps_counter);
-    s.colour_blind = std::min(t["colour_blind"].value_or(s.colour_blind), kColourBlindModes - 1);
     s.pc_hud = t["pc_hud"].value_or(s.pc_hud);
     s.hit_indicator = t["hit_indicator"].value_or(s.hit_indicator);
     s.letterbox = t["letterbox"].value_or(s.letterbox);
@@ -43,7 +40,6 @@ void LoadSettings(const void* table) {
     s.viewmodel_field_of_view = std::clamp(viewmodel_fov, kMinFov, kMaxFov);
     s.show_blood = t["show_blood"].value_or(s.show_blood);
     s.enable_console = t["enable_console"].value_or(s.enable_console);
-    s.achievement_notification = t["achievement_notification"].value_or(s.achievement_notification);
     s.skip_intros = t["skip_intros"].value_or(s.skip_intros);
     s.sprint = t["sprint"].value_or(s.sprint);
     s.music_volume = std::min(t["music_volume"].value_or(s.music_volume), kMaxMusicVolume);
@@ -72,9 +68,6 @@ void LoadSettings(const void* table) {
 void SaveSettings(void* table) {
     auto& t = *static_cast<toml::table*>(table);
     const Settings& s = Get();
-    t.insert_or_assign("monitor", s.monitor);
-    t.insert_or_assign("fps_counter", s.fps_counter);
-    t.insert_or_assign("colour_blind", s.colour_blind);
     t.insert_or_assign("pc_hud", s.pc_hud);
     t.insert_or_assign("hit_indicator", s.hit_indicator);
     t.insert_or_assign("letterbox", s.letterbox);
@@ -95,7 +88,6 @@ void SaveSettings(void* table) {
     t.insert_or_assign("viewmodel_field_of_view", s.viewmodel_field_of_view);
     t.insert_or_assign("show_blood", s.show_blood);
     t.insert_or_assign("enable_console", s.enable_console);
-    t.insert_or_assign("achievement_notification", s.achievement_notification);
     t.insert_or_assign("skip_intros", s.skip_intros);
     t.insert_or_assign("sprint", s.sprint);
     t.insert_or_assign("music_volume", int64_t(s.music_volume));

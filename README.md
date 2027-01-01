@@ -11,7 +11,7 @@ This port was created using the [Xbox 360 XEX Recomp](https://github.com/TGP482/
 
 - Place your game files in the `assets` folder. This can be an ISO, or the extracted data files. The USA and Europe releases are supported.
 - Run `CoD3.exe`, or `CoD3mp.exe` for multiplayer, which can also be started from the main menu. The first start compiles the game's code for your PC, this only happens once.
-- Recomp settings can be adjusted in the in-game options menu while the game is running, or through the Settings overlay, which is opened with F10 by default.
+- Recomp settings can be adjusted in the in-game options menu while the game is running, or through the Settings overlay, which is opened with F10 by default, , or Back and Start together on a controller.
 <img width="1920" height="1080" alt="{48C78169-0DBD-4450-A153-6131CB2A75D0}" src="https://github.com/user-attachments/assets/bd59b19c-12f5-42a5-a045-0efbf6ebd1c9" />
 
 ## Features

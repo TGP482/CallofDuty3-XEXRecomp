@@ -3,6 +3,6 @@
 
 namespace cod3 {
 
-void ForgetAwardedAchievements();  // guest thread: after a reset, so the game does not award them again
+void ForgetAwardedAchievements();  // after a reset, so the game does not award them again
 
 }  // namespace cod3

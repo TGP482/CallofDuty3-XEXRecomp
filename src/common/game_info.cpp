@@ -1,9 +1,10 @@
 #include "app/app.h"
+#include "app/panel.h"
 #include "common/aspect.h"
-#include "common/colour_blind.h"
 #include "common/key_pad.h"
 #include "common/keys.h"
 #include "common/menu.h"
+#include "common/menu_font.h"
 #include "common/mouse.h"
 #include "common/settings.h"
 #include "common/win32.h"
@@ -27,7 +28,7 @@ const app::GameInfo app::kGame = {
     .options = {},
     .load = cod3::LoadSettings,
     .save = cod3::SaveSettings,
-    .init = nullptr,
+    .init = cod3::SetUpMenu,
     .loaded = nullptr,
     .window = cod3::MouseWindow,
     .message = [](void* hwnd, uint32_t msg, uintptr_t wp, intptr_t lp, intptr_t* result) {
@@ -39,12 +40,14 @@ const app::GameInfo app::kGame = {
         return cod3::MenuMessage(hwnd, msg, wp, lp, result) || cod3::MouseMessage(hwnd, msg, wp, lp, result);
     },
     .ui = cod3::DrawUi,
-    // the game sees no buttons while the panel has the controller
+    // the panel first: it holds Start back for a moment to see if Back follows, the keyboard's must not wait
     .pad = [](int port, input::Pad& pad) {
-        if (cod3::MenuOpen()) pad = input::Pad{.connected = pad.connected};
-        else if (port == input::KeyboardPort()) cod3::MergeKeys(pad);
+        app::panel::Pad(port, pad);
+        if (port == input::KeyboardPort() && !cod3::MenuOpen()) cod3::MergeKeys(pad);
     },
     .rumble = cod3::Rumble,
+    .achievements = app::panel::ShowAchievements,
+    .picture_font = cod3::MenuFont,
     // the main menu: black, cream text, its unselected rows, gold lines and button labels
     .compiler_colours = {.background = 0xFF0C0A08,
                          .text = 0xFFAA9D87,
@@ -54,5 +57,5 @@ const app::GameInfo app::kGame = {
                          .lit_text = 0xFF0C0A08},
     .languages = {app::kEnglish},
     .frame_aspect = cod3::FrameAspect,
-    .frame_colour = cod3::ColourBlindMatrix,
+    .keyboard = true,
 };

@@ -7,17 +7,14 @@
 #include <unordered_map>
 
 #include "app/app.h"
+#include "app/panel.h"
 #include "common/language.h"
 
 namespace cod3 {
 
 namespace {
 
-// French, German, Italian, Spanish
-struct Entry {
-    std::string_view english;
-    std::string_view text[4];
-};
+using Entry = app::panel::Phrase;
 
 constexpr Entry kEntries[] = {
     // pages and sections
@@ -171,8 +168,6 @@ constexpr Entry kEntries[] = {
     {"KEEP STILL", {"NE BOUGEZ PAS", "NICHT BEWEGEN", "NON MUOVERE", "NO LO MUEVAS"}},
     {"NO GYRO FOUND",
      {"AUCUN GYROSCOPE DÉTECTÉ", "KEIN GYROSKOP GEFUNDEN", "NESSUN GIROSCOPIO RILEVATO", "NO SE DETECTA GIROSCOPIO"}},
-    {"UNLOCKED", {"DÉBLOQUÉ", "FREIGESCHALTET", "SBLOCCATO", "DESBLOQUEADO"}},
-    {"LOCKED", {"VERROUILLÉ", "GESPERRT", "BLOCCATO", "BLOQUEADO"}},
 
     // MOUSE AND KEYBOARD and EXTENDED CONTROLS rows
     {"Invert Mouse", {"Inverser la souris", "Maus invertieren", "Inverti mouse", "Invertir ratón"}},
@@ -274,55 +269,31 @@ constexpr Entry kEntries[] = {
     {"Page Down", {"Page suiv.", "Bild ab", "Pag giù", "Av Pág"}},
     {"Num Lock", {"Verr. Num", "Num", "Bloc Num", "Bloq Num"}},
 
-    // the F10 panel's own
-    {"Back", {"Retour", "Zurück", "Indietro", "Atrás"}},
-    {"Defaults", {"Par défaut", "Standard", "Predefiniti", "Por defecto"}},
-    {"Apply", {"Appliquer", "Übernehmen", "Applica", "Aplicar"}},
+    // F10's own
     {"Yes", {"Oui", "Ja", "Sì", "Sí"}},
     {"No", {"Non", "Nein", "No", "No"}},
-    {"Set Default Controls",
-     {"Commandes par défaut", "Standardsteuerung", "Comandi predefiniti", "Controles predeterminados"}},
     {"Press a key", {"Appuyez sur une touche", "Taste drücken", "Premi un tasto", "Pulsa una tecla"}},
     {"Each setting will be restored to its default value. Are you sure?",
      {"Chaque paramètre retrouvera sa valeur par défaut. Continuer ?",
       "Jede Einstellung wird auf ihren Standardwert zurückgesetzt. Sind Sie sicher?",
       "Ogni impostazione tornerà al valore predefinito. Sei sicuro?",
       "Cada ajuste volverá a su valor predeterminado. ¿Seguro?"}},
-    {"Your controls are now set to their original default values.",
-     {"Vos commandes ont retrouvé leurs valeurs d'origine.",
-      "Ihre Steuerung ist jetzt wieder auf die ursprünglichen Standardwerte gesetzt.",
-      "I comandi sono ora impostati sui valori predefiniti originali.",
-      "Tus controles vuelven a tener sus valores predeterminados originales."}},
-    {"Up and Down select, Left and Right change, Escape closes",
-     {"Haut et Bas pour choisir, Gauche et Droite pour modifier, Échap pour fermer",
-      "Auf und Ab wählen, Links und Rechts ändern, Esc schließt",
-      "Su e Giù per scegliere, Sinistra e Destra per cambiare, Esc per chiudere",
-      "Arriba y Abajo para elegir, Izquierda y Derecha para cambiar, Esc para cerrar"}},
-    {"Press a key or mouse button to bind, Escape cancels",
-     {"Appuyez sur une touche ou un bouton de souris, Échap pour annuler",
-      "Taste oder Maustaste zum Belegen drücken, Esc bricht ab",
-      "Premi un tasto o un pulsante del mouse da assegnare, Esc annulla",
-      "Pulsa una tecla o un botón del ratón para asignarlo, Esc cancela"}},
-    {"Right click or Delete clears the key",
-     {"Clic droit ou Suppr pour effacer la touche", "Rechtsklick oder Entf löscht die Taste",
-      "Clic destro o Canc per cancellare il tasto", "Clic derecho o Supr para borrar la tecla"}},
     {"Players who type the same server name and password meet",
      {"Les joueurs qui saisissent le même nom de serveur et mot de passe se retrouvent",
       "Spieler mit gleichem Servernamen und Passwort treffen sich",
       "I giocatori che inseriscono lo stesso nome del server e password si incontrano",
       "Los jugadores que escriben el mismo nombre de servidor y contraseña se encuentran"}},
-    {"Enter loads a level, Left and Right change, Escape closes",
-     {"Entrée charge un niveau, Gauche et Droite pour modifier, Échap pour fermer",
-      "Eingabe lädt ein Level, Links und Rechts ändern, Esc schließt",
-      "Invio carica un livello, Sinistra e Destra per cambiare, Esc per chiudere",
-      "Intro carga un nivel, Izquierda y Derecha para cambiar, Esc para cerrar"}},
     {"Levels load from the main menu on, not at the title screen",
      {"Les niveaux se chargent à partir du menu principal, pas depuis l'écran titre",
       "Levels werden ab dem Hauptmenü geladen, nicht im Titelbildschirm",
       "I livelli si caricano dal menu principale in poi, non dalla schermata del titolo",
       "Los niveles se cargan desde el menú principal, no en la pantalla de título"}},
+};
 
-    // the game's menus
+// the game's own menus only
+constexpr Entry kMenuEntries[] = {
+    {"UNLOCKED", {"DÉBLOQUÉ", "FREIGESCHALTET", "SBLOCCATO", "DESBLOQUEADO"}},
+    {"LOCKED", {"VERROUILLÉ", "GESPERRT", "BLOCCATO", "BLOQUEADO"}},
     {"Configure display, graphics and other PC options.",
      {"Configurez l'affichage, les graphismes et les autres options PC.",
       "Anzeige, Grafik und andere PC-Optionen einstellen.",
@@ -379,6 +350,7 @@ const std::unordered_map<std::string, const Entry*>& Entries() {
     static const auto entries = [] {
         std::unordered_map<std::string, const Entry*> map;
         for (const Entry& e : kEntries) map.emplace(Upper(e.english), &e);
+        for (const Entry& e : kMenuEntries) map.emplace(Upper(e.english), &e);
         return map;
     }();
     return entries;
@@ -414,8 +386,8 @@ std::string UpperUtf8(std::string_view text) {
     return out;
 }
 
-}  // namespace
-
+// each phrase with an entry, the longest from each word start, translated; the rest kept, and all of it in English.
+// Phrases match in any case and come out in capitals where the English was. UTF-8 in and out
 std::string Translate(std::string_view english) {
     static const int column = Column();
     if (column < 0) return std::string(english);
@@ -434,6 +406,10 @@ std::string Translate(std::string_view english) {
     return out;
 }
 
+}  // namespace
+
 std::string GameWords(std::string_view english) { return Latin1(Translate(english)); }
+
+void AddPhrases() { app::panel::AddPhrases(kEntries); }
 
 }  // namespace cod3

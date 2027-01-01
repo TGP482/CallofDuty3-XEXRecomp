@@ -84,7 +84,6 @@ constexpr O::Row kAchievements{O::Row::Heading, -4, "ACHIEVEMENTS"};
 constexpr O::Row kAchievementCount{O::Row::Heading, -5, "SINGLE PLAYER"};
 constexpr O::Row kResetAchievements{O::Row::Heading, -6, "RESET ACHIEVEMENTS"};
 constexpr int kFirstAchievement = 1000;
-constexpr uint16_t kMultiplayerIds[] = {53, 54, 55, 56, 60, 63, 66, 68, 72};  // ranked matches, left off
 
 uint32_t g_taken = 0;  // the page showing it
 const PageLayout* g_layout = nullptr;
@@ -148,11 +147,7 @@ const xam::Achievement* AchievementOf(const O::Row& row) {
 // the count, the earned ones first, then the reset
 std::vector<O::Row> AchievementRows() {
     g_achievements = GameAchievements();
-    std::erase_if(g_achievements, [](const xam::Achievement& a) {
-        return std::find(std::begin(kMultiplayerIds), std::end(kMultiplayerIds), a.id) != std::end(kMultiplayerIds);
-    });
-    std::stable_partition(g_achievements.begin(), g_achievements.end(),
-                          [](const xam::Achievement& a) { return a.unlocked != 0; });
+    ArrangeAchievements(g_achievements);
     g_achievement_names.clear();
     for (const xam::Achievement& a : g_achievements) {
         std::string name = a.name;

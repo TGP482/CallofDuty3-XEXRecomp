@@ -12,7 +12,6 @@ inline constexpr ImVec4 kText{0.667f, 0.616f, 0.529f, 1.0f};
 inline constexpr ImVec4 kLitText{0.047f, 0.039f, 0.031f, 1.0f};
 inline constexpr ImVec4 kHighlight{0.682f, 0.557f, 0.365f, 1.0f};
 inline constexpr ImVec4 kHeading{0.682f, 0.557f, 0.365f, 1.0f};
-inline constexpr ImVec4 kDim{0.502f, 0.455f, 0.388f, 1.0f};  // the menu's unselected rows
 inline constexpr ImVec4 kTab{0.282f, 0.227f, 0.082f, 1.0f};
 inline constexpr ImVec4 kTabHovered{0.482f, 0.392f, 0.224f, 1.0f};  // halfway between tab and highlight
 inline constexpr ImVec4 kButton{0.282f, 0.227f, 0.082f, 1.0f};

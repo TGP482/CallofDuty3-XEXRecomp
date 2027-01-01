@@ -18,8 +18,11 @@ struct ScreenBox {
     double height;
 };
 
-// the title's, worded in the game's language and its texts' Latin-1
+// the title's, worded in the game's language, in UTF-8 and in its texts' Latin-1
+std::vector<xam::Achievement> PanelAchievements();
 std::vector<xam::Achievement> GameAchievements();
+// for the lists: the earned ones first, multiplayer's ranked matches left off
+void ArrangeAchievements(std::vector<xam::Achievement>& list);
 
 void DrawAchievementPopup(PPCContext& ctx);  // nglPresent's, before it sorts the frame
 

@@ -1,4 +1,4 @@
-// the options panel on F10
+// the recomp's settings, on F10 and in the game's own menus
 #pragma once
 #include <cstdint>
 #include <string>
@@ -6,10 +6,10 @@
 
 namespace cod3 {
 
-bool MenuOpen();
-void ToggleMenu();
+bool MenuOpen();  // the panel on F10; any thread
 
 // GameInfo hooks
+void SetUpMenu();
 void DrawUi(double fps);
 bool MenuMessage(void* hwnd, uint32_t msg, uintptr_t wp, intptr_t lp, intptr_t* result);
 

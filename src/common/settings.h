@@ -1,7 +1,6 @@
 // the game's own settings, beside the runtime's in the settings file
 #pragma once
 #include <cstdint>
-#include <string>
 
 #include "common/gyro.h"
 
@@ -13,16 +12,12 @@ inline constexpr int kMaxFov = 160;
 inline constexpr uint32_t kMaxDrawDistance = 8;
 inline constexpr uint32_t kMaxDynamicLights = 8;
 inline constexpr uint32_t kMaxCorpses = 64;
-inline constexpr uint32_t kColourBlindModes = 4;
 inline constexpr uint32_t kAoMethods = 3;  // off, SSAO, GTAO
 inline constexpr uint32_t kMinVibration = 10;
 inline constexpr uint32_t kMaxVibration = 200;
 inline constexpr uint32_t kMaxMusicVolume = 100;
 
 struct Settings {
-    std::string monitor;  // its device name, \\.\DISPLAY2; empty the primary
-    bool fps_counter = false;
-    uint32_t colour_blind = 0;  // off, protanopia, deuteranopia, tritanopia
     bool pc_hud = true;  // Call of Duty 2's PC layout
     bool hit_indicator = true;
     bool letterbox = true;  // the black bars over cutscenes
@@ -43,7 +38,6 @@ struct Settings {
     int viewmodel_field_of_view = kStockFov;
     bool show_blood = true;
     bool enable_console = false;
-    bool achievement_notification = true;
     bool skip_intros = false;
     bool sprint = false;
     uint32_t music_volume = kMaxMusicVolume;  // percent
