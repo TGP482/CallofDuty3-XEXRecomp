@@ -17,6 +17,7 @@
 
 #include "app/app.h"
 #include "app/panel.h"
+#include "app/server_page.h"
 #include "audio/xaudio2.h"
 #include "common/achievement_popup.h"
 #include "common/achievement_sync.h"
@@ -864,24 +865,6 @@ void DrawBind(const Row& r) {
     g_binds_drawn = ImGui::GetFrameCount();
 }
 
-// label left, the setting typed where the arrows and value sit, saved as each key changes it
-void TextRow(const char* label, std::string& setting, ImGuiInputTextFlags flags = 0) {
-    char typed[64];
-    std::snprintf(typed, sizeof(typed), "%s", setting.c_str());
-    panel::RowBox box = panel::MeasureRow();
-    panel::RowLabel(box, label);
-    ImGui::SetCursorPos(ImVec2(box.row_x + box.row_w - box.block_w, box.row_y));
-    ImGui::SetNextItemWidth(box.block_w);
-    ImGui::PushID(label);
-    if (ImGui::InputText("##text", typed, sizeof(typed), flags)) {
-        setting = typed;
-        Changed(false);
-    }
-    panel::ItemFocused();
-    ImGui::PopID();
-    panel::EndRow(box);
-}
-
 void DrawLevel(const Row& r) {
     ImGui::BeginDisabled(!CanLoadLevel());
     if (panel::ButtonRow(r.label)) {
@@ -894,7 +877,7 @@ void DrawLevel(const Row& r) {
 void DrawRow(const Row& r) {
     if (r.kind == Kind::Heading) panel::Section(r.label);
     if (r.kind == Kind::Bind) DrawBind(r);
-    if (r.kind == Kind::Text) TextRow(r.label, app::Get().join_ip);
+    if (r.kind == Kind::Text) panel::TextRow(r.label, app::Get().join_ip);
     if (r.kind == Kind::Level) DrawLevel(r);
     if (r.kind != Kind::Value) return;
     if (int step = panel::OptionRow(r.label, RowText(r.id, 0).c_str())) RowText(r.id, step);
@@ -927,26 +910,10 @@ void DrawExtended() {
     for (const Row& r : kExtendedRows) DrawRow(r);
 }
 
-// CONNECT stays grey until the SDK can link players
-void DrawServer() {
-    app::Settings& s = app::Get();
-    panel::Section("SERVER");
-    TextRow("SERVER NAME", s.server_name);
-    TextRow("PASSWORD", s.server_password, ImGuiInputTextFlags_Password);
-    ImGui::BeginDisabled();
-    panel::ButtonRow("CONNECT");
-    ImGui::EndDisabled();
-    panel::Section("PLAYERS");
-    ImGui::BeginDisabled();
-    panel::ButtonRow("NOT CONNECTED");
-    ImGui::EndDisabled();
+void DrawDashboard() {
+    panel::DrawServer();
     ImGui::Dummy(ImVec2(0, ImGui::GetFontSize() * 0.5f));
     ImGui::Separator();
-    panel::SetHint("Players who type the same server name and password meet");
-}
-
-void DrawDashboard() {
-    DrawServer();
     if (panel::ButtonRow("ACHIEVEMENTS")) panel::ShowAchievements();
 }
 
