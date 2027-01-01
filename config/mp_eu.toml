@@ -160,7 +160,7 @@ Game_WorldHeads                      = 0x82507DE0  # (widget) icons over the wor
 Game_WorldItems                      = 0x824F92C0  # (widget) icons over the world
 Game_WorldObjectives                 = 0x824F98A0  # (widget) icons over the world
 # the recomp's rows and pages in the game's menus, in src/common: options_page.cpp, panel_rows.cpp and
-# menu_slider.cpp; in src/mp: main_menu.cpp, options_menu.cpp, pause_menu.cpp and dialog.cpp
+# menu_slider.cpp; in src/mp: main_menu.cpp, options_menu.cpp, pause_menu.cpp, quick_match.cpp and dialog.cpp
 Game_AddAnswer                       = 0x824DBD08  # (menu, text, callback), which returns whether the dialog closes
 Game_Alloc                           = 0x820DE6D8  # (bytes)
 Game_DeleteMenu                      = 0x82508560  # (menu) with its rows, the memory stays
@@ -186,7 +186,10 @@ Game_PauseMenu                       = 0x823AC4B0  # (pause menu, menu system)
 Game_PausePanel                      = 0x8239D708  # (pause menu, panel)
 Game_PausePick                       = 0x823B1F50  # (pause menu)
 Game_PauseSplitPanel                 = 0x8239D618  # (pause menu, panel) a split screen's
+Game_PickMatch                       = 0x823CBA18  # (player match menu) joins a match the search found
 Game_PushBack                        = 0x820BE788  # (vector, item pointer)
+Game_SearchDone                      = 0x823D3F90  # () whether a session search is over
+Game_SearchMatches                   = 0x823E0738  # () starts one
 Game_SelectAnswer                    = 0x824DC628  # (dialogs, answer)
 Game_SetListRow                      = 0x824E65D8  # (list, row, column, text)
 Game_ShowDialog                      = 0x820B4B10  # (dialogs)
