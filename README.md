@@ -2,7 +2,7 @@
 
 An unofficial native PC port of the Xbox 360 version of Call of Duty 3, with extended graphics options, keyboard and mouse support, and other enhancements.
 
-This port was created using the [Xbox 360 XEX Recomp](https://github.com/TGP482/Xbox360XEX-Recomp) tool.
+This port was created using the [Xbox 360 XEX Recomp](https://github.com/TGP482/Xbox360XEXRecomp) tool.
 
 > [!NOTE]
 > This project does not include any game assets. You must provide the files from your own legally acquired copy of the game to install or build.
