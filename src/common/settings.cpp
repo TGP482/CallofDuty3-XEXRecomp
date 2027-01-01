@@ -34,7 +34,10 @@ void LoadSettings(const void* table) {
     s.soften_smoke_edges = t["soften_smoke_edges"].value_or(s.soften_smoke_edges);
     s.corpses = std::clamp(t["number_of_corpses"].value_or(s.corpses), 1u, kMaxCorpses);
     s.grass = t["grass"].value_or(s.grass);
-    s.depth_of_field = t["depth_of_field"].value_or(s.depth_of_field);
+    // Migrate the original boolean if the percentage has not been saved yet.
+    auto legacy_dof = t["depth_of_field"].value<bool>();
+    int dof_default = legacy_dof ? (*legacy_dof ? 100 : 0) : s.depth_of_field_strength;
+    s.depth_of_field_strength = std::clamp(t["depth_of_field_strength"].value_or(dof_default), 0, 100);
     s.field_of_view = std::clamp(t["field_of_view"].value_or(s.field_of_view), kMinFov, kMaxFov);
     int viewmodel_fov = t["viewmodel_field_of_view"].value_or(s.viewmodel_field_of_view);
     s.viewmodel_field_of_view = std::clamp(viewmodel_fov, kMinFov, kMaxFov);
@@ -83,7 +86,8 @@ void SaveSettings(void* table) {
     t.insert_or_assign("soften_smoke_edges", s.soften_smoke_edges);
     t.insert_or_assign("number_of_corpses", s.corpses);
     t.insert_or_assign("grass", s.grass);
-    t.insert_or_assign("depth_of_field", s.depth_of_field);
+    t.insert_or_assign("depth_of_field", s.depth_of_field_strength != 0);
+    t.insert_or_assign("depth_of_field_strength", s.depth_of_field_strength);
     t.insert_or_assign("field_of_view", s.field_of_view);
     t.insert_or_assign("viewmodel_field_of_view", s.viewmodel_field_of_view);
     t.insert_or_assign("show_blood", s.show_blood);

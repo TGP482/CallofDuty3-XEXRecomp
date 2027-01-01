@@ -21,5 +21,5 @@ constexpr uint32_t kOn = 12;  // the level's draw (82430210) blurs while it is s
 PPC_FUNC(GUEST(Game_SetDepthOfField)) {
     GUEST_ORIG(Game_SetDepthOfField)(ctx, base);
     uint32_t settings = R32(kDepthOfField);
-    if (!cod3::Get().depth_of_field && settings) W32(settings + kOn, 0);
+    if (cod3::Get().depth_of_field_strength == 0 && settings) W32(settings + kOn, 0);
 }

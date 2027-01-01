@@ -33,6 +33,7 @@
 #include "app/app.h"
 #include "common/screenshot.h"
 #include "common/settings.h"
+#include "d3d/dof_strength.h"
 #include "common/ssao.h"
 #include "d3d/cas.h"
 #include "d3d/fsr.h"
@@ -2102,8 +2103,7 @@ Variant* D3D12Backend::FindVariant(Shader* s, const ShaderOptions& opt, const Fe
     v->source = s;
     v->opt = opt;
     v->layouts = layouts;
-    std::string hlsl = TranslateShader(s->stage, s->code.data(), s->code.size(), opt, v->info, ShaderTarget::Dxil,
-                                       layouts);
+    std::string hlsl = cod3::dof::Translate(*s, opt, v->info, ShaderTarget::Dxil, layouts);
     const wchar_t* profile = s->stage == ShaderStage::Vertex ? L"vs_6_0" : (opt.barycentrics ? L"ps_6_1" : L"ps_6_0");
     g_perf.shaders++;
     if (FindHlsl(hlsl, profile, v->dxil)) {
@@ -3436,6 +3436,7 @@ void D3D12Backend::BindConstants(const State& s, D3D12_GPU_VIRTUAL_ADDRESS fetch
     std::memcpy(flow, s.bools, 32);
     std::memcpy(flow + 32, s.loops, 128);
     bind(kRootFlow, flow, sizeof(flow));
+    cod3::dof::SetDrawStrength(s.ps, c);
     D3D12_GPU_VIRTUAL_ADDRESS draw = HeldConstants(kRootDraw, &c, sizeof(c));
     if (Latch(L().binds.roots[kRootDraw], draw)) L().cl->SetGraphicsRootConstantBufferView(kRootDraw, draw);
     if (Latch(L().binds.roots[kRootFetch], fetch)) L().cl->SetGraphicsRootConstantBufferView(kRootFetch, fetch);
@@ -5407,8 +5408,7 @@ void D3D12Backend::CapStreams(const DrawArgs& a, const ShaderInfo& vs, uint32_t 
 void D3D12Backend::CapShader(const Shader* sh, const ShaderOptions& opt, uint64_t key, const FetchLayouts& layouts) {
     if (!cap_shaders_.insert(key).second) return;
     ShaderInfo info;
-    std::string hlsl = TranslateShader(sh->stage, sh->code.data(), sh->code.size(), opt, info, ShaderTarget::Dxil,
-                                       layouts);
+    std::string hlsl = cod3::dof::Translate(*sh, opt, info, ShaderTarget::Dxil, layouts);
     std::filesystem::path dir = cap_dir_ / "shaders";
     std::error_code ec;
     std::filesystem::create_directories(dir, ec);

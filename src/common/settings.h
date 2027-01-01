@@ -33,7 +33,7 @@ struct Settings {
     bool soften_smoke_edges = true;
     uint32_t corpses = 20;
     bool grass = true;
-    bool depth_of_field = true;
+    int depth_of_field_strength = 100;  // 0 off, 100 original blend
     int field_of_view = kStockFov;
     int viewmodel_field_of_view = kStockFov;
     bool show_blood = true;
