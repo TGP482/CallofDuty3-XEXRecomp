@@ -288,7 +288,7 @@ const std::vector<Row>& ControlRows() {
         out.push_back({Kind::Heading, -1, "Shoot"});
         binds(keys::kFirstShoot, keys::kFirstInteract);
         out.push_back({Kind::Heading, -1, "Interact"});
-        binds(keys::kFirstInteract, keys::kActionCount);
+        binds(keys::kFirstInteract, keys::kListed);
         return out;
     }();
     return rows;

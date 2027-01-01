@@ -68,6 +68,7 @@ XAudioCreateSourceVoice              = 0x8228EBF0
 XAudioCreateSubmixVoice              = 0x8228EC50
 XAudioGetMasteringVoice              = 0x8228EB68
 XAudioInitialize                     = 0x8228EA10
+XAudioInitializeInner                = 0x8228E3C0  # the step before it adds voice chat's effect
 XAudioRegisterEffects                = 0  # not linked, as the other names at 0 here
 XAudioRegisterRenderCallback         = 0
 XAudioShutDown                       = 0x8228EAE8

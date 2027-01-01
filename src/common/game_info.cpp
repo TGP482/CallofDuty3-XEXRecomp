@@ -47,6 +47,7 @@ const app::GameInfo app::kGame = {
         if (port == input::KeyboardPort() && !cod3::MenuOpen()) cod3::MergeKeys(pad);
     },
     .rumble = cod3::Rumble,
+    .talk_key = cod3::kMultiplayer ? +[] { return cod3::keys::Held(cod3::keys::kTalk); } : nullptr,
     .achievements = app::panel::ShowAchievements,
     .live = cod3::kMultiplayer ? cod3::OpenDashboard : nullptr,
     .picture_font = cod3::MenuFont,

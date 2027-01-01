@@ -60,6 +60,7 @@ constexpr const char* kCommands[keys::kActionCount] = {
     "+activate",
     nullptr,  // the console, opened by the host (common/console.cpp)
     nullptr,  // taken by the host (common/screenshot.cpp)
+    nullptr,  // the microphone's (common/game_info.cpp)
 };
 
 constexpr uint32_t kFirstKeyNumber = 300;  // past the game's own, a command tells its two keys apart by them

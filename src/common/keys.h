@@ -4,6 +4,8 @@
 #include <cstdint>
 #include <string>
 
+#include "common/image.h"
+
 namespace cod3::keys {
 
 // in the order of Call of Duty 2's options menu: Look, Move, Shoot, Interact
@@ -12,12 +14,13 @@ enum Action : int {
     kForward, kBackpedal, kMoveLeft, kMoveRight, kLeanLeft, kLeanRight, kStandJump, kGoToCrouch, kGoToProne,
     kJumpStanceUp, kStanceDown, kStanceUp, kToggleCrouch, kToggleProne, kCrouch, kProne, kTurnLeft, kTurnRight, kStrafe,
     kSprint, kAttack, kToggleAim, kAim, kSwitchWeapon, kReload, kFrag, kSmoke, kBinoculars, kMeleeBreath, kMelee,
-    kHoldBreath, kScores, kUse, kConsole, kScreenshot,
+    kHoldBreath, kScores, kUse, kConsole, kScreenshot, kTalk,
     kActionCount
 };
 constexpr int kFirstMove = kForward;
 constexpr int kFirstShoot = kAttack;
 constexpr int kFirstInteract = kScores;
+constexpr int kListed = kMultiplayer ? kActionCount : kTalk;  // the options menu's
 constexpr int kSlots = 2;
 
 // the wheel's notches as keys, on virtual key codes Windows leaves unassigned

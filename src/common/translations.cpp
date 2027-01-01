@@ -234,6 +234,7 @@ constexpr Entry kEntries[] = {
     {"Use", {"Utiliser", "Benutzen", "Usa", "Usar"}},
     {"Console", {"Console", "Konsole", "Console", "Consola"}},
     {"Screenshot", {"Capture d'écran", "Screenshot", "Screenshot", "Captura de pantalla"}},
+    {"Push to Talk", {"Appuyer pour parler", "Push-to-Talk", "Premi per parlare", "Pulsar para hablar"}},
 
     // key names
     {"Mouse", {"Souris", "Maus", "Mouse", "Ratón"}},
